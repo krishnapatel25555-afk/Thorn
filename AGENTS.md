@@ -45,6 +45,8 @@ The brief also asks for the following:
 
 ## How we work
 
+[CONTRIBUTING.md](CONTRIBUTING.md) is the contributor-facing policy, including PR evidence, AI disclosure, and merge requirements.
+
 ### Picking up work
 
 1. Pull `main` and run the tests ([commands](#commands)).

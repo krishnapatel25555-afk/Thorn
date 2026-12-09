@@ -24,7 +24,7 @@ The last command creates a standalone executable beside the source (`squares.exe
 
 Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), or the [decisions and Phase 1 review](docs/decisions/phase-1.md).
 
-Working on Thorn, as a person or an AI agent? [AGENTS.md](AGENTS.md) has the goals, the rules, the current status and the roadmap with each next step.
+Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) has the goals, the rules, the current status and the roadmap with each next step.
 
 ## What we measured
 
