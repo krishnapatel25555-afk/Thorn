@@ -1,0 +1,58 @@
+name: Thorn CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            cc: gcc
+          - os: windows-2022
+            cc: python -m ziglang cc
+          - os: macos-15
+            cc: clang
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      THORN_CC: ${{ matrix.cc }}
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@83679a892e2d95755f2dac6acb0bfd1e9ac5d548 # v6.1.0
+        with:
+          python-version: "3.13"
+      - name: Install the Rust version used for the corpus
+        run: rustup toolchain install 1.92.0 --profile minimal --component rustfmt --component clippy
+      - name: Install Windows C toolchain
+        if: runner.os == 'Windows'
+        run: python -m pip install ziglang==0.17.1
+      - name: Check formatting
+        run: cargo +1.92.0 fmt --all -- --check
+      - name: Check lints
+        run: cargo +1.92.0 clippy --locked --workspace --all-targets -- -D warnings
+      - name: Restore and verify large fixtures
+        run: python bench/prepare_large.py
+      - name: Compile and run the CLI example with the native C toolchain
+        run: cargo +1.92.0 run --locked -- run examples/squares.th
+      - name: Run compiler and golden tests
+        run: cargo +1.92.0 test --locked --workspace
+      - name: Install benchmark dependencies
+        if: runner.os == 'Linux'
+        run: python -m pip install -r bench/requirements.txt
+      - name: Test benchmark harness
+        if: runner.os == 'Linux'
+        run: python bench/test_harness.py
+      - name: Verify seven-tokenizer Phase 1 report
+        if: runner.os == 'Linux'
+        run: python bench/tokens/report.py --check

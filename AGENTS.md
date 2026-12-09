@@ -196,7 +196,7 @@ docs/research/         syntax probe measurements
   - Making models learn Thorn more cheaply is part of the problem.
 - **Risk of overfitting.** Some builtins (`heappush`, `heappop`, `transpose`) were added while solving the measured tasks.
 - **Not measured:** memory use, compile time and Claude's tokenizer, which needs an API key for the token-counting endpoint.
-- **No CI.**
+- Hosted CI status is visible on pull requests; see [the workflow](.github/workflows/ci.yml).
 - **Missing from the language:**
   - modules: a program is one file
   - recoverable errors: there are only panics
@@ -214,7 +214,7 @@ docs/research/         syntax probe measurements
 
 **Goal.** Measure the total tokens a model spends to reach a correct program in Thorn, Python, JavaScript, Rust and C++ on tasks the language was not tuned for, then turn the failures into fixes.
 
-- [ ] **CI.** A GitHub Actions workflow on Linux, Windows and macOS that runs `cargo fmt --check`, clippy with `-D warnings` and `cargo test --workspace`. On Linux it also runs `bench/test_harness.py` and `bench/tokens/report.py --check`.
+- [x] **CI.** [GitHub Actions](.github/workflows/ci.yml) on Linux, Windows and macOS that runs `cargo fmt --check`, clippy with `-D warnings` and `cargo test --workspace`. On Linux it also runs `bench/test_harness.py` and `bench/tokens/report.py --check`.
 - [ ] **Freeze the language.** With the owner's OK, tag the version under test, for example `v0.1.0`. Every evaluation result records the version, and changes made during Phase 2 go into a new one.
 - [ ] **Held-out tasks.** Write 30–40 new tasks before any Thorn solution exists.
   - Cover algorithms, text and data processing, numeric code, and small applications such as parsers, state machines and simulations.
