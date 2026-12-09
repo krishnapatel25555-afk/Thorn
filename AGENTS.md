@@ -50,7 +50,7 @@ The brief also asks for the following:
 ### Picking up work
 
 1. Pull `main` and run the tests ([commands](#commands)).
-2. Take the first unticked item of the current phase and create a branch named after it, such as `phase-2/ci`.
+2. Check [the coordination rules](CONTRIBUTING.md#coordinating-work) and the linked issues before picking up a roadmap item. Claim an unowned, ready issue before substantial work and use a branch named after it, such as `phase-2/ci`. The roadmap is not an assignment list.
 3. Commit in small logical steps. Write the subject in the imperative ("Add ..."); the body says what changed and why.
 4. Open a pull request to `main` with the evidence: test output, numbers, links. Write it in plain language: lead with what changed and what it means, then the details.
 5. Update this file in the same pull request.
