@@ -147,6 +147,11 @@ static inline int64_t rt_grow(int64_t cap, int64_t need) {
     return c < need ? need : c;
 }
 
+/* Map indices reserve zero and negatives; occupied slots encode the ordinal plus one. */
+static inline bool rt_map_index_fits(int64_t j) {
+    return j >= 0 && j < INT32_MAX;
+}
+
 /* ------------------------------------------------------------------ checked integer arithmetic */
 
 static inline int64_t rt_add(int64_t a, int64_t b, int line) {
@@ -393,6 +398,42 @@ static inline void sb_addc(Str *sb, char c) { sb_add(sb, &c, 1); }
 static inline void sb_adds(Str *sb, const char *z) { sb_add(sb, z, (int64_t)strlen(z)); }
 static inline void sb_addstr(Str *sb, Str s) { sb_add(sb, str_ptr(s), str_bytes(s)); }
 
+/* Join exact byte spans, including embedded NULs, into one owned string. */
+static Str str_join(const Str *items, int64_t n, Str sep, int line) {
+    if (!n) return NULL;
+    int64_t sep_len = str_bytes(sep), total;
+    if (RT_UNLIKELY(__builtin_mul_overflow(n - 1, sep_len, &total)))
+        rt_panic(line, "joined string is too large");
+    for (int64_t i = 0; i < n; i++) {
+        if (RT_UNLIKELY(__builtin_add_overflow(total, str_bytes(items[i]), &total)))
+            rt_panic(line, "joined string is too large");
+    }
+    if (!total) return NULL;
+    size_t overhead = sizeof(RtStr) + 1;
+#ifdef THORN_DEBUG_ALLOC
+    overhead += sizeof(RtHdr) + 8;
+#endif
+    if (RT_UNLIKELY((uint64_t)total > SIZE_MAX - overhead))
+        rt_panic(line, "joined string is too large");
+    Str r = str_alloc(total);
+    char *out = r->data;
+    const char *sep_ptr = str_ptr(sep);
+    for (int64_t i = 0; i < n; i++) {
+        if (i && sep_len) {
+            memcpy(out, sep_ptr, (size_t)sep_len);
+            out += sep_len;
+        }
+        Str item = items[i];
+        if (item && item->len) {
+            memcpy(out, item->data, (size_t)item->len);
+            out += item->len;
+        }
+    }
+    r->len = total;
+    *out = 0;
+    return r;
+}
+
 static inline Str str_concat(Str a, Str b) {
     Str r = NULL;
     str_reserve(&r, str_bytes(a) + str_bytes(b));
@@ -480,9 +521,13 @@ static inline int cmp_str(Str a, Str b) {
 }
 static inline bool eq_str(Str a, Str b) { return str_eq(a, b); }
 
+static inline uint64_t hash_str_bytes(const char *p, int64_t n) {
+    return rt_hash_bytes(p, n) | 1;
+}
+
 static inline uint64_t hash_str(Str s) {
     if (!s) return 0x51ed270b27a5d0c7ULL;
-    if (!s->hash) s->hash = rt_hash_bytes(s->data, s->len) | 1;
+    if (!s->hash) s->hash = hash_str_bytes(s->data, s->len);
     return s->hash;
 }
 
@@ -632,17 +677,24 @@ static void strs_push(RtStrs *v, Str s) {
     v->p[v->n++] = s;
 }
 
+/* Return a borrowed span of non-whitespace bytes; the caller keeps the string alive. */
+static inline const char *str_next_ws(const char *p, int64_t n, int64_t *pos, int64_t *len) {
+    int64_t start = *pos;
+    while (start < n && rt_isspace((unsigned char)p[start])) start++;
+    if (start == n) { *pos = n; return NULL; }
+    int64_t end = start + 1;
+    while (end < n && !rt_isspace((unsigned char)p[end])) end++;
+    *pos = end;
+    *len = end - start;
+    return p + start;
+}
+
 static RtStrs str_split_ws(Str s) {
     RtStrs v = {0};
-    int64_t n = str_bytes(s), i = 0;
-    const char *p = str_ptr(s);
-    while (i < n) {
-        while (i < n && rt_isspace((unsigned char)p[i])) i++;
-        int64_t j = i;
-        while (j < n && !rt_isspace((unsigned char)p[j])) j++;
-        if (j > i) strs_push(&v, j - i == 1 ? str_char((unsigned char)p[i]) : str_new(p + i, j - i));
-        i = j;
-    }
+    int64_t n = str_bytes(s), pos = 0, len;
+    const char *p = str_ptr(s), *token;
+    while ((token = str_next_ws(p, n, &pos, &len)))
+        strs_push(&v, len == 1 ? str_char((unsigned char)token[0]) : str_new(token, len));
     return v;
 }
 
@@ -659,6 +711,29 @@ static RtStrs str_split_sep(Str s, Str sep, int line) {
     return v;
 }
 
+/* Borrow the next line from a live input string. NULL denotes EOF, not a blank line. */
+static inline const char *str_next_line_span(const char *p, int64_t n, int64_t *pos, int64_t *len) {
+    int64_t start = *pos;
+    if (start < 0 || start >= n) return NULL;
+    int64_t end = start;
+    while (end < n) {
+        int64_t span = n - end;
+        /* Keep the pointer difference representable on narrower targets. */
+        if (span > PTRDIFF_MAX) span = PTRDIFF_MAX;
+        const char *chunk = p + end;
+        const char *nl = memchr(chunk, '\n', (size_t)span);
+        if (nl) {
+            end += nl - chunk;
+            break;
+        }
+        end += span;
+    }
+    *pos = end < n ? end + 1 : n;
+    *len = end - start;
+    if (end > start && p[end - 1] == '\r') --*len;
+    return p + start;
+}
+
 static RtStrs str_lines(Str s) {
     RtStrs v = {0};
     int64_t n = str_bytes(s), i = 0;
@@ -673,17 +748,23 @@ static RtStrs str_lines(Str s) {
     return v;
 }
 
+/* Return a borrowed span of ASCII letters; the caller keeps the string alive. */
+static inline const char *str_next_word(const char *p, int64_t n, int64_t *pos, int64_t *len) {
+    int64_t start = *pos;
+    while (start < n && !rt_is_alpha((unsigned char)p[start])) start++;
+    if (start == n) { *pos = n; return NULL; }
+    int64_t end = start + 1;
+    while (end < n && rt_is_alpha((unsigned char)p[end])) end++;
+    *pos = end;
+    *len = end - start;
+    return p + start;
+}
+
 static RtStrs str_words(Str s) {
     RtStrs v = {0};
-    int64_t n = str_bytes(s), i = 0;
-    const char *p = str_ptr(s);
-    while (i < n) {
-        while (i < n && !rt_is_alpha((unsigned char)p[i])) i++;
-        int64_t j = i;
-        while (j < n && rt_is_alpha((unsigned char)p[j])) j++;
-        if (j > i) strs_push(&v, str_new(p + i, j - i));
-        i = j;
-    }
+    int64_t n = str_bytes(s), pos = 0, len;
+    const char *p = str_ptr(s), *word;
+    while ((word = str_next_word(p, n, &pos, &len))) strs_push(&v, str_new(word, len));
     return v;
 }
 
@@ -698,6 +779,24 @@ static RtStrs str_chars(Str s) {
         i += w;
     }
     return v;
+}
+
+/* Return an immortal lowercase ASCII alphanumeric, or NULL at end of input. */
+static inline Str str_next_lower_alnum(const char *p, int64_t n, int64_t *pos) {
+    int64_t i = *pos;
+    while (i < n) {
+        unsigned char c = (unsigned char)p[i++];
+        if (c >= 0x80) {
+            /* Match str_chars' step even for malformed UTF-8, clipping at the end. */
+            int64_t tail = utf8_width(c) - 1;
+            i += tail < n - i ? tail : n - i;
+        } else if (rt_is_alnum(c)) {
+            *pos = i;
+            return str_char(c >= 'A' && c <= 'Z' ? (unsigned char)(c + 32) : c);
+        }
+    }
+    *pos = n;
+    return NULL;
 }
 
 static int64_t rt_ord(Str s, int line) {
@@ -868,31 +967,56 @@ static Str to_str_float(double v) {
 }
 static inline Str to_str_bool(bool v) { return v ? str_new("true", 4) : str_new("false", 5); }
 
-static int64_t rt_parse_int_base(Str s, int64_t base, int line) {
+RT_NORETURN RT_COLD static void rt_parse_int_overflow(const char *p, int64_t size, int line) {
+    int precision = (int)size;
+    if (precision >= 0) rt_panic(line, "int() value is too large: '%.*s'", precision, p);
+    /* Match negative printf precision (print through NUL), but never read past a span. */
+    rt_flush();
+    fprintf(stderr, "%s:%d: runtime error: int() value is too large: '", rt_file, line);
+    while (size > 0) {
+        size_t chunk = size > 65536 ? 65536 : (size_t)size;
+        const char *nul = memchr(p, 0, chunk);
+        fwrite(p, 1, nul ? (size_t)(nul - p) : chunk, stderr);
+        if (nul) break;
+        p += chunk;
+        size -= (int64_t)chunk;
+    }
+    fputs("'\n", stderr);
+    exit(101);
+}
+
+static inline int64_t rt_parse_int_bytes(const char *p, int64_t size, int64_t base, int line) {
     if (base < 2 || base > 36) rt_panic(line, "int() base must be between 2 and 36");
-    const char *p = str_ptr(s);
-    int64_t n = str_bytes(s), i = 0;
+    int64_t n = size, i = 0;
     while (i < n && rt_isspace((unsigned char)p[i])) i++;
     while (n > i && rt_isspace((unsigned char)p[n - 1])) n--;
     bool neg = false;
     if (i < n && (p[i] == '+' || p[i] == '-')) neg = p[i++] == '-';
     if (i >= n) goto bad;
-    uint64_t v = 0, limit = neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+    uint64_t v = 0, radix = (uint64_t)base;
+    uint64_t limit = neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+    uint64_t cutoff = limit / radix, last = limit % radix;
     bool any = false;
     for (; i < n; i++) {
         char c = p[i];
         if (c == '_' && any && i + 1 < n && p[i + 1] != '_') continue;
         int d = (c >= '0' && c <= '9') ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'z' ? (c | 32) - 'a' + 10 : 99;
         if (d >= base) goto bad;
-        if (v > (limit - (uint64_t)d) / (uint64_t)base) rt_panic(line, "int() value is too large: '%.*s'", (int)str_bytes(s), str_ptr(s));
-        v = v * (uint64_t)base + (uint64_t)d;
+        if (v > cutoff || (v == cutoff && (uint64_t)d > last)) rt_parse_int_overflow(p, size, line);
+        v = v * radix + (uint64_t)d;
         any = true;
     }
     return neg ? (int64_t)(0 - v) : (int64_t)v;
 bad:
-    rt_panic(line, "invalid number for int(): '%.*s'", (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
+    rt_panic(line, "invalid number for int(): '%.*s'", (int)(size > 60 ? 60 : size), p);
 }
-static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base(s, 10, line); }
+static inline int64_t rt_parse_int_base(Str s, int64_t base, int line) {
+    return rt_parse_int_bytes(str_ptr(s), str_bytes(s), base, line);
+}
+static inline int64_t rt_parse_int_span(const char *p, int64_t n, int line) {
+    return rt_parse_int_bytes(p, n, 10, line);
+}
+static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_span(str_ptr(s), str_bytes(s), line); }
 
 static double rt_parse_float(Str s, int line) {
     char buf[128];

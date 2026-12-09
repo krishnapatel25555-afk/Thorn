@@ -1,0 +1,19 @@
+# Empty and singleton lists, empty elements, and the implicit separator.
+empty=["unused"][:0]
+print(empty.join=="",empty.join("unused")=="",["",""].join=="",["","",""].join("|"))
+print(["猫"].join("ignored"),[""].join("ignored")=="",["é","猫"].join)
+
+# Sizing and copying must use byte lengths, including embedded zero bytes.
+s=["é\x00","","猫"].join("·\x00")
+print(s=="é\x00·\x00·\x00猫",s.len,s[1]=="\x00",s[-1])
+
+# The receiver value is captured before a separator expression mutates its variable.
+parts=["x",":","y"]
+alias=parts
+print(parts.join(parts.pop(1)))
+print(parts,alias)
+seps=["|","rest"]
+print(empty.join(seps.pop(0))=="",seps)
+
+# Non-string elements still use ordinary formatting.
+print([1,2,3].join("::"),range(1,6,2).join("/"))

@@ -1,0 +1,26 @@
+# Match a materialized split across ASCII delimiters and signed decimal forms.
+text="\t\x0b+17\r\n-0\x0c01 2_3 -9_223_372_036_854_775_808 +9223372036854775807   5"
+tokens=text.split
+print(text.split.map{int(_)}==tokens.map{int(_)})
+print(text.split.map{int(_)})
+print("".split.map{int(_)}," \t\x0b\x0c\r\n ".split.map{int(_)})
+
+# Dependency on a mutating receiver must be evaluated exactly once.
+receive(s)=
+ print("read")
+ s
+lines=["-8 9","leave me"]
+parsed=receive(lines.pop(0)).split.map{int(_)}
+alias=parsed
+parsed[0]=12
+print(parsed,alias,lines)
+
+# Explicit separators and arbitrary callbacks retain normal split/map behavior.
+print(" 4 ,\t5 ".split(",").map{int(_)})
+delta=10
+print("1 2".split.map{int(_)+delta},"7f ff".split.map{int(_,16)})
+print(int("-8000000000000000",16),int("7fffffffffffffff",16),int("+101_010",2),int("Z_z",36))
+convert(x)=
+ print(x)
+ int(x)+1
+print("3 4".split.map(convert))

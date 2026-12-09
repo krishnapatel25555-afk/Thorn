@@ -1,0 +1,46 @@
+hi=9223372036854775807
+lo=-9223372036854775807-1
+
+# The exclusive end is reachable without overflowing the induction variable.
+out=[]
+for i in range(hi-3,hi):out.push(i-hi)
+for i in range(lo+3,lo,-1):out.push(i-lo)
+print(out)
+
+# Bounds evaluate left to right, and continue performs the increment.
+bound(x)=
+ print(x)
+ x
+out=[]
+for i in range(bound(3),bound(7),1):
+ if i==4:continue
+ if i==6:break
+ out.push(i)
+print(out)
+
+# Incorrect direction and equal endpoints are zero trips.
+for i in range(4,2):
+ print("never")
+ break
+for i in range(2,2,1):
+ print("never")
+ break
+for i in range(2,4,-1):
+ print("never")
+ break
+
+# A full-width direct range can break early without computing its length.
+for i in range(lo,hi):
+ print(i==lo)
+ break
+for i in range(hi,lo,-1):
+ print(i==hi)
+ break
+
+# Dynamic and non-unit increments retain their checked fallback.
+out=[]
+step=1
+for i in range(hi-2,hi,step):out.push(i-hi)
+for i in range(hi-2,hi,3):out.push(i-hi)
+for i in range(lo+2,lo,-3):out.push(i-lo)
+print(out)

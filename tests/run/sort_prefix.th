@@ -1,0 +1,23 @@
+# Keys run once, in input order, including rows excluded from the prefix.
+key(x)=
+ print(x[1])
+ x[0]
+rows=[(3,"skip"),(1,"first"),(2,"cutoff"),(1,"second"),(2,"later"),(0,"best"),(4,"tail")]
+print(rows.sort{key(_)}[:4])
+
+# Empty and single-element inputs, plus both ends of the literal bound range.
+print(rows[:0].sort{key(_)}[:4])
+print(rows[-1:].sort{key(_)}[:16])
+print(rows.sort{_[0]}[:1])
+print(range(40).sort{_%3}[:16])
+
+# A newly allocated string inside a tuple key must outlive the comparison.
+labels=[("B",1,"skip"),("A",2,"higher"),("a",1,"first"),("A",1,"second"),("a",1,"later"),("b",0,"tail")]
+print(labels.sort{(_[0].lower+"!",_[1])}[:2])
+
+# A zero-length prefix still evaluates keys; variable bounds and float keys also sort normally.
+print(rows[-1:].sort{key(_)}[:0])
+limit=3
+print(rows.sort{_[0]}[:limit])
+floats=[(1.25,"higher"),(-0.5,"first"),(0.25,"middle"),(-0.5,"second")]
+print(floats.sort{_[0]}[:2])

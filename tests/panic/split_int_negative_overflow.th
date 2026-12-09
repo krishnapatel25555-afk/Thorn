@@ -1,0 +1,2 @@
+# panic: :2: runtime error: int() value is too large: '-9223372036854775809'
+print("-9223372036854775809".split.map{int(_)})

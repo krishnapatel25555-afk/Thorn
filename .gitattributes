@@ -1,2 +1,3 @@
 * text=auto eol=lf
 *.th linguist-language=Python
+tests/run/lines_stdin_boundary.in binary

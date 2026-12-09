@@ -1,0 +1,21 @@
+true true true true
+false false false
+even yes inner no
+true false true false
+str yes NUL no bool yes pair no
+true false true [8, 2, 1] [1, 2, 1]
+true 1 [2, 1]
+false [2, 1]
+[true, false] [1, 0]
+2
+[3, 0] false
+true true false true
+3
+[1]
+1
+2
+true
+true [[9]]
+true false false
+true false
+NaN no nested yes distinct no

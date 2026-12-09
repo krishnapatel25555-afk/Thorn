@@ -561,6 +561,72 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// A bounded selection matches the full sort only with a total order.
+    fn has_total_sort_order(&self, key: Ty) -> bool {
+        match self.kind(key) {
+            TyKind::Int | TyKind::Bool | TyKind::Str => true,
+            TyKind::List(el) => self.has_total_sort_order(el),
+            TyKind::Tuple(items) => items.into_iter().all(|t| self.has_total_sort_order(t)),
+            // In particular, cmp_float treats NaN as equal to every value.
+            _ => false,
+        }
+    }
+
+    fn ensure_topperm(&mut self, key: Ty) {
+        let (c, k) = (self.cty(key), self.key(key));
+        if self.lazy_done.insert(format!("topperm_{k}")) {
+            self.helpers += &fill(
+                templates::TOP_PERM,
+                &[("$E", c.as_str()), ("$EK", k.as_str())],
+            );
+        }
+    }
+
+    /// Count words straight from a string instead of building a temporary list.
+    fn ensure_word_freq(&mut self, map: Ty) {
+        let k = self.key(map);
+        if self.lazy_done.insert(format!("freq_words_{k}")) {
+            let m = self.cty(map);
+            self.helpers += &fill(
+                templates::MAP_WORD_FREQ,
+                &[("$M", m.as_str()), ("$K", k.as_str())],
+            );
+        }
+    }
+
+    fn ensure_split_ints(&mut self, list: Ty) {
+        let k = self.key(list);
+        if self.lazy_done.insert(format!("parse_split_ints_{k}")) {
+            let l = self.cty(list);
+            self.helpers += &fill(
+                templates::LIST_SPLIT_INTS,
+                &[("$L", l.as_str()), ("$K", k.as_str())],
+            );
+        }
+    }
+
+    fn ensure_lower_alnum_chars(&mut self, list: Ty) {
+        let k = self.key(list);
+        if self.lazy_done.insert(format!("lower_alnum_chars_{k}")) {
+            let l = self.cty(list);
+            self.helpers += &fill(
+                templates::LIST_LOWER_ALNUM_CHARS,
+                &[("$L", l.as_str()), ("$K", k.as_str())],
+            );
+        }
+    }
+
+    fn ensure_eq_rev(&mut self, list: Ty) {
+        let k = self.key(list);
+        if self.lazy_done.insert(format!("eq_rev_{k}")) {
+            let (l, ek) = (self.cty(list), self.key(self.elem(list)));
+            self.helpers += &fill(
+                templates::LIST_EQ_REV,
+                &[("$L", l.as_str()), ("$K", k.as_str()), ("$EK", ek.as_str())],
+            );
+        }
+    }
+
     /// `transpose` for a list of lists (rows shorter than the first are truncated, as with zip).
     fn ensure_transpose(&mut self, outer: Ty) {
         let k = self.key(outer);
@@ -1079,33 +1145,60 @@ impl<'a> Gen<'a> {
             } => {
                 let s = self.expr(fx, start);
                 let e = self.expr(fx, end);
-                let (i, hi, st) = (
-                    fx.tmp_plain("int64_t".into()),
+                let (i, hi) = (
                     fx.tmp_plain("int64_t".into()),
                     fx.tmp_plain("int64_t".into()),
                 );
                 fx.line(&format!("{i} = {}; {hi} = {};", s.c, e.c));
-                match step {
+                // With a strict bound, a unit step can at most reach the bound. The
+                // induction variable is separate from the value assigned to the loop local.
+                let checked_step = match step {
+                    None
+                    | Some(TExpr {
+                        kind: TExprKind::Int(1),
+                        ..
+                    }) => {
+                        fx.line(&format!("for (; {i} < {hi}; ++{i}) {{"));
+                        None
+                    }
+                    Some(TExpr {
+                        kind: TExprKind::Int(-1),
+                        ..
+                    }) => {
+                        fx.line(&format!("for (; {i} > {hi}; --{i}) {{"));
+                        None
+                    }
                     Some(stp) => {
+                        let st = fx.tmp_plain("int64_t".into());
                         let sv = self.expr(fx, stp);
                         fx.line(&format!("{st} = {};", sv.c));
                         fx.line(&format!(
                             "if ({st} == 0) rt_panic({}, \"range step cannot be zero\");",
                             self.line(stp.span)
                         ));
+                        fx.line(&format!("for (; {st} > 0 ? {i} < {hi} : {i} > {hi}; ) {{"));
+                        Some(st)
                     }
-                    None => fx.line(&format!("{st} = 1;")),
-                }
+                };
                 let v = lname(fx, *var);
-                fx.line(&format!("for (; {st} > 0 ? {i} < {hi} : {i} > {hi}; ) {{"));
                 fx.indent += 1;
                 fx.line(&format!("{v} = {i};"));
-                fx.line(&format!(
-                    "if (__builtin_add_overflow({i}, {st}, &{i})) {i} = {hi};"
-                ));
+                if let Some(st) = checked_step {
+                    fx.line(&format!(
+                        "if (__builtin_add_overflow({i}, {st}, &{i})) {i} = {hi};"
+                    ));
+                }
                 self.loop_body(fx, body);
             }
             TFor::List { vars, list } => {
+                if let (ForVars::One(var), TExprKind::Builtin(Builtin::Lines, inputs)) =
+                    (vars, &list.kind)
+                {
+                    if let [input] = inputs.as_slice() {
+                        self.for_lines(fx, *var, input, body);
+                        return;
+                    }
+                }
                 let src = self.owned_tmp(fx, list);
                 let k = self.key(list.ty);
                 let TyKind::List(elem) = self.kind(list.ty) else {
@@ -1167,6 +1260,27 @@ impl<'a> Gen<'a> {
                 self.loop_body(fx, body);
             }
         }
+    }
+
+    fn for_lines(&mut self, fx: &mut Fx<'a>, var: LocalId, input: &'a TExpr, body: &'a TBlock) {
+        // Pin the input value across the loop, even if the loop variable or body
+        // replaces its original owner. The variable receives an owned copy of each line.
+        let src = self.owned_tmp(fx, input);
+        let p = fx.tmp_plain("const char *".into());
+        let n = fx.tmp_plain("int64_t".into());
+        let pos = fx.tmp_plain("int64_t".into());
+        let len = fx.tmp_plain("int64_t".into());
+        let line = fx.tmp_plain("const char *".into());
+        fx.line(&format!("{p} = str_ptr({src}); {n} = str_bytes({src});"));
+        fx.line(&format!(
+            "for ({pos} = 0; ({line} = str_next_line_span({p}, {n}, &{pos}, &{len})); ) {{"
+        ));
+        fx.indent += 1;
+        let v = local_name(fx.f, var);
+        fx.line(&format!(
+            "{{ Str nv = str_new({line}, {len}); release_str({v}); {v} = nv; }}"
+        ));
+        self.loop_body(fx, body);
     }
 
     fn loop_body(&mut self, fx: &mut Fx<'a>, body: &'a TBlock) {
@@ -1412,8 +1526,15 @@ impl<'a> Gen<'a> {
                 Val::b(r)
             }
             TExprKind::Cond(c, a, b) => {
-                let cv = self.expr(fx, c);
                 let managed = self.managed(e.ty);
+                // Managed conditionals emit their branch immediately; a deferred scalar
+                // expression might instead consume the equality after another operation.
+                let fused = if managed {
+                    self.eq_rev_condition(fx, c)
+                } else {
+                    None
+                };
+                let cv = fused.unwrap_or_else(|| self.expr(fx, c));
                 if !self.is_void(e.ty) && !managed && is_pure(a) && is_pure(b) {
                     let av = self.expr(fx, a);
                     let bv = self.expr(fx, b);
@@ -1492,7 +1613,7 @@ impl<'a> Gen<'a> {
                 );
                 self.call_result(fx, e.ty, call)
             }
-            TExprKind::Builtin(b, args) => self.builtin(fx, *b, args, e.ty, line),
+            TExprKind::Builtin(b, args) => self.builtin(fx, *b, args, e.ty, line, None),
             TExprKind::BuiltinMut(b, place, args) => {
                 self.builtin_mut(fx, *b, place, args, e.ty, line)
             }
@@ -1516,6 +1637,22 @@ impl<'a> Gen<'a> {
                 }
             }
             TExprKind::Slice(base, lo, hi) => {
+                if let (TExprKind::Builtin(b @ Builtin::SortBy(f), args), None, Some(hi)) =
+                    (&base.kind, lo, hi)
+                {
+                    if let TExprKind::Int(limit @ 1..=16) = &hi.kind {
+                        if self.has_total_sort_order(self.fns[*f as usize].ret) {
+                            return self.builtin(
+                                fx,
+                                *b,
+                                args,
+                                e.ty,
+                                self.line(base.span),
+                                Some(*limit),
+                            );
+                        }
+                    }
+                }
                 let b = self.expr(fx, base);
                 let bound = |g: &mut Self, fx: &mut Fx<'a>, x: &'a Option<Box<TExpr>>| match x {
                     Some(x) => (true, g.expr(fx, x).c),
@@ -1618,6 +1755,33 @@ impl<'a> Gen<'a> {
         }
         a.extend(args.iter().cloned());
         format!("{}({})", f.name, a.join(", "))
+    }
+
+    /// Recognize an immediately consumed `xs == xs.rev` with reflexive element equality.
+    fn eq_rev_condition(&mut self, fx: &Fx<'a>, cond: &TExpr) -> Option<Val> {
+        let TExprKind::Binary(BinOp::Eq, a, b) = &cond.kind else {
+            return None;
+        };
+        let (TExprKind::Local(lhs), TExprKind::Builtin(Builtin::Rev, args)) = (&a.kind, &b.kind)
+        else {
+            return None;
+        };
+        let [TExpr {
+            kind: TExprKind::Local(rhs),
+            ..
+        }] = args.as_slice()
+        else {
+            return None;
+        };
+        let TyKind::List(elem) = self.kind(a.ty) else {
+            return None;
+        };
+        if lhs != rhs || !matches!(self.kind(elem), TyKind::Str | TyKind::Int | TyKind::Bool) {
+            return None;
+        }
+        self.ensure_eq_rev(a.ty);
+        let local = local_name(fx.f, *lhs);
+        Some(Val::b(format!("eq_rev_{}({local})", self.key(a.ty))))
     }
 
     fn binary(
@@ -1952,6 +2116,71 @@ impl<'a> Gen<'a> {
         }
     }
 
+    /// Match a capture-free literal lambda that applies only the given builtin to its string input.
+    fn literal_str_builtin(&self, f: FnId, closure: &TExpr, builtin: Builtin) -> Option<usize> {
+        let TExprKind::MakeClosure(captures) = &closure.kind else {
+            return None;
+        };
+        if !captures.is_empty() {
+            return None;
+        }
+        let fun = &self.fns[f as usize];
+        let ([param], [], Some(body)) = (
+            fun.params.as_slice(),
+            fun.body.stmts.as_slice(),
+            fun.body.value.as_deref(),
+        ) else {
+            return None;
+        };
+        let TExprKind::Builtin(b, args) = &body.kind else {
+            return None;
+        };
+        let [arg] = args.as_slice() else {
+            return None;
+        };
+        if *b == builtin
+            && matches!(&arg.kind, TExprKind::Local(local) if local == param)
+            && matches!(self.kind(arg.ty), TyKind::Str)
+        {
+            Some(self.line(body.span))
+        } else {
+            None
+        }
+    }
+
+    fn split_int_map<'e>(&self, f: FnId, args: &'e [TExpr]) -> Option<(&'e TExpr, usize)> {
+        let [split, closure] = args else {
+            return None;
+        };
+        let TExprKind::Builtin(Builtin::Split, split_args) = &split.kind else {
+            return None;
+        };
+        let [input] = split_args.as_slice() else {
+            return None;
+        };
+        Some((input, self.literal_str_builtin(f, closure, Builtin::ToInt)?))
+    }
+
+    fn lower_alnum_filter<'e>(&self, f: FnId, args: &'e [TExpr]) -> Option<&'e TExpr> {
+        let [chars, closure] = args else {
+            return None;
+        };
+        let TExprKind::Builtin(Builtin::Chars, chars_args) = &chars.kind else {
+            return None;
+        };
+        let [lower] = chars_args.as_slice() else {
+            return None;
+        };
+        let TExprKind::Builtin(Builtin::Lower, lower_args) = &lower.kind else {
+            return None;
+        };
+        let [input] = lower_args.as_slice() else {
+            return None;
+        };
+        self.literal_str_builtin(f, closure, Builtin::IsAlnum)?;
+        Some(input)
+    }
+
     fn builtin(
         &mut self,
         fx: &mut Fx<'a>,
@@ -1959,8 +2188,46 @@ impl<'a> Gen<'a> {
         args: &'a [TExpr],
         ty: Ty,
         line: usize,
+        sort_prefix: Option<i64>,
     ) -> Val {
         use Builtin as B;
+        if let B::MapF(f) = b {
+            if let Some((input, parse_line)) = self.split_int_map(f, args) {
+                let source = self.expr(fx, input);
+                self.ensure_split_ints(ty);
+                return self.new_owned(
+                    fx,
+                    ty,
+                    &format!(
+                        "parse_split_ints_{}({}, {parse_line})",
+                        self.key(ty),
+                        source.c
+                    ),
+                );
+            }
+        }
+        if let B::Filter(f) = b {
+            if let Some(input) = self.lower_alnum_filter(f, args) {
+                let source = self.expr(fx, input);
+                self.ensure_lower_alnum_chars(ty);
+                return self.new_owned(
+                    fx,
+                    ty,
+                    &format!("lower_alnum_chars_{}({})", self.key(ty), source.c),
+                );
+            }
+        }
+        if let (B::Freq, [arg]) = (b, args) {
+            if let TExprKind::Builtin(B::Words, words_args) = &arg.kind {
+                let input = self.expr(fx, &words_args[0]);
+                self.ensure_word_freq(ty);
+                return self.new_owned(
+                    fx,
+                    ty,
+                    &format!("freq_words_{}({})", self.key(ty), input.c),
+                );
+            }
+        }
         let fused = match args.first() {
             Some(first) => self.seq_arg(fx, b, first, line),
             None => None,
@@ -2117,28 +2384,60 @@ impl<'a> Gen<'a> {
             B::Sort => owned!(format!("sort_{k0}({})", a[0])),
             B::SortBy(f) => {
                 let kty = self.fns[f as usize].ret;
-                self.ensure_sortperm(kty);
                 let (kc, kk) = (self.cty(kty), self.key(kty));
                 let n = fx.tmp_plain("int64_t".into());
                 fx.line(&format!("{n} = {};", self.seq_len(&seq)));
                 let keys = fx.tmp_plain(format!("{kc} *"));
                 let perm = fx.tmp_plain("int64_t *".into());
-                fx.line(&format!("{keys} = ({kc} *)rt_alloc(sizeof({kc}) * (size_t)({n} + 1)); {perm} = (int64_t *)rt_alloc(sizeof(int64_t) * (size_t)({n} * 2 + 1));"));
+                let perm_cap = sort_prefix
+                    .map(|limit| limit.to_string())
+                    .unwrap_or_else(|| format!("{n} * 2 + 1"));
+                fx.line(&format!("{keys} = ({kc} *)rt_alloc(sizeof({kc}) * (size_t)({n} + 1)); {perm} = (int64_t *)rt_alloc(sizeof(int64_t) * (size_t)({perm_cap}));"));
                 let clo = self.addressable(fx, vals[1].clone(), at(1));
                 let (i, el) = self.open_seq(fx, &seq);
                 let r = self.lambda_call(fx, f, &clo, &[el]);
                 let rv = self.take(fx, r, kty);
-                fx.line(&format!("{keys}[{i}] = {rv}; {perm}[{i}] = {i};"));
+                fx.line(&format!("{keys}[{i}] = {rv};"));
+                if sort_prefix.is_none() {
+                    fx.line(&format!("{perm}[{i}] = {i};"));
+                }
                 self.close_loop(fx);
-                fx.line(&format!(
-                    "sortperm_{kk}({keys}, {perm}, {perm} + {n}, {n});"
-                ));
-                let res = self.new_owned(fx, ty, &format!("{n} ? alloc_{rk}({n}) : NULL"));
-                fx.line(&format!(
-                    "for (int64_t si = 0; si < {n}; si++) {{ {}->data[si] = retain_{}({}->data[{perm}[si]]); release_{kk}({keys}[si]); }} if ({n}) {}->len = {n}; rt_free({keys}); rt_free({perm});",
+                // Even the prefix path evaluates every key, once and in input order, before
+                // selecting any rows. Keys keep their references through selection.
+                let kept = if let Some(limit) = sort_prefix {
+                    self.ensure_topperm(kty);
+                    let kept = fx.tmp_plain("int64_t".into());
+                    fx.line(&format!("{kept} = {n} < {limit} ? {n} : {limit};"));
+                    fx.line(&format!("topperm_{kk}({keys}, {perm}, {n}, {kept});"));
+                    kept
+                } else {
+                    self.ensure_sortperm(kty);
+                    fx.line(&format!(
+                        "sortperm_{kk}({keys}, {perm}, {perm} + {n}, {n});"
+                    ));
+                    n.clone()
+                };
+                let res = self.new_owned(fx, ty, &format!("{kept} ? alloc_{rk}({kept}) : NULL"));
+                let copy_row = format!(
+                    "{}->data[si] = retain_{}({}->data[{perm}[si]]);",
                     res.c,
                     self.key(self.elem(at(0))),
-                    a[0],
+                    a[0]
+                );
+                if sort_prefix.is_some() {
+                    fx.line(&format!(
+                        "for (int64_t si = 0; si < {kept}; si++) {{ {copy_row} }}"
+                    ));
+                    fx.line(&format!(
+                        "for (int64_t si = 0; si < {n}; si++) release_{kk}({keys}[si]);"
+                    ));
+                } else {
+                    fx.line(&format!(
+                        "for (int64_t si = 0; si < {n}; si++) {{ {copy_row} release_{kk}({keys}[si]); }}"
+                    ));
+                }
+                fx.line(&format!(
+                    "if ({kept}) {}->len = {kept}; rt_free({keys}); rt_free({perm});",
                     res.c
                 ));
                 res
@@ -2323,8 +2622,16 @@ impl<'a> Gen<'a> {
                 res
             }
             B::Join => {
+                let elem = self.elem(at(0));
+                if elem == Ty::STR {
+                    let list = &a[0];
+                    let sep = a.get(1).map_or("NULL", String::as_str);
+                    return owned!(format!(
+                        "str_join({list} ? {list}->data : NULL, len_{k0}({list}), {sep}, {line})"
+                    ));
+                }
                 let sb = self.new_owned(fx, Ty::STR, "NULL");
-                let ek = self.key(self.elem(at(0)));
+                let ek = self.key(elem);
                 let (i, el) = self.open_seq(fx, &seq);
                 if args.len() == 2 {
                     fx.line(&format!("if ({i}) sb_addstr(&{}, {});", sb.c, a[1]));

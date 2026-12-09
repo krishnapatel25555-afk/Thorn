@@ -1,0 +1,18 @@
+skip
+first
+cutoff
+second
+later
+best
+tail
+[(0, 'best'), (1, 'first'), (1, 'second'), (2, 'cutoff')]
+[]
+tail
+[(4, 'tail')]
+[(0, 'best')]
+[0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 1, 4]
+[('a', 1, 'first'), ('A', 1, 'second')]
+tail
+[]
+[(0, 'best'), (1, 'first'), (1, 'second')]
+[(-0.5, 'first'), (-0.5, 'second')]

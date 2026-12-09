@@ -1,0 +1,27 @@
+# The first CRLF straddles the 64 KiB stdin buffer byte boundary.
+# The second line is blank; the final line contains NUL and has no terminator.
+keep_first_and_third(s)=
+ first=""
+ held=""
+ seen=0
+ blanks=0
+ for line in s.lines:
+  seen+=1
+  if line=="":
+   blanks+=1
+   continue
+  if seen==1:
+   first=line
+   continue
+  held=line
+  break
+ s="released"
+ (first,held,seen,blanks)
+
+raw=stdin
+streamed=[]
+for line in raw.lines:streamed.push(line)
+staged=raw.lines
+first,held,seen,blanks=keep_first_and_third(raw+"")
+print(streamed==staged,first==staged[0],held==staged[2],seen,blanks)
+print(first==("a"*65535),held=="keep",staged.len,staged[1]=="",staged[3]=="tail\x00end")

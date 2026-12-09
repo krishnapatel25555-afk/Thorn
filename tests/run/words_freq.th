@@ -1,0 +1,31 @@
+# A direct chain and the materialized list produce the same first-seen order.
+s="...beta42Alpha beta béta café café,CAT cat! cat?\néée猫"
+words=s.words
+fused=s.words.freq
+print(fused)
+print(words.freq==fused,words.freq.keys==fused.keys)
+words.push("beta")
+print(words.freq["beta"],fused["beta"])
+
+# Empty/all-delimiter input, a whole-input token, and an embedded zero byte.
+print("".words.freq," \t13-!é猫".words.freq,"echo".words.freq)
+print("red\x00blue red".words.freq)
+
+# The receiver runs exactly once and the result owns its keys after the source dies.
+sources=["green green red","leave me"]
+counts=sources.pop(0).words.freq
+copy=counts
+counts["green"]+=1
+print(counts,copy,sources)
+count(x)=("pre "+x).words.freq
+print(count("pre post"))
+
+# Insert enough keys to grow the map, then count repeats on both sides of a growth.
+s="zulu alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa quebec romeo sierra tango uniform victor whiskey xray yankee alpha a aa aaa zulu a"
+words=s.words
+fused=s.words.freq
+staged=words.freq
+print(fused==staged,fused.keys==staged.keys,fused.len,fused["zulu"],fused["alpha"],fused["a"],fused.values.sum)
+
+# These are ordinary frequency paths, not the words-frequency fusion.
+print("x! x x!".split.freq,"x!".freq,[3,1,3].freq)

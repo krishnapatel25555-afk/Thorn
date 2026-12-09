@@ -1,0 +1,36 @@
+# Preserve the staged result for ASCII, Unicode, punctuation and embedded zero.
+text="AbZ-09_Éß猫🙂\x00C"
+lowered=text.lower
+chars=lowered.chars
+want=chars.filter{_.isalnum}
+direct=text.lower.chars.filter{_.isalnum}
+print(direct,direct==want,lowered.chars.filter{_.isalnum}==want)
+print("".lower.chars.filter{_.isalnum},"é中!?\x00".lower.chars.filter{_.isalnum})
+
+# Evaluate the receiver once, and return an ordinary mutable, copy-on-write list.
+receive(s)=
+ print("read")
+ s
+queue=["Q9-R","keep"]
+out=receive(queue.pop(0)).lower.chars.filter{_.isalnum}
+alias=out
+out[0]="changed"
+out.push("!")
+print(out,alias,queue)
+
+# Preserve captures, arbitrary callbacks and case when lower is absent.
+skip="q"
+print("Qé9r".lower.chars.filter{_.isalnum&&_!=skip})
+keep(c)=
+ print("key "+c)
+ c.isalnum
+print("N-8".lower.chars.filter(keep))
+print("ABÉ-1".chars.filter{_.isalnum})
+
+# Byte input includes malformed groups, ASCII inside them, and a truncated final lead byte.
+raw=stdin
+lowered=raw.lower
+chars=lowered.chars
+want=chars.filter{_.isalnum}
+direct=raw.lower.chars.filter{_.isalnum}
+print(direct.join,direct==want)

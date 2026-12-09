@@ -1,0 +1,15 @@
+['first', 'second', 'third'] changed!!
+['first?', 'second', 'third'] ['first', 'second', 'third']
+['uno', 'dos', 'tres'] tres
+read
+['one', 'short'] ['unused'] stop
+untouched
+true
+return missing
+true [4, 0, 3, 0, 2] true true false
+['a\r', 'b']
+['U', '', 'V']
+0 x
+1 y
+x 1
+long 4

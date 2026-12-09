@@ -181,6 +181,16 @@ static int64_t count_$K($L a, $E x) {
 }
 ";
 
+/// Compare a list with its own reverse without building a second list.
+pub const LIST_EQ_REV: &str = "\
+static bool eq_rev_$K($L a) {
+    int64_t n = len_$K(a);
+    for (int64_t i = 0; i < n / 2; i++)
+        if (!eq_$EK(a->data[i], a->data[n - 1 - i])) return false;
+    return true;
+}
+";
+
 pub const LIST_HASH: &str = "\
 static uint64_t hash_$K($L a) {
     uint64_t h = 0x6a09e667f3bcc908ULL;
@@ -288,6 +298,31 @@ static $L from_strs_$K(RtStrs v) {
 }
 ";
 
+/// Parse whitespace-delimited integers without allocating an intermediate string list.
+pub const LIST_SPLIT_INTS: &str = "\
+static $L parse_split_ints_$K(Str s, int line) {
+    $L out = NULL;
+    const char *p = str_ptr(s), *token;
+    int64_t n = str_bytes(s), pos = 0, len;
+    while ((token = str_next_ws(p, n, &pos, &len))) {
+        push_$K(&out, rt_parse_int_span(token, len, line));
+    }
+    return out;
+}
+";
+
+/// Build the filtered list directly from the original string.
+pub const LIST_LOWER_ALNUM_CHARS: &str = "\
+static $L lower_alnum_chars_$K(Str s) {
+    $L out = NULL;
+    Str ch;
+    const char *p = str_ptr(s);
+    int64_t n = str_bytes(s), pos = 0;
+    while ((ch = str_next_lower_alnum(p, n, &pos))) push_$K(&out, ch);
+    return out;
+}
+";
+
 /// Stable merge sort of indices by a key array (for `sort{key}`), per key type.
 pub const SORT_PERM: &str = "\
 static void sortperm_$EK(const $E *keys, int64_t *perm, int64_t *tmp, int64_t n) {
@@ -307,6 +342,29 @@ static void sortperm_$EK(const $E *keys, int64_t *perm, int64_t *tmp, int64_t n)
     int64_t i = 0, j = h, k = 0;
     while (i < h && j < n) perm[k++] = cmp_$EK(keys[perm[j]], keys[tmp[i]]) < 0 ? perm[j++] : tmp[i++];
     while (i < h) perm[k++] = tmp[i++];
+}
+";
+
+/// Stable prefix of a keyed sort, with space for just the kept indices.
+pub const TOP_PERM: &str = "\
+static void topperm_$EK(const $E *keys, int64_t *perm, int64_t n, int64_t k) {
+    if (!k) return;
+    int64_t used = 0;
+    for (int64_t i = 0; i < n; i++) {
+        int64_t j = used;
+        if (j == k) {
+            /* Equal keys keep their earlier input order, including at the cutoff. */
+            if (cmp_$EK(keys[i], keys[perm[k - 1]]) >= 0) continue;
+            j--;
+        } else {
+            used++;
+        }
+        while (j > 0 && cmp_$EK(keys[i], keys[perm[j - 1]]) < 0) {
+            perm[j] = perm[j - 1];
+            j--;
+        }
+        perm[j] = i;
+    }
 }
 ";
 
@@ -365,6 +423,7 @@ static int64_t find_$K($M m, $KT k, uint64_t h) {
     }
 }
 static void place_$K($M m, int64_t j) {
+    if (RT_UNLIKELY(!rt_map_index_fits(j))) rt_panic(0, \"map is too large\");
     uint64_t i = m->e[j].h & m->mask;
     while (m->idx[i] > 0) i = (i + 1) & m->mask;
     m->idx[i] = (int32_t)(j + 1);
@@ -399,18 +458,27 @@ static $M unique_$K($M *p) {
     *p = r;
     return r;
 }
+/* Append an absent key to a unique map, taking ownership of the key. */
+static $VT *insert_key_$K($M m, $KT k, uint64_t h) {
+    if (RT_UNLIKELY(!rt_map_index_fits(m->n))) {
+        if (!rt_map_index_fits(m->len)) rt_panic(0, \"map is too large\");
+        /* Deleted entries can occupy the remaining encodable ordinals. */
+        rebuild_$K(m, m->cap);
+    }
+    if (m->n == m->cap) rebuild_$K(m, m->len * 2 >= m->cap ? rt_grow(m->cap, m->cap + 1) : m->cap);
+    int64_t j = m->n++;
+    m->e[j].h = h; m->e[j].k = k; m->e[j].live = true;
+    memset(&m->e[j].v, 0, sizeof m->e[j].v);
+    m->len++;
+    place_$K(m, j);
+    return &m->e[j].v;
+}
 static $VT *slot_$K($M *p, $KT k) {
     uint64_t h = hash_$KK(k);
     $M m = unique_$K(p);
     int64_t f = find_$K(m, k, h);
     if (f >= 0) return &m->e[f].v;
-    if (m->n == m->cap) rebuild_$K(m, m->len * 2 >= m->cap ? rt_grow(m->cap, m->cap + 1) : m->cap);
-    int64_t j = m->n++;
-    m->e[j].h = h; m->e[j].k = retain_$KK(k); m->e[j].live = true;
-    memset(&m->e[j].v, 0, sizeof m->e[j].v);
-    m->len++;
-    place_$K(m, j);
-    return &m->e[j].v;
+    return insert_key_$K(m, retain_$KK(k), h);
 }
 static void set_$K($M *p, $KT k, $VT v) {
     $VT *s = slot_$K(p, k);
@@ -450,6 +518,36 @@ static $VT pop_$K($M *p, $KT k, int line) {
 }
 static void remove_$K($M *p, $KT k) {
     if (has_$K(*p, k)) release_$VK(pop_$K(p, k, 0));
+}
+";
+
+pub const MAP_WORD_FREQ: &str = "\
+/* Count borrowed word spans. Only distinct keys are copied into the result. */
+static $M freq_words_$K(Str s) {
+    $M m = NULL;
+    const char *p = str_ptr(s), *word;
+    int64_t n = str_bytes(s), pos = 0, len;
+    while ((word = str_next_word(p, n, &pos, &len))) {
+        uint64_t h = hash_str_bytes(word, len);
+        if (!m) m = alloc_$K(4);
+        for (uint64_t i = h & m->mask;; i = (i + 1) & m->mask) {
+            int32_t slot = m->idx[i];
+            /* This map is freshly built, so there are no deleted entries. */
+            if (slot == 0) {
+                Str key = str_new(word, len);
+                key->hash = h;
+                *insert_key_$K(m, key, h) = 1;
+                break;
+            }
+            if (slot < 0) continue;
+            $M_e *e = &m->e[slot - 1];
+            if (e->h == h && str_bytes(e->k) == len && memcmp(str_ptr(e->k), word, (size_t)len) == 0) {
+                e->v++;
+                break;
+            }
+        }
+    }
+    return m;
 }
 ";
 

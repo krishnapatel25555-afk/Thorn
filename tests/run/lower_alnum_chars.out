@@ -1,0 +1,11 @@
+['a', 'b', 'z', '0', '9', 'c'] true true
+[] []
+read
+['changed', '9', 'r', '!'] ['q', '9', 'r'] ['keep']
+['9', 'r']
+key n
+key -
+key 8
+['n', '8']
+['A', 'B', '1']
+a34567z true

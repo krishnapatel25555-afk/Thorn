@@ -1,0 +1,62 @@
+# The iterator keeps the original owned input while the body changes its source.
+text="first\n"+"second\nthird"
+escaped=[]
+for line in text.lines:
+ escaped.push(line)
+ text+="!"
+ if line=="first":text="changed"
+print(escaped,text)
+alias=escaped
+escaped[0]+="?"
+print(escaped,alias)
+
+# Binding the line can itself rebind the source variable.
+text="uno\ndos\n"+"tres"
+saved=[]
+for text in text.lines:saved.push(text)
+print(saved,text)
+
+# Continue, break, zero trips and a visible, once-only receiver evaluation.
+receive(x)=
+ print("read")
+ x
+queue=["one\r\n\nshort\nstop\r\nlater","unused"]
+out=[]
+line=""
+for line in receive(queue.pop(0)).lines:
+ if line=="":continue
+ if line=="stop":break
+ out.push(line)
+print(out,queue,line)
+line="untouched"
+for line in "".lines:print("never")
+print(line)
+for line in "head\n\n".lines:
+ if line=="":continue
+print(line=="")
+
+# A returned line outlives the temporary source, including through skips.
+pick(s)=
+ for line in (s+"").lines:
+  if line==""||line=="skip":continue
+  return line
+ "missing"
+print(pick("\r\nskip\nreturn\r\nafter"),pick(""))
+
+# Compare exact byte values with materialized lines, even for malformed UTF-8.
+raw=stdin
+materialized=raw.lines
+direct=[]
+for line in raw.lines:direct.push(line)
+print(direct==materialized,direct.map{_.len},"\x00" in direct[0],"\r" in direct[2],direct[-1].ends("\r"))
+extra=[]
+for line in "a\r\r\nb\r".lines:extra.push(line)
+print(extra)
+
+# Staged lists, enumerate and tuple bindings follow their ordinary paths.
+staged="U\n\nV\n".lines
+out=[]
+for line in staged:out.push(line)
+print(out)
+for i,line in "x\r\ny".lines.enumerate:print(i,line)
+for word,size in "x\nlong".lines.map{(_,_.len)}:print(word,size)
