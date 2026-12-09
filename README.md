@@ -22,6 +22,16 @@ cargo run --release -- build examples/squares.th
 
 The last command creates a standalone executable beside the source (`squares.exe` on Windows). No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler, or `THORN_CACHE` to change the local build-cache location.
 
+For editor or build-tool integration, use:
+
+    cargo run --release -- check --diagnostic-format json examples/squares.th
+
+This check does not invoke a C compiler. JSON mode writes one versioned object
+to stdout with a diagnostics array; a successful check returns an empty array.
+Source and read errors return exit code 1. Paths and messages are JSON strings;
+available source spans use one-based Unicode code-point positions. Without
+the flag, check retains the human-readable stderr diagnostics.
+
 Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), or the [decisions and Phase 1 review](docs/decisions/phase-1.md).
 
 Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) has the goals, the rules, the current status and the roadmap with each next step.
@@ -29,7 +39,7 @@ Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](A
 ## What we measured
 
 - **Compactness:** Across the 22 submitted solutions and seven pinned tokenizers, Thorn used **40.9% fewer source tokens than the supplied Python and 28.4% fewer than minified Python**. The minified programs were actually run against all 66 fixtures. Jelly was shorter on aggregate. [Per-task counts, raw data and reproduction](bench/report/tokens.md).
-- **Correctness:** `cargo test --workspace` runs parser/lexer tests and an integration harness for 70 programs, including the bundled small and medium fixtures for every Thorn benchmark (plus large fixtures if prepared). Positive feature tests and small/medium benchmark fixtures also run with the runtime's allocation checker. Tests are evidence for exercised paths, not a proof of memory safety.
+- **Correctness:** `cargo test --workspace` runs parser/lexer tests and an integration harness for the repository’s golden programs, including the bundled small and medium fixtures for every Thorn benchmark (plus large fixtures if prepared). Positive feature tests and small/medium benchmark fixtures also run with the runtime's allocation checker. Tests are evidence for exercised paths, not a proof of memory safety.
 - **Speed:** The compiler emits optimized native code, but throughput depends on the task and implementations. [Paired end-to-end timings, method and limitations](bench/report/timings.md). These are application timings, not a universal language ranking.
 
 ## Reproduce the research
