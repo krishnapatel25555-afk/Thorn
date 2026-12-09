@@ -24,6 +24,8 @@ The last command creates a standalone executable beside the source (`squares.exe
 
 Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), or the [decisions and Phase 1 review](docs/decisions/phase-1.md).
 
+Working on Thorn, as a person or an AI agent? [AGENTS.md](AGENTS.md) has the goals, the rules, the current status and the roadmap with each next step.
+
 ## What we measured
 
 - **Compactness:** Across the 22 submitted solutions and seven pinned tokenizers, Thorn used **40.9% fewer source tokens than the supplied Python and 28.4% fewer than minified Python**. The minified programs were actually run against all 66 fixtures. Jelly was shorter on aggregate. [Per-task counts, raw data and reproduction](bench/report/tokens.md).
