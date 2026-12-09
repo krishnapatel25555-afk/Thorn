@@ -1,0 +1,23 @@
+w=stdin.split.map{int(_)}
+n=w[0];m=w[1]
+g=[[]]*(n+1)
+for i in range(m):
+ u=w[2+3*i];v=w[3+3*i];c=w[4+3*i]
+ g[u].push((v,c))
+ g[v].push((u,c))
+dj(s)=
+ d=[-1]*(n+1)
+ q=[(0,s)]
+ while q:
+  x,u=q.heappop
+  if d[u]>=0:continue
+  d[u]=x
+  for v,c in g[u]:
+   if d[v]<0:q.heappush((x+c,v))
+ d
+p=2+3*m
+k={}
+for i in range(w[p]):
+ s=w[p+1+2*i];t=w[p+2+2*i]
+ if s !in k:k[s]=dj(s)
+ print(k[s][t])

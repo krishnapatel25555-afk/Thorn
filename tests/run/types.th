@@ -1,0 +1,66 @@
+# records
+type P(x,y)
+type Acct(name:str,bal:float)
+p=P(1,2)
+q=p
+q.x=10
+print(p,q,p.x+q.y,p==P(1,2),p!=q,[P(2,1),P(1,5),P(1,2)].sort{(_.x,_.y)})
+a=Acct("ann",5)
+a.bal+=2.5
+print(a,a.name,"{a.bal:.2f}")
+# enums and match
+type Shape=Circle(r)|Rect(w,h)|Dot
+area(s)=match s:
+ Circle(r):3.0*r*r
+ Rect(w,h):w*h
+ Dot:0.0
+shapes=[Circle(1.0),Rect(2.0,3.0),Dot]
+print(shapes,shapes.map(area),shapes[2]==Dot,shapes[0]==Circle(1.0),Rect(1.0,2.0)==Rect(1.0,3.0))
+# a recursive enum: expression trees
+type E=Num(n)|Add(a,b)|Mul(a,b)|Neg(e)
+ev(e)=match e:
+ Num(n):n
+ Add(a,b):ev(a)+ev(b)
+ Mul(a,b):ev(a)*ev(b)
+ Neg(x):-ev(x)
+show(e)=match e:
+ Num(n):str(n)
+ Add(a,b):"({show(a)} + {show(b)})"
+ Mul(a,b):"{show(a)} * {show(b)}"
+ Neg(x):"-{show(x)}"
+t=Add(Num(2),Mul(Num(3),Neg(Num(4))))
+print(show(t),"=",ev(t))
+# patterns: literals, alternatives, tuples, wildcards, nested variants
+kind(n)=match n:
+ 0:"zero"
+ 1|2|3:"small"
+ _:"big"
+cmd(s)=match s.split:
+ ["go",d]:"going {d}"
+ _:"?"
+print(kind(0),kind(2),kind(7),cmd("go north"),cmd("go"),cmd("go a b"))
+pair(t)=match t:
+ (0,0):"origin"
+ (0,y):"y-axis {y}"
+ (x,0):"x-axis {x}"
+ (x,y):"{x},{y}"
+print(pair((0,0)),pair((0,5)),pair((3,0)),pair((1,2)))
+deep(e)=match e:
+ Add(Num(0),x):show(x)
+ Add(x,Num(0)):show(x)
+ Neg(Neg(x)):show(x)
+ _:show(e)
+print(deep(Add(Num(0),Num(9))),deep(Add(Num(8),Num(0))),deep(Neg(Neg(Num(1)))),deep(Num(5)))
+w=match "b":
+ "a":1
+ "b":2
+ _:3
+print(w)
+sign(x)=
+ if x>0:
+  "pos"
+ elif x<0:
+  "neg"
+ else:
+  "zero"
+print(sign(5),sign(-1),sign(0))

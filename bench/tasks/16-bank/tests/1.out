@@ -1,0 +1,9 @@
+error: insufficient funds in bob
+error: account alice exists
+error: no account carol
+error: invalid amount
+alice 65
+bob 110
+---
+alice 3
+bob 2

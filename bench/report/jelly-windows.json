@@ -1,0 +1,383 @@
+{
+  "platform": "Windows 11 x86-64",
+  "python": "3.13.14",
+  "interpreter": "DennisMitchell/jellylanguage@70c9fd93ab009c05dc396f8cc091f72b212fb188",
+  "timeout_seconds": 180,
+  "purpose": "Output verification; elapsed times are descriptive, not matched speed measurements.",
+  "tasks": {
+    "01-fizzbuzz": {
+      "source_sha256": "36ece398ce6465435f43bd20156f1ed99779a078d8c61d277d9d007d778324c9",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.16
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.18
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 4.06
+        }
+      }
+    },
+    "02-primes": {
+      "source_sha256": "4919afb8f5e96e9ec175fb77ff27aad6677a67771cb61e362ae80e9a4dda246b",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 1.36
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.86
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 4.7
+        }
+      }
+    },
+    "03-reverse-words": {
+      "source_sha256": "049909bb292bed52bf2eae2572c1db49839c9a07cf14bec58744f6644736ea25",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.12
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 2.18
+        }
+      }
+    },
+    "04-collatz": {
+      "source_sha256": "6aad144161850406a20ef8c34ac8cd37d267fcad5cee426feeada2f0fb0bb0ab",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.15
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.57
+        },
+        "3.in": {
+          "outcome": "timeout",
+          "limit_seconds": 180
+        }
+      }
+    },
+    "05-palindromes": {
+      "source_sha256": "62f6c3de5ef738bf398dcfeb3c4b14bf564e16787a766c88642a0e2439eca19a",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.15
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 1.05
+        }
+      }
+    },
+    "06-rle": {
+      "source_sha256": "164520cca1730318e72c0ae3f6cdc410caae65fa76dc234ef2b2c8fbd22346e0",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.15
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 0.8
+        }
+      }
+    },
+    "07-anagrams": {
+      "source_sha256": "2a1e8af8fbebce260ddcee4f551f2c588919d32e56132676c5c2d2b4c2c61696",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.16
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 0.41
+        }
+      }
+    },
+    "08-brackets": {
+      "source_sha256": "cfa62399c044cd9bf72d19ef2d81267a1b6077e10d60b5c6ba71b034294e098b",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.13
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.2
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 4.77
+        }
+      }
+    },
+    "09-caesar": {
+      "source_sha256": "57833061db54c1d0016f7506b9aefccabec037d695b6397f8754f1593e6cf75c",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.17
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 0.73
+        }
+      }
+    },
+    "10-base-convert": {
+      "source_sha256": "018a0e7e7307c4511d8e75a605c645d4606773be92949063eaa8a56c7fa1faac",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.19
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 4.28
+        }
+      }
+    },
+    "11-spiral": {
+      "source_sha256": "d3242f9671032db0912fc957cc4a8ab2fa6a96a9935576b31f27d5e6dc2e7244",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.16
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.13
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 17.62
+        }
+      }
+    },
+    "12-roman": {
+      "source_sha256": "f9c1a263058b349b60e3b816539854b64fc999d0eba403a8f3cfffa38b3930c0",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.15
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.16
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 4.18
+        }
+      }
+    },
+    "13-word-freq": {
+      "source_sha256": "f2594c87922a7965108b498c684b9f0b8ee897a5fdaee8d588aaedd056787c82",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.13
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.21
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 27.38
+        }
+      }
+    },
+    "14-csv-report": {
+      "source_sha256": "6e64f6dbe4f272c20560c3d76709ab93951a049061fa0a4a6884be55063abf9d",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.18
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 49.85
+        }
+      }
+    },
+    "15-log-analyzer": {
+      "source_sha256": "a571bcefed625f6f13d56e3485eecdfd9d81b1ef31b3bd308e9abd4870af8148",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.15
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.16
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 16.36
+        }
+      }
+    },
+    "16-bank": {
+      "source_sha256": "bf35046ac33b394ee236fe769e499b7d331beeb2250ed0289ba50d7736223729",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.18
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.3
+        },
+        "3.in": {
+          "outcome": "timeout",
+          "limit_seconds": 180
+        }
+      }
+    },
+    "17-grades": {
+      "source_sha256": "646cfba504cfc64c00dbc8081feae0caff0d13089811e0efa73812c564be7c64",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.13
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.12
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 9.06
+        }
+      }
+    },
+    "18-expr-eval": {
+      "source_sha256": "1eb5290df62c7c2a8db7fa37b88f2459c993e1754985f2b4d8a9442cb25aa900",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.54
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 47.45
+        }
+      }
+    },
+    "19-life": {
+      "source_sha256": "6e1420f9d2bb22ea07e3e59f5e6c34d1b872d1d16148a58f46baf407173ac630",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.14
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.18
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 4.52
+        }
+      }
+    },
+    "20-shortest-path": {
+      "source_sha256": "1ff13a79372e5db4bc25037e10faa30ffef49fc1a34c68be1aec713f64607b23",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.11
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.78
+        },
+        "3.in": {
+          "outcome": "timeout",
+          "limit_seconds": 180
+        }
+      }
+    },
+    "21-text-wrap": {
+      "source_sha256": "a85a33a7b658c76b91f8127d11ab6268d52422daf27951b9dae711268828818a",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.1
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 0.1
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 12.34
+        }
+      }
+    },
+    "22-nbody": {
+      "source_sha256": "1e9ad59222a1cd929cef25267340e0bb7f6765a3745788d3b1ef8ca3d4de48df",
+      "fixtures": {
+        "1.in": {
+          "outcome": "pass",
+          "seconds": 0.84
+        },
+        "2.in": {
+          "outcome": "pass",
+          "seconds": 6.67
+        },
+        "3.in": {
+          "outcome": "pass",
+          "seconds": 139.29
+        }
+      }
+    }
+  }
+}

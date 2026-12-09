@@ -1,0 +1,22 @@
+# Build output
+/target/
+*.exe
+*.pdb
+*.o
+*.obj
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Benchmark scratch output (reports are committed under bench/report/)
+/bench/.work/
+/bench/tasks/*/tests/3.in
+/bench/tasks/*/tests/3.out
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

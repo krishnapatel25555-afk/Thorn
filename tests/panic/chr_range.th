@@ -1,0 +1,2 @@
+# panic: chr
+print(chr(-1))

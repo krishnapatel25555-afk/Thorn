@@ -1,0 +1,10 @@
+w=stdin.split
+g=w[1:].map{_.chars.map{_=="#"?1:0}}
+nx(g,r,c)=
+ n=0
+ for i in range(r-1,r+2):
+  for j in range(c-1,c+2):
+   if (i!=r||j!=c)&&i>=0&&j>=0&&i<g.len&&j<g[0].len:n+=g[i][j]
+ n==3||n==2&&g[r][c]==1?1:0
+for k in range(int(w[0])):g=range(g.len).map{r->range(g[0].len).map{c->nx(g,r,c)}}
+print(g.map{_.map{".#"[_]}.join}.join("\n"))

@@ -1,0 +1,2 @@
+# panic: step
+print(range(1,5,0))

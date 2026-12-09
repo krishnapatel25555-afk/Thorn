@@ -1,0 +1,17 @@
+ids=[0,1]
+rows=[[0],[0]]
+rows[ids.pop(0)].push(ids.pop(0))
+print(rows)
+ids=[1,0,7]
+cube=[[[0],[1]],[[2],[3]]]
+cube[ids.pop(0)][ids.pop(0)].push(ids.pop(0))
+print(cube)
+print(ids)
+rows=[[1,2],[3]]
+copied=rows
+rows[0].push(rows[0].pop(0))
+print(rows,copied)
+bag={"key":[5]}
+keys=["key","value"]
+bag[keys.pop(0)].push(keys.pop(0).len)
+print(bag["key"],keys)

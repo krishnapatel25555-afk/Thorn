@@ -1,0 +1,1 @@
+for l in stdin.lines:print(l.split.rev.join(" "))

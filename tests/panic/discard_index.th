@@ -1,0 +1,4 @@
+# panic: index 4 out of range
+xs=[1]
+xs[4]
+print("unreachable")

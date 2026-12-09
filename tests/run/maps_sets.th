@@ -1,0 +1,36 @@
+m={"b":2,"a":1}
+m["c"]=3
+m["b"]+=10
+print(m,m.len,m["a"],m.get("z",0),m.get("a",0),"a" in m,"z" !in m)
+print(m.keys,m.values,m.items,m.pop("a"),m)
+m["a"]=0
+print(m,m.keys.sort,m.items.sort{-_[1]})
+for k in m:print(k,m[k])
+for k,v in m.items:print(k,v)
+c={}
+for w in "the cat the hat the end".split:c[w]+=1
+print(c,"hello".freq,[3,1,3].freq)
+n={}
+n["x"]["y"]+=5
+n["x"]["z"]+=1
+n["w"]["y"]+=2
+print(n,n["x"]["y"])
+l={}
+l[1].push("a");l[2].push("b");l[1].push("c")
+print(l)
+s=set()
+s.add(3);s.add(1);s.add(3)
+print(s,s.len,3 in s,2 in s,set([2,2,1]),set(),set("abca".chars).len)
+s.remove(3);s.remove(99)
+print(s)
+for x in set([5,4,5]):print(x)
+t={(1,2):"a",(0,0):"b"}
+print(t[(1,2)],t.keys.sort)
+e={}
+print(e,e.len,{1:[1.5]})
+big={}
+for i in range(1000):big[i%7*1000+i]=i
+for i in range(0,1000,2):big.pop(i%7*1000+i)
+print(big.len,big.values.sum,big[1%7*1000+1])
+eq={"a":1,"b":2}=={"b":2,"a":1}
+print(eq,{"a":1}=={"a":2},set([1,2])==set([2,1]))

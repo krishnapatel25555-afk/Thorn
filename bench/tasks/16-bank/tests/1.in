@@ -1,0 +1,11 @@
+open alice 100
+open bob 50
+deposit alice 25
+withdraw bob 80
+transfer alice bob 60
+open alice 5
+deposit carol 10
+withdraw alice -3
+report
+history alice
+history bob

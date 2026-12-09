@@ -1,0 +1,3 @@
+# panic: empty
+xs=[1].filter{_>5}
+print(xs.min)

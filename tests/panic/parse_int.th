@@ -1,0 +1,2 @@
+# panic: invalid number
+print(int("12x"))

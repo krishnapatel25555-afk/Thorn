@@ -1,0 +1,22 @@
+b={};h={}
+na(n)="error: no account {n}"
+for l in stdin.lines:
+ w=l.split;c=w[0];r=""
+ if c=="report":
+  for k in b.keys.sort:print(k,b[k])
+  r="---"
+ elif c=="history":r=w[1] in b?"{w[1]} {h[w[1]]}":na(w[1])
+ else:
+  s=w[1];t=w[-2];a=int(w[-1])
+  if a<0||a==0&&c!="open":r="error: invalid amount"
+  elif c=="open":
+   if s in b:r="error: account {s} exists"
+   else:b[s]=a;h[s]=1
+  elif s !in b:r=na(s)
+  elif c=="transfer"&&t !in b:r=na(t)
+  elif c=="transfer"&&s==t:r="error: same account"
+  elif c!="deposit"&&b[s]<a:r="error: insufficient funds in {s}"
+  else:
+   b[s]+=c=="deposit"?a:-a;h[s]+=1
+   if c=="transfer":b[t]+=a;h[t]+=1
+ if r:print(r)

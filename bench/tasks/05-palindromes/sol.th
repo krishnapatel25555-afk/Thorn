@@ -1,0 +1,3 @@
+for l in stdin.lines:
+ c=l.lower.chars.filter{_.isalnum}
+ print(c==c.rev?"yes":"no")

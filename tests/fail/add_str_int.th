@@ -1,0 +1,2 @@
+# error: `+` is not defined for int and str
+print(1+"a")

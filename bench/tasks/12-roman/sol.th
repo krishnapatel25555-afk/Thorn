@@ -1,0 +1,5 @@
+z=[1000,900,500,400,100,90,50,40,10,9,5,4,1].zip("M CM D CD C XC L XL X IX V IV I".split)
+for t in stdin.split:
+ n=int(t);o=""
+ for a,r in z:o+=r*(n//a);n%=a
+ print(o)

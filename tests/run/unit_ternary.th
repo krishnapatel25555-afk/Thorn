@@ -1,0 +1,14 @@
+choose(x)=x?print("true"):print("false")
+choose(true)
+choose(false)
+true?print(1):panic("unused")
+false?panic("unused"):print(2)
+choose_if(x)=
+ if x:print(3)
+ else:print(4)
+choose_match(x)=match x:
+ 1:print(5)
+ _:print(6)
+choose_if(false)
+choose_match(1)
+print(false?panic("unused"):7,true?8:panic("unused"))

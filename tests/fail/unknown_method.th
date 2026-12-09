@@ -1,0 +1,2 @@
+# error: no field or function named `frobnicate`
+print("abc".frobnicate)

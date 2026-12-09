@@ -1,0 +1,10 @@
+c={};h={};e={}
+for l in stdin.lines:
+ p=l.split(" ")
+ c[p[1]]+=1
+ h[p[0][11:13]]+=1
+ if p[1]=="ERROR":e[p[2:].join(" ")]+=1
+for x in ["ERROR","WARN","INFO","DEBUG"]:print(x,c.get(x,0))
+b=h.items.min{(-_[1],_[0])}
+print("busiest",b[0],b[1])
+for m,n in e.items.sort{(-_[1],_[0])}[:3]:print(n,m)

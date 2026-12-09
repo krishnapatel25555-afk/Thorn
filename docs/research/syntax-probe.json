@@ -1,0 +1,1904 @@
+[
+  {
+    "id": "blocks",
+    "title": "Block structure (same statements, different block syntax)",
+    "variants": [
+      {
+        "label": "indent 4 spaces",
+        "code": "def count_evens(rows):\n    total = 0\n    for row in rows:\n        for x in row:\n            if x % 2 == 0:\n                total += 1\n    return total\n",
+        "o200k": 44,
+        "cl100k": 44,
+        "llama3": 44,
+        "qwen": 44,
+        "deepseek": 46,
+        "mistral": 45,
+        "starcoder2": 44,
+        "mean": 44.43
+      },
+      {
+        "label": "indent 2 spaces",
+        "code": "def count_evens(rows):\n  total = 0\n  for row in rows:\n    for x in row:\n      if x % 2 == 0:\n        total += 1\n  return total\n",
+        "o200k": 44,
+        "cl100k": 44,
+        "llama3": 44,
+        "qwen": 44,
+        "deepseek": 46,
+        "mistral": 45,
+        "starcoder2": 44,
+        "mean": 44.43
+      },
+      {
+        "label": "indent 1 space",
+        "code": "def count_evens(rows):\n total = 0\n for row in rows:\n  for x in row:\n   if x % 2 == 0:\n    total += 1\n return total\n",
+        "o200k": 41,
+        "cl100k": 41,
+        "llama3": 41,
+        "qwen": 41,
+        "deepseek": 43,
+        "mistral": 42,
+        "starcoder2": 44,
+        "mean": 41.86
+      },
+      {
+        "label": "indent tab",
+        "code": "def count_evens(rows):\n\ttotal = 0\n\tfor row in rows:\n\t\tfor x in row:\n\t\t\tif x % 2 == 0:\n\t\t\t\ttotal += 1\n\treturn total\n",
+        "o200k": 41,
+        "cl100k": 41,
+        "llama3": 41,
+        "qwen": 41,
+        "deepseek": 45,
+        "mistral": 42,
+        "starcoder2": 50,
+        "mean": 43.0
+      },
+      {
+        "label": "indent 1 space, no colon",
+        "code": "def count_evens(rows)\n total = 0\n for row in rows\n  for x in row\n   if x % 2 == 0\n    total += 1\n return total\n",
+        "o200k": 41,
+        "cl100k": 41,
+        "llama3": 41,
+        "qwen": 41,
+        "deepseek": 43,
+        "mistral": 42,
+        "starcoder2": 41,
+        "mean": 41.43
+      },
+      {
+        "label": "braces, 4-space indent",
+        "code": "def count_evens(rows) {\n    total = 0\n    for row in rows {\n        for x in row {\n            if x % 2 == 0 {\n                total += 1\n            }\n        }\n    }\n    return total\n}\n",
+        "o200k": 52,
+        "cl100k": 52,
+        "llama3": 52,
+        "qwen": 52,
+        "deepseek": 54,
+        "mistral": 53,
+        "starcoder2": 53,
+        "mean": 52.57
+      },
+      {
+        "label": "braces, no indent",
+        "code": "def count_evens(rows) {\ntotal = 0\nfor row in rows {\nfor x in row {\nif x % 2 == 0 {\ntotal += 1\n}\n}\n}\nreturn total\n}\n",
+        "o200k": 43,
+        "cl100k": 43,
+        "llama3": 43,
+        "qwen": 43,
+        "deepseek": 45,
+        "mistral": 44,
+        "starcoder2": 53,
+        "mean": 44.86
+      },
+      {
+        "label": "braces, one line",
+        "code": "def count_evens(rows) { total = 0; for row in rows { for x in row { if x % 2 == 0 { total += 1 } } }; return total }\n",
+        "o200k": 41,
+        "cl100k": 41,
+        "llama3": 41,
+        "qwen": 41,
+        "deepseek": 43,
+        "mistral": 42,
+        "starcoder2": 44,
+        "mean": 41.86
+      }
+    ]
+  },
+  {
+    "id": "calls",
+    "title": "Call syntax",
+    "variants": [
+      {
+        "label": "f(a, b) with spaces",
+        "code": "print(max(a, b), min(a, b))\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 15,
+        "mean": 11.57
+      },
+      {
+        "label": "f(a,b) no spaces",
+        "code": "print(max(a,b),min(a,b))\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 15,
+        "mean": 9.86
+      },
+      {
+        "label": "juxtaposition f a b",
+        "code": "print (max a b) (min a b)\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 11.14
+      },
+      {
+        "label": "f(a b) space-separated",
+        "code": "print(max(a b) min(a b))\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 13,
+        "mean": 9.57
+      },
+      {
+        "label": "f[a;b] (K style)",
+        "code": "print[max[a;b];min[a;b]]\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 11,
+        "mistral": 12,
+        "starcoder2": 15,
+        "mean": 10.57
+      }
+    ]
+  },
+  {
+    "id": "pipeline",
+    "title": "Filter, map, sum over a list",
+    "variants": [
+      {
+        "label": "Python generator",
+        "code": "total = sum(x * 2 for x in xs if x > 3)\n",
+        "o200k": 17,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 19,
+        "mean": 17.29
+      },
+      {
+        "label": "JS method chain",
+        "code": "const total = xs.filter(x => x > 3).map(x => x * 2).reduce((a, b) => a + b, 0);\n",
+        "o200k": 34,
+        "cl100k": 34,
+        "llama3": 34,
+        "qwen": 34,
+        "deepseek": 34,
+        "mistral": 34,
+        "starcoder2": 38,
+        "mean": 34.57
+      },
+      {
+        "label": "Rust iterator",
+        "code": "let total: i64 = xs.iter().filter(|&&x| x > 3).map(|x| x * 2).sum();\n",
+        "o200k": 30,
+        "cl100k": 30,
+        "llama3": 30,
+        "qwen": 31,
+        "deepseek": 30,
+        "mistral": 31,
+        "starcoder2": 33,
+        "mean": 30.71
+      },
+      {
+        "label": "method chain, _ lambdas",
+        "code": "total = xs.filter(_ > 3).map(_ * 2).sum\n",
+        "o200k": 17,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 18,
+        "mean": 17.14
+      },
+      {
+        "label": "method chain, tight",
+        "code": "total=xs.filter(_>3).map(_*2).sum\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 16,
+        "mean": 15.14
+      },
+      {
+        "label": "pipe | with _",
+        "code": "total = xs|filter _>3|map _*2|sum\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 16,
+        "mean": 16.0
+      },
+      {
+        "label": "pipe |> sections",
+        "code": "total = xs |> filter (> 3) |> map (* 2) |> sum\n",
+        "o200k": 18,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 18,
+        "mistral": 18,
+        "starcoder2": 18,
+        "mean": 18.0
+      },
+      {
+        "label": "nested calls",
+        "code": "total = sum(map(_*2, filter(_>3, xs)))\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 17,
+        "mean": 15.29
+      },
+      {
+        "label": "numpy mask",
+        "code": "total = (xs[xs > 3] * 2).sum()\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 17,
+        "mean": 16.14
+      },
+      {
+        "label": "array style",
+        "code": "total = sum xs[xs>3]*2\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 11,
+        "mean": 11.0
+      },
+      {
+        "label": "APL-ish",
+        "code": "total←+/2×xs/⍨xs>3\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 13,
+        "qwen": 12,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 15,
+        "mean": 13.43
+      }
+    ]
+  },
+  {
+    "id": "lambda",
+    "title": "Lambda forms (argument to map)",
+    "variants": [
+      {
+        "label": "python lambda",
+        "code": "ys = map(lambda x: x * 2 + 1, xs)\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 18,
+        "mean": 16.29
+      },
+      {
+        "label": "arrow =>",
+        "code": "ys = map(xs, x => x * 2 + 1)\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 17,
+        "mean": 15.57
+      },
+      {
+        "label": "rust |x|",
+        "code": "ys = map(xs, |x| x * 2 + 1)\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 18,
+        "mean": 16.57
+      },
+      {
+        "label": "haskell \\x ->",
+        "code": "ys = map(xs, \\x -> x * 2 + 1)\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 18,
+        "mean": 16.57
+      },
+      {
+        "label": "fn(x)",
+        "code": "ys = map(xs, fn(x) x * 2 + 1)\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 19,
+        "mean": 16.71
+      },
+      {
+        "label": "kotlin {it}",
+        "code": "ys = map(xs, {it * 2 + 1})\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 16,
+        "mean": 14.57
+      },
+      {
+        "label": "placeholder _",
+        "code": "ys = map(xs, _ * 2 + 1)\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 14,
+        "mistral": 14,
+        "starcoder2": 15,
+        "mean": 13.57
+      },
+      {
+        "label": "placeholder _, tight",
+        "code": "ys=map(xs,_*2+1)\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 10.57
+      },
+      {
+        "label": "swift $0",
+        "code": "ys = map(xs, {$0 * 2 + 1})\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 16,
+        "mean": 14.57
+      }
+    ]
+  },
+  {
+    "id": "fndef",
+    "title": "Function definition: scale(a, b) = a + b*2",
+    "variants": [
+      {
+        "label": "python def",
+        "code": "def scale(a, b):\n    return a + b * 2\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 16,
+        "mean": 15.14
+      },
+      {
+        "label": "rust fn typed",
+        "code": "fn scale(a: i64, b: i64) -> i64 {\n    a + b * 2\n}\n",
+        "o200k": 25,
+        "cl100k": 25,
+        "llama3": 25,
+        "qwen": 28,
+        "deepseek": 25,
+        "mistral": 28,
+        "starcoder2": 30,
+        "mean": 26.57
+      },
+      {
+        "label": "js function",
+        "code": "function scale(a, b) {\n  return a + b * 2;\n}\n",
+        "o200k": 17,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 20,
+        "mean": 17.43
+      },
+      {
+        "label": "js arrow const",
+        "code": "const scale = (a, b) => a + b * 2;\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 17,
+        "mean": 16.14
+      },
+      {
+        "label": "haskell f a b =",
+        "code": "scale a b = a + b * 2\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 11,
+        "mean": 11.0
+      },
+      {
+        "label": "f(a,b)= tight",
+        "code": "scale(a,b)=a+b*2\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 12,
+        "mean": 9.43
+      },
+      {
+        "label": "f(a, b) =",
+        "code": "scale(a, b) = a + b * 2\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 14,
+        "mean": 13.14
+      },
+      {
+        "label": "fn f a b =",
+        "code": "fn scale a b = a + b * 2\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 12,
+        "mean": 12.0
+      }
+    ]
+  },
+  {
+    "id": "spacing",
+    "title": "Operator spacing",
+    "variants": [
+      {
+        "label": "spaced",
+        "code": "x = a + b * c - d / e\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 12,
+        "mean": 12.0
+      },
+      {
+        "label": "tight",
+        "code": "x=a+b*c-d/e\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 8,
+        "starcoder2": 12,
+        "mean": 7.86
+      }
+    ]
+  },
+  {
+    "id": "format",
+    "title": "String formatting: name, score, 2-decimal percentage",
+    "variants": [
+      {
+        "label": "python f-string",
+        "code": "print(f\"{name}: {score} ({pct:.2f}%)\")\n",
+        "o200k": 16,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 17,
+        "mean": 16.86
+      },
+      {
+        "label": "implicit interpolation",
+        "code": "print(\"{name}: {score} ({pct:.2f}%)\")\n",
+        "o200k": 15,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 15,
+        "mean": 15.71
+      },
+      {
+        "label": "implicit, juxtaposed call",
+        "code": "print \"{name}: {score} ({pct:.2f}%)\"\n",
+        "o200k": 15,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 15,
+        "mean": 15.71
+      },
+      {
+        "label": "rust println!",
+        "code": "println!(\"{}: {} ({:.2}%)\", name, score, pct);\n",
+        "o200k": 17,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 18,
+        "mistral": 18,
+        "starcoder2": 18,
+        "mean": 17.43
+      },
+      {
+        "label": "js template",
+        "code": "console.log(`${name}: ${score} (${pct.toFixed(2)}%)`);\n",
+        "o200k": 17,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 19,
+        "mistral": 19,
+        "starcoder2": 20,
+        "mean": 18.0
+      },
+      {
+        "label": "dollar interpolation",
+        "code": "print \"$name: $score (${pct:.2}%)\"\n",
+        "o200k": 13,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 13,
+        "mean": 14.0
+      },
+      {
+        "label": "concatenation",
+        "code": "print(name + \": \" + str(score) + \" (\" + fmt(pct, 2) + \"%)\")\n",
+        "o200k": 23,
+        "cl100k": 23,
+        "llama3": 23,
+        "qwen": 23,
+        "deepseek": 25,
+        "mistral": 24,
+        "starcoder2": 26,
+        "mean": 23.86
+      }
+    ]
+  },
+  {
+    "id": "symbols",
+    "title": "ASCII vs Unicode operators (in context)",
+    "variants": [
+      {
+        "label": "->",
+        "code": "f = a -> b\n",
+        "o200k": 6,
+        "cl100k": 6,
+        "llama3": 6,
+        "qwen": 6,
+        "deepseek": 6,
+        "mistral": 6,
+        "starcoder2": 6,
+        "mean": 6.0
+      },
+      {
+        "label": "→",
+        "code": "f = a → b\n",
+        "o200k": 6,
+        "cl100k": 6,
+        "llama3": 6,
+        "qwen": 6,
+        "deepseek": 6,
+        "mistral": 6,
+        "starcoder2": 6,
+        "mean": 6.0
+      },
+      {
+        "label": "!=",
+        "code": "if a != b\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 5,
+        "mean": 5.0
+      },
+      {
+        "label": "≠",
+        "code": "if a ≠ b\n",
+        "o200k": 6,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 6,
+        "starcoder2": 6,
+        "mean": 5.43
+      },
+      {
+        "label": "<=",
+        "code": "if a <= b\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 5,
+        "mean": 5.0
+      },
+      {
+        "label": "≤",
+        "code": "if a ≤ b\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 6,
+        "mean": 5.14
+      },
+      {
+        "label": "\\x",
+        "code": "g = \\x x\n",
+        "o200k": 6,
+        "cl100k": 6,
+        "llama3": 6,
+        "qwen": 6,
+        "deepseek": 6,
+        "mistral": 6,
+        "starcoder2": 6,
+        "mean": 6.0
+      },
+      {
+        "label": "λx",
+        "code": "g = λx x\n",
+        "o200k": 6,
+        "cl100k": 6,
+        "llama3": 6,
+        "qwen": 6,
+        "deepseek": 6,
+        "mistral": 6,
+        "starcoder2": 6,
+        "mean": 6.0
+      },
+      {
+        "label": "sum",
+        "code": "t = sum xs\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 5,
+        "mean": 5.0
+      },
+      {
+        "label": "Σ",
+        "code": "t = Σ xs\n",
+        "o200k": 5,
+        "cl100k": 6,
+        "llama3": 5,
+        "qwen": 6,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 6,
+        "mean": 5.43
+      },
+      {
+        "label": "+/",
+        "code": "t = +/xs\n",
+        "o200k": 6,
+        "cl100k": 6,
+        "llama3": 6,
+        "qwen": 6,
+        "deepseek": 6,
+        "mistral": 6,
+        "starcoder2": 6,
+        "mean": 6.0
+      },
+      {
+        "label": "jelly S",
+        "code": "t = Sxs\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 5,
+        "mean": 5.0
+      },
+      {
+        "label": "jelly Ɗ",
+        "code": "t = Ɗxs\n",
+        "o200k": 6,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 6,
+        "deepseek": 6,
+        "mistral": 7,
+        "starcoder2": 7,
+        "mean": 6.57
+      },
+      {
+        "label": "jelly €",
+        "code": "t = €xs\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 6,
+        "mean": 5.14
+      },
+      {
+        "label": "jelly ḟ",
+        "code": "t = ḟxs\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 6,
+        "mistral": 7,
+        "starcoder2": 7,
+        "mean": 6.86
+      }
+    ]
+  },
+  {
+    "id": "keywords",
+    "title": "Keyword cost (in context ' kw x')",
+    "variants": [
+      {
+        "label": "function",
+        "code": "y = 1\nfunction x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "fn",
+        "code": "y = 1\nfn x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "def",
+        "code": "y = 1\ndef x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "func",
+        "code": "y = 1\nfunc x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "return",
+        "code": "y = 1\nreturn x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "ret",
+        "code": "y = 1\nret x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "let",
+        "code": "y = 1\nlet x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "const",
+        "code": "y = 1\nconst x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "var",
+        "code": "y = 1\nvar x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "mut",
+        "code": "y = 1\nmut x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "true",
+        "code": "y = 1\ntrue x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "false",
+        "code": "y = 1\nfalse x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "null",
+        "code": "y = 1\nnull x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "none",
+        "code": "y = 1\nnone x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "nil",
+        "code": "y = 1\nnil x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "elif",
+        "code": "y = 1\nelif x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "else if",
+        "code": "y = 1\nelse if x\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 9,
+        "mean": 9.0
+      },
+      {
+        "label": "while",
+        "code": "y = 1\nwhile x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "loop",
+        "code": "y = 1\nloop x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "match",
+        "code": "y = 1\nmatch x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "case",
+        "code": "y = 1\ncase x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "struct",
+        "code": "y = 1\nstruct x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "type",
+        "code": "y = 1\ntype x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "enum",
+        "code": "y = 1\nenum x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "import",
+        "code": "y = 1\nimport x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "use",
+        "code": "y = 1\nuse x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "each",
+        "code": "y = 1\neach x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "for",
+        "code": "y = 1\nfor x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "in",
+        "code": "y = 1\nin x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "and",
+        "code": "y = 1\nand x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "&&",
+        "code": "y = 1\n&& x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "or",
+        "code": "y = 1\nor x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "||",
+        "code": "y = 1\n|| x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "not",
+        "code": "y = 1\nnot x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "!",
+        "code": "y = 1\n! x\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      }
+    ]
+  },
+  {
+    "id": "types",
+    "title": "Type annotations",
+    "variants": [
+      {
+        "label": "none",
+        "code": "fn build(names, scores) {\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 9,
+        "mean": 7.29
+      },
+      {
+        "label": "rust full",
+        "code": "fn build(names: &[String], scores: &[i64]) -> HashMap<String, i64> {\n",
+        "o200k": 22,
+        "cl100k": 21,
+        "llama3": 21,
+        "qwen": 23,
+        "deepseek": 23,
+        "mistral": 26,
+        "starcoder2": 26,
+        "mean": 23.14
+      },
+      {
+        "label": "short types",
+        "code": "fn build(names: [str], scores: [int]) -> {str: int} {\n",
+        "o200k": 19,
+        "cl100k": 19,
+        "llama3": 19,
+        "qwen": 19,
+        "deepseek": 19,
+        "mistral": 19,
+        "starcoder2": 21,
+        "mean": 19.29
+      }
+    ]
+  },
+  {
+    "id": "struct",
+    "title": "Struct definition and construction",
+    "variants": [
+      {
+        "label": "rust",
+        "code": "struct Point { x: f64, y: f64 }\nlet p = Point { x: 1.0, y: 2.0 };\n",
+        "o200k": 32,
+        "cl100k": 32,
+        "llama3": 32,
+        "qwen": 34,
+        "deepseek": 32,
+        "mistral": 34,
+        "starcoder2": 36,
+        "mean": 33.14
+      },
+      {
+        "label": "python dataclass",
+        "code": "@dataclass\nclass Point:\n    x: float\n    y: float\n\np = Point(1.0, 2.0)\n",
+        "o200k": 29,
+        "cl100k": 30,
+        "llama3": 30,
+        "qwen": 30,
+        "deepseek": 31,
+        "mistral": 31,
+        "starcoder2": 30,
+        "mean": 30.14
+      },
+      {
+        "label": "go",
+        "code": "type Point struct {\n\tX, Y float64\n}\n\np := Point{X: 1.0, Y: 2.0}\n",
+        "o200k": 29,
+        "cl100k": 29,
+        "llama3": 29,
+        "qwen": 30,
+        "deepseek": 29,
+        "mistral": 30,
+        "starcoder2": 35,
+        "mean": 30.14
+      },
+      {
+        "label": "untyped fields, positional",
+        "code": "Point = {x y}\np = Point 1.0 2.0\n",
+        "o200k": 18,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 18,
+        "mistral": 18,
+        "starcoder2": 19,
+        "mean": 18.14
+      },
+      {
+        "label": "typed fields, positional",
+        "code": "Point{x y: f64}\np = Point(1.0, 2.0)\n",
+        "o200k": 20,
+        "cl100k": 20,
+        "llama3": 20,
+        "qwen": 21,
+        "deepseek": 20,
+        "mistral": 21,
+        "starcoder2": 24,
+        "mean": 20.86
+      },
+      {
+        "label": "type kw, positional",
+        "code": "type Point x y\np = Point 1 2\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 13,
+        "mean": 13.0
+      }
+    ]
+  },
+  {
+    "id": "counter",
+    "title": "Increment a counter in a map",
+    "variants": [
+      {
+        "label": "python get",
+        "code": "counts[word] = counts.get(word, 0) + 1\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 18,
+        "mean": 16.0
+      },
+      {
+        "label": "defaulting +=",
+        "code": "counts[word] += 1\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 8,
+        "mean": 7.71
+      },
+      {
+        "label": "rust entry",
+        "code": "*counts.entry(word).or_insert(0) += 1;\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 16,
+        "mistral": 15,
+        "starcoder2": 18,
+        "mean": 15.0
+      },
+      {
+        "label": "short names",
+        "code": "c[w] += 1\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 7.29
+      }
+    ]
+  },
+  {
+    "id": "parse",
+    "title": "Parse an integer from a line with error propagation",
+    "variants": [
+      {
+        "label": "rust ?",
+        "code": "let n: i64 = line.trim().parse()?;\n",
+        "o200k": 12,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 12,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 14,
+        "mean": 12.29
+      },
+      {
+        "label": "python int()",
+        "code": "n = int(line)\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 7,
+        "mean": 5.29
+      },
+      {
+        "label": "method ?",
+        "code": "n = line.int?\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 7,
+        "mean": 5.29
+      },
+      {
+        "label": "juxtaposed ?",
+        "code": "n = int line?\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 6,
+        "mean": 5.14
+      }
+    ]
+  },
+  {
+    "id": "loop-kv",
+    "title": "Iterate a map's key/value pairs",
+    "variants": [
+      {
+        "label": "python items()",
+        "code": "for k, v in m.items():\n    print(k, v)\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 14,
+        "mistral": 14,
+        "starcoder2": 17,
+        "mean": 14.43
+      },
+      {
+        "label": "rust",
+        "code": "for (k, v) in &m {\n    println!(\"{} {}\", k, v);\n}\n",
+        "o200k": 20,
+        "cl100k": 20,
+        "llama3": 20,
+        "qwen": 20,
+        "deepseek": 20,
+        "mistral": 20,
+        "starcoder2": 22,
+        "mean": 20.29
+      },
+      {
+        "label": "implicit pairs",
+        "code": "for k, v in m:\n print k v\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 11.14
+      },
+      {
+        "label": "each lambda",
+        "code": "m|each k v -> print k v\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 10,
+        "mean": 10.0
+      }
+    ]
+  },
+  {
+    "id": "names",
+    "title": "Identifier style (same statement)",
+    "variants": [
+      {
+        "label": "snake_case",
+        "code": "word_counts = count_words(input_lines)\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 13,
+        "mean": 8.71
+      },
+      {
+        "label": "camelCase",
+        "code": "wordCounts = countWords(inputLines)\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 9,
+        "mistral": 8,
+        "starcoder2": 10,
+        "mean": 8.43
+      },
+      {
+        "label": "short words",
+        "code": "counts = count(lines)\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 6,
+        "mistral": 6,
+        "starcoder2": 7,
+        "mean": 5.57
+      },
+      {
+        "label": "abbreviations",
+        "code": "wc = cw(ls)\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 7,
+        "mean": 5.86
+      },
+      {
+        "label": "single letters",
+        "code": "c = f(l)\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 5,
+        "starcoder2": 7,
+        "mean": 5.29
+      }
+    ]
+  },
+  {
+    "id": "r2-lambda",
+    "title": "Round 2: trailing lambda block vs argument lambda",
+    "variants": [
+      {
+        "label": "{_*2} trailing",
+        "code": "ys=xs.map{_*2+1}\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 10.57
+      },
+      {
+        "label": "{it*2} trailing",
+        "code": "ys=xs.map{it*2+1}\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 13,
+        "mean": 11.29
+      },
+      {
+        "label": "(_*2) argument",
+        "code": "ys=xs.map(_*2+1)\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 12,
+        "mean": 10.29
+      },
+      {
+        "label": "{x->x*2} trailing",
+        "code": "ys=xs.map{x->x*2+1}\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 15,
+        "mean": 12.43
+      },
+      {
+        "label": "(x=>x*2) argument",
+        "code": "ys=xs.map(x=>x*2+1)\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 15,
+        "mean": 12.43
+      }
+    ]
+  },
+  {
+    "id": "r2-zeroarg",
+    "title": "Round 2: zero-argument calls",
+    "variants": [
+      {
+        "label": "method, no parens",
+        "code": "t=xs.sort.rev.sum\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 10,
+        "mean": 7.71
+      },
+      {
+        "label": "method, parens",
+        "code": "t=xs.sort().rev().sum()\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 11,
+        "mean": 9.29
+      },
+      {
+        "label": "nested calls",
+        "code": "t=sum(rev(sort(xs)))\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 11,
+        "mean": 8.43
+      }
+    ]
+  },
+  {
+    "id": "r2-print",
+    "title": "Round 2: statement-level call",
+    "variants": [
+      {
+        "label": "print(x)",
+        "code": "print(x)\n",
+        "o200k": 3,
+        "cl100k": 3,
+        "llama3": 3,
+        "qwen": 3,
+        "deepseek": 3,
+        "mistral": 3,
+        "starcoder2": 5,
+        "mean": 3.29
+      },
+      {
+        "label": "print x",
+        "code": "print x\n",
+        "o200k": 3,
+        "cl100k": 3,
+        "llama3": 3,
+        "qwen": 3,
+        "deepseek": 3,
+        "mistral": 3,
+        "starcoder2": 3,
+        "mean": 3.0
+      },
+      {
+        "label": "x.print",
+        "code": "x.print\n",
+        "o200k": 3,
+        "cl100k": 3,
+        "llama3": 3,
+        "qwen": 3,
+        "deepseek": 3,
+        "mistral": 3,
+        "starcoder2": 4,
+        "mean": 3.14
+      }
+    ]
+  },
+  {
+    "id": "r2-range",
+    "title": "Round 2: counting loop",
+    "variants": [
+      {
+        "label": "range(n)",
+        "code": "for i in range(n):print(i)\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 12,
+        "mean": 9.43
+      },
+      {
+        "label": "0..n",
+        "code": "for i in 0..n:print(i)\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 13,
+        "mean": 11.29
+      }
+    ]
+  },
+  {
+    "id": "r2-cond",
+    "title": "Round 2: conditional expression",
+    "variants": [
+      {
+        "label": "python a if c else b",
+        "code": "y=a if c else b\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 8,
+        "mean": 7.14
+      },
+      {
+        "label": "c?a:b",
+        "code": "y=c?a:b\n",
+        "o200k": 5,
+        "cl100k": 5,
+        "llama3": 5,
+        "qwen": 5,
+        "deepseek": 5,
+        "mistral": 7,
+        "starcoder2": 8,
+        "mean": 5.71
+      }
+    ]
+  },
+  {
+    "id": "r2-logic",
+    "title": "Round 2: boolean operators",
+    "variants": [
+      {
+        "label": "words",
+        "code": "ok=a>0 and not b or c\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 11,
+        "mean": 10.14
+      },
+      {
+        "label": "symbols",
+        "code": "ok=a>0&&!b||c\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 11,
+        "mean": 9.57
+      }
+    ]
+  },
+  {
+    "id": "r2-maplit",
+    "title": "Round 2: map literal",
+    "variants": [
+      {
+        "label": "python {k:v}",
+        "code": "m={\"a\":1,\"b\":2}\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 11,
+        "mean": 10.14
+      },
+      {
+        "label": "swift [k:v]",
+        "code": "m=[\"a\":1,\"b\":2]\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 11,
+        "mean": 10.14
+      }
+    ]
+  },
+  {
+    "id": "r2-typedef",
+    "title": "Round 2: typed record definition + construction",
+    "variants": [
+      {
+        "label": "typed fields",
+        "code": "type Point(x:float,y:float)\np=Point(1.0,2.0)\n",
+        "o200k": 21,
+        "cl100k": 21,
+        "llama3": 21,
+        "qwen": 21,
+        "deepseek": 21,
+        "mistral": 21,
+        "starcoder2": 25,
+        "mean": 21.57
+      },
+      {
+        "label": "untyped fields",
+        "code": "type Point(x,y)\np=Point(1.0,2.0)\n",
+        "o200k": 17,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 17,
+        "mistral": 17,
+        "starcoder2": 21,
+        "mean": 17.57
+      }
+    ]
+  }
+]

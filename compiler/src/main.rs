@@ -1,0 +1,108 @@
+//! `thorn` command-line interface.
+
+use std::path::PathBuf;
+use std::process::{Command, ExitCode};
+use thorn::diag::Source;
+use thorn::driver::{build_cached, CCompiler};
+
+const USAGE: &str = "\
+thorn — compiler for the Thorn language
+
+usage:
+  thorn run FILE.th [ARGS...]     compile (cached) and run
+  thorn build FILE.th [-o OUT]    compile to an executable
+  thorn check FILE.th             type-check only
+  thorn emit-c FILE.th [-o OUT]   write the generated C
+  thorn version
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match run(&args) {
+        Ok(code) => code,
+        Err(msg) => {
+            eprint!("{msg}");
+            if !msg.ends_with('\n') {
+                eprintln!();
+            }
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn load(path: &str) -> Result<Source, String> {
+    let text =
+        std::fs::read_to_string(path).map_err(|e| format!("error: cannot read {path}: {e}"))?;
+    Ok(Source::new(path, text.replace("\r\n", "\n")))
+}
+
+fn output_flag(rest: &[String]) -> Result<Option<PathBuf>, String> {
+    match rest {
+        [] => Ok(None),
+        [flag, out] if flag == "-o" => Ok(Some(PathBuf::from(out))),
+        _ => Err(format!("error: unexpected arguments {rest:?}\n{USAGE}")),
+    }
+}
+
+fn run(args: &[String]) -> Result<ExitCode, String> {
+    let Some(cmd) = args.first() else {
+        return Err(USAGE.into());
+    };
+    let file = || {
+        args.get(1)
+            .cloned()
+            .ok_or_else(|| format!("error: missing FILE.th\n{USAGE}"))
+    };
+    match cmd.as_str() {
+        "version" | "--version" | "-V" => {
+            println!("thorn {}", env!("CARGO_PKG_VERSION"));
+            Ok(ExitCode::SUCCESS)
+        }
+        "help" | "--help" | "-h" => {
+            print!("{USAGE}");
+            Ok(ExitCode::SUCCESS)
+        }
+        "check" => {
+            let src = load(&file()?)?;
+            thorn::check_source(&src)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "emit-c" => {
+            let src = load(&file()?)?;
+            let c = thorn::compile_to_c(&src)?;
+            match output_flag(&args[2..])? {
+                Some(out) => std::fs::write(&out, c)
+                    .map_err(|e| format!("error: cannot write {}: {e}", out.display()))?,
+                None => print!("{c}"),
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        "build" => {
+            let path = file()?;
+            let src = load(&path)?;
+            let c = thorn::compile_to_c(&src)?;
+            let cc = CCompiler::find()?;
+            let exe = build_cached(&c, &cc, "-O2")?;
+            let out = output_flag(&args[2..])?.unwrap_or_else(|| {
+                PathBuf::from(&path).with_extension(std::env::consts::EXE_EXTENSION)
+            });
+            std::fs::copy(&exe, &out)
+                .map_err(|e| format!("error: cannot write {}: {e}", out.display()))?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "run" => {
+            let src = load(&file()?)?;
+            let c = thorn::compile_to_c(&src)?;
+            let cc = CCompiler::find()?;
+            let exe = build_cached(&c, &cc, "-O2")?;
+            let status = Command::new(&exe)
+                .args(&args[2..])
+                .status()
+                .map_err(|e| format!("error: cannot run program: {e}"))?;
+            Ok(ExitCode::from(
+                status.code().unwrap_or(1).clamp(0, 255) as u8
+            ))
+        }
+        other => Err(format!("error: unknown command `{other}`\n{USAGE}")),
+    }
+}

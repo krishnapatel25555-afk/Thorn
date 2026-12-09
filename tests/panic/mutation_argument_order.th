@@ -1,0 +1,5 @@
+# panic: index 3 out of range
+rhs()=[9][4]
+cols=[0]
+rows=[[0]]
+rows[0].insert(cols[3],rhs())

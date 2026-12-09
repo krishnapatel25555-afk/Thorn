@@ -1,0 +1,8 @@
+for l in stdin.lines:
+ o="";i=0
+ while i<l.len:
+  j=i
+  while j<l.len&&l[j]==l[i]:j+=1
+  o+="{l[i]}{j-i}"
+  i=j
+ print(o)

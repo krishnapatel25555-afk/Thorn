@@ -1,0 +1,4 @@
+# error: this int variable cannot take a float
+t=0
+print(t)
+t+=1.5

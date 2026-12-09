@@ -1,0 +1,2 @@
+# error: `break`/`continue` outside a loop
+break

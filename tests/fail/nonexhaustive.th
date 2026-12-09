@@ -1,0 +1,6 @@
+# error: match does not cover C
+type S=A|B|C
+f(s)=match s:
+ A:1
+ B:2
+print(f(A))

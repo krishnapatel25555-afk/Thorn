@@ -1,0 +1,3 @@
+# panic: out of range
+s="abc"
+print(s[3])

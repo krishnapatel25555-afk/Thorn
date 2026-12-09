@@ -1,0 +1,4 @@
+# error: no field or function named `z`
+type P(x,y)
+p=P(1,2)
+print(p.z)

@@ -1,0 +1,3 @@
+# panic: boom 42
+n=42
+panic("boom {n}")

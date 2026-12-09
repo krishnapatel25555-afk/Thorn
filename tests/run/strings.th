@@ -1,0 +1,15 @@
+s="Hello, World"
+print(s.len,s[0],s[-1],s[7:],s[:5],s[-5:-1],s[3:100],s[8:2]=="")
+print(s.upper,s.lower,s.rev,s.find("o"),s.find("xyz"),s.count("l"),"lo" in s,"x" !in s)
+print(s.replace("l","L"),s.starts("He"),s.ends("d"),"  pad  ".trim+"|")
+print("a b  c\td\n".split,"a,b,,c".split(","),"x1 y22 z".words,"l1\nl2\r\n\nl4".lines)
+print("abc".chars,"ab"*3,"-"*0+"|","abc"<"abd","b">"abc",ord("A"),chr(97),"é".len,"日本語"[1])
+print("123".isdigit,"12a".isdigit,"abc".isalpha,"a1".isalnum," \t".isspace,"ABC".isupper,"aBc".islower,"".isdigit)
+n=42;f=3.14159;w="hi"
+print("{n:>6}|{n:<6}|{n:^6}|{n:06}|{n:+}|{n:x}|{n:X}|{n:o}|{n:b}|{1234567:,}")
+print("{f:.2f}|{f:10.3f}|{f:<10.1f}|{f:e}|{f:.3e}|{-f:08.2f}|{2.5:.0f}|{3.5:.0f}|{1e21:.1f}")
+print("{w:>5}|{w:<5}|{w:^6}|{w:*^7}|{w:.1}|")
+print("braces: {{x}} {} }{","{n}{n}","{[1,2]}","{(1,"a")}","{n>40?"big":"small"}")
+t="tab\there \"q\" back\\slash \u{1F600} \x41"
+print(t,t.len)
+print(str([1.0,2.5]),str({"k":[1]}),str((1,)),[["a"]],("x","y"))

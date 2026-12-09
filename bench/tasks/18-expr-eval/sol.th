@@ -1,0 +1,41 @@
+type R(s,v,e,p)
+t=[]
+tk(l)=
+ o=[];i=0
+ while i<l.len:
+  j=i
+  while j<l.len&&l[j].isdigit:j+=1
+  if j>i:o.push(l[i:j]);i=j
+  else:
+   if l[i] in "+-*/()":o.push(l[i])
+   i+=1
+ o
+pk(p)=p<t.len?t[p]:"$"
+dv(a,b)=
+ q=abs(a)//abs(b)
+ (a<0)==(b<0)?q:-q
+cb(o,a,b)=
+ e=a.e||b.e||o=="/"&&b.v==0
+ v=e?0:o=="+"?a.v+b.v:o=="-"?a.v-b.v:o=="*"?a.v*b.v:dv(a.v,b.v)
+ R("({o} {a.s} {b.s})",v,e,b.p)
+ex(p)=
+ l=tm(p)
+ while pk(l.p) in "+-":l=cb(t[l.p],l,tm(l.p+1))
+ l
+tm(p)=
+ l=un(p)
+ while pk(l.p) in "*/":l=cb(t[l.p],l,un(l.p+1))
+ l
+un(p)=
+ if pk(p)!="-":return pr(p)
+ r=un(p+1)
+ R("(neg {r.s})",-r.v,r.e,r.p)
+pr(p)=
+ if t[p]!="(":return R(t[p],int(t[p]),false,p+1)
+ r=ex(p+1)
+ r.p+=1
+ r
+for l in stdin.lines:
+ t=tk(l)
+ r=ex(0)
+ print(r.s,"=",r.e?"error":str(r.v))

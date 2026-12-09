@@ -1,0 +1,4 @@
+# panic: index 2 out of range
+arg(x)=x?panic("argument ran first"):1
+rows=[[0]]
+rows[2].push(arg(true))

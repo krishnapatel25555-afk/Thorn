@@ -1,0 +1,13 @@
+n=int(stdin)
+l=[0]*n
+l[1]=1
+b=1;m=1
+for s in range(2,n):
+ v=s;k=0
+ while v>=s:
+  v=v%2==0?v//2:3*v+1
+  k+=1
+ k+=l[v]
+ l[s]=k
+ if k>m:b=s;m=k
+print(b,m)

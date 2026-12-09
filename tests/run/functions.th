@@ -1,0 +1,54 @@
+# generic functions: one compiled copy per argument types
+twice(f,x)=f(f(x))
+id(x)=x
+print(twice({_*3},2),twice({_+"!"},"hi"),id(1),id("s"),id([1.5]))
+# recursion and mutual recursion
+fact(n)=n<2?1:n*fact(n-1)
+ev(n)=n==0?true:od(n-1)
+od(n)=n==0?false:ev(n-1)
+print(fact(20),ev(10),od(7),ev(3))
+# closures capture values when they are created
+k=10
+add=({_+k})
+k=20
+print(add(1),[1,2].map(add))
+mk(n)={x->x*n}
+triple=mk(3)
+print(triple(5),mk(2)(7))
+# functions as values, UFCS, early return, tuples
+sq(x)=x*x
+inc(x,d)=x+d
+print([1,2,3].map(sq),5.sq,5.inc(2),sq(1.5))
+first(xs,p)=
+ for x in xs:
+  if p(x):return x
+ -1
+print(first([4,7,9],{_%2==1}),first([2,4],{_>9}))
+mm(xs)=(xs.min,xs.max)
+lo,hi=mm([3,9,1])
+print(lo,hi,mm(["b","a"]))
+# lambdas: placeholder, named parameters, nested
+pairs=[(1,"b"),(2,"a")]
+print(pairs.sort{_[1]},pairs.map{p->p[0]*10},[[1,2],[3]].map{_.map{_*2}})
+adder=[1,2,3].map{a->{b->a+b}}
+print(adder.map{_(10)})
+# no-argument lambda and side effects through return values
+counter(xs,x)=
+ xs.push(x)
+ xs
+c=[]
+c=counter(c,1)
+c=counter(c,2)
+print(c)
+f0={42}
+print(f0())
+# parameters that are changed are local copies
+bump(xs)=
+ xs[0]+=100
+ xs
+orig=[1,2]
+b=bump(orig)
+print(orig,b)
+# default numeric typing
+half(x)=x/2
+print(half(3),half(3.0),7.half)

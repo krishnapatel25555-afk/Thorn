@@ -1,2 +1,54 @@
 # Thorn
-An AI-first programming language: maximum information per LLM token, native performance, memory safety.
+
+Thorn is an experimental language for writing small, statically typed native programs in relatively few LLM tokens. The compiler is written in Rust, has no Cargo dependencies, and emits C. Thorn source uses ordinary ASCII operators, type inference and a small set of collection operations.
+
+```
+# Top ten words by frequency, then alphabetically on ties.
+counts=stdin.lower.words.freq
+for word,n in counts.items.sort{(-_[1],_[0])}[:10]:print(word,n)
+```
+
+## Try it
+
+Install Rust with Cargo, and a GNU-compatible C compiler (`clang`, `gcc` or Zig's C driver). From the root of this checkout:
+
+```sh
+cargo run --release -- run examples/squares.th
+# 55
+cargo run --release -- check examples/squares.th
+cargo run --release -- emit-c examples/squares.th -o squares.c
+cargo run --release -- build examples/squares.th
+```
+
+The last command creates a standalone executable beside the source (`squares.exe` on Windows). No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler, or `THORN_CACHE` to change the local build-cache location.
+
+Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), or the [decisions and Phase 1 review](docs/decisions/phase-1.md).
+
+## What we measured
+
+- **Compactness:** Across the 22 submitted solutions and seven pinned tokenizers, Thorn used **40.9% fewer source tokens than the supplied Python and 28.4% fewer than minified Python**. The minified programs were actually run against all 66 fixtures. Jelly was shorter on aggregate. [Per-task counts, raw data and reproduction](bench/report/tokens.md).
+- **Correctness:** `cargo test --workspace` runs parser/lexer tests and an integration harness for 70 programs, including the bundled small and medium fixtures for every Thorn benchmark (plus large fixtures if prepared). Positive feature tests and small/medium benchmark fixtures also run with the runtime's allocation checker. Tests are evidence for exercised paths, not a proof of memory safety.
+- **Speed:** The compiler emits optimized native code, but throughput depends on the task and implementations. [Paired end-to-end timings, method and limitations](bench/report/timings.md). These are application timings, not a universal language ranking.
+
+## Reproduce the research
+
+Use a Python virtual environment for the optional research tools. Install `bench/requirements.txt` there; Git is needed for the pinned Jelly interpreter, and tokenizer files are downloaded on first use. The runtime comparisons additionally use Node.js, Rust and C++17.
+
+```sh
+python -m pip install -r bench/requirements.txt
+cargo build --release
+cargo test --workspace
+cargo clippy --all-targets -- -D warnings
+python bench/prepare_large.py
+python bench/run.py check -l th --large
+python bench/test_harness.py
+python bench/tokens/report.py --check
+python bench/run.py check -l jelly --large
+python bench/measure.py --rounds 7 --output bench/.work/local-timings.json
+```
+
+A fresh checkout runs the compiler suite with the bundled small and medium cases, without fetching benchmark data. For full checks and timing, `prepare_large.py` regenerates the 22 large inputs and retrieves the 22 frozen reference outputs from the [fixture release](https://github.com/skylarryan212-maker/Thorn/releases/tag/phase-1-fixtures-v1). It verifies all 44 files against the checked-in SHA-256 manifest. Use `--archive PATH` for an offline copy.
+
+The Jelly check deliberately returns a nonzero status if a fixture exceeds its 180-second limit. [See the actual coverage](bench/tasks/JELLY_NOTES.md), not just counts of solutions in the repository. Timing is not run as part of `cargo test`; use an otherwise idle machine.
+
+Licensed under [Apache-2.0](LICENSE).

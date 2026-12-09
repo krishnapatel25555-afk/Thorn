@@ -1,0 +1,11 @@
+l=stdin.lines
+k=int(l[0])
+o=[];c=""
+for x in l[1:]+[""]:
+ v=x.split
+ for w in v:
+  if !c:c=w
+  elif c.len+1+w.len<=k:c+=" "+w
+  else:o.push(c);c=w
+ if !v&&c:o.push(c);o.push("");c=""
+print(o[:-1].join("\n"))

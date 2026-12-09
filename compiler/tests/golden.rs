@@ -1,0 +1,283 @@
+//! Golden tests: every Thorn program in the repository is compiled to C, built and run.
+//!
+//! - `tests/run/X.th`: standard output must equal `X.out` (standard input comes from `X.in` when
+//!   that exists).
+//! - `tests/panic/X.th`: a first line `# panic: msg` means exit code 101 with `msg` on standard
+//!   error; `# exit: N` means exit code N.
+//! - `tests/fail/X.th`: a first line `# error: msg` means compiling fails with `msg`.
+//! - `bench/tasks/*/sol.th`: every `tests/N.in` must produce `tests/N.out`, compared the way
+//!   `bench/run.py` compares them (ignoring trailing whitespace on lines and at the end).
+//!
+//! Programs with expected output also run a second time, built with the runtime's debug allocator
+//! (`THORN_DEBUG_ALLOC`), which fails on any leak, double free or use of a freed object. (Large
+//! benchmark inputs, `3.in`, are skipped there: that allocator never reuses memory.)
+//!
+//! Needs a C compiler (see `CCompiler::find`; set `THORN_CC` to choose one).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
+use thorn::diag::Source;
+use thorn::driver::{build_cached, CCompiler};
+
+enum Expect {
+    /// Expected standard output, with the standard input to give; whether to ignore trailing
+    /// whitespace.
+    Output(Vec<(Option<PathBuf>, PathBuf)>, bool),
+    Panic(String),
+    Exit(i32),
+    CompileError(String),
+}
+
+struct Case {
+    path: PathBuf,
+    expect: Expect,
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("the compiler lives in a workspace")
+        .to_path_buf()
+}
+
+fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    out.retain(|p| p.extension().is_some_and(|e| e == ext));
+    out.sort();
+    out
+}
+
+/// The value after `# key:` on the first line of a test file.
+fn header(path: &Path, key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let first = text.lines().next()?;
+    first
+        .strip_prefix(&format!("# {key}:"))
+        .map(|v| v.trim().to_string())
+}
+
+fn cases() -> Vec<Case> {
+    let root = root();
+    let mut out = Vec::new();
+    for th in files(&root.join("tests/run"), "th") {
+        let input = th.with_extension("in");
+        let input = input.exists().then_some(input);
+        let expect = Expect::Output(vec![(input, th.with_extension("out"))], false);
+        out.push(Case { path: th, expect });
+    }
+    for th in files(&root.join("tests/panic"), "th") {
+        let expect = match (header(&th, "panic"), header(&th, "exit")) {
+            (Some(msg), _) => Expect::Panic(msg),
+            (None, Some(code)) => Expect::Exit(code.parse().expect("`# exit:` takes a number")),
+            _ => panic!(
+                "{} needs a `# panic:` or `# exit:` first line",
+                th.display()
+            ),
+        };
+        out.push(Case { path: th, expect });
+    }
+    for th in files(&root.join("tests/fail"), "th") {
+        let msg = header(&th, "error")
+            .unwrap_or_else(|| panic!("{} needs a `# error:` first line", th.display()));
+        out.push(Case {
+            path: th,
+            expect: Expect::CompileError(msg),
+        });
+    }
+    let tasks = root.join("bench/tasks");
+    let mut task_dirs: Vec<PathBuf> = std::fs::read_dir(&tasks)
+        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
+        .unwrap_or_default();
+    task_dirs.sort();
+    for dir in task_dirs {
+        let sol = dir.join("sol.th");
+        if !sol.exists() {
+            continue;
+        }
+        let pairs = files(&dir.join("tests"), "in")
+            .into_iter()
+            .map(|i| {
+                let o = i.with_extension("out");
+                (Some(i), o)
+            })
+            .collect();
+        out.push(Case {
+            path: sol,
+            expect: Expect::Output(pairs, true),
+        });
+    }
+    out
+}
+
+struct Ran {
+    code: i32,
+    stdout: Vec<u8>,
+    stderr: String,
+}
+
+fn execute(exe: &Path, input: Option<&Path>) -> Result<Ran, String> {
+    let data = match input {
+        Some(p) => std::fs::read(p).map_err(|e| format!("cannot read {}: {e}", p.display()))?,
+        None => Vec::new(),
+    };
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start the program: {e}"))?;
+    let mut stdin = child.stdin.take().expect("piped");
+    // feed input from another thread so a program that writes a lot cannot deadlock the test
+    let feeder = std::thread::spawn(move || {
+        let _ = stdin.write_all(&data);
+    });
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("cannot wait for the program: {e}"))?;
+    let _ = feeder.join();
+    Ok(Ran {
+        code: out.status.code().unwrap_or(-1),
+        stdout: out.stdout,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    })
+}
+
+/// `bench/run.py`'s comparison: trailing whitespace at line ends and at the end does not count.
+fn normalise(out: &[u8]) -> String {
+    String::from_utf8_lossy(out)
+        .trim_end()
+        .split('\n')
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Describe the first line where `got` and `want` differ.
+fn first_difference(got: &[u8], want: &[u8]) -> String {
+    let (g, w) = (String::from_utf8_lossy(got), String::from_utf8_lossy(want));
+    let (gl, wl): (Vec<&str>, Vec<&str>) = (g.split('\n').collect(), w.split('\n').collect());
+    for i in 0..gl.len().max(wl.len()) {
+        let (a, b) = (gl.get(i), wl.get(i));
+        if a != b {
+            let show = |x: Option<&&str>| x.map_or("<end>".to_string(), |s| format!("{s:?}"));
+            return format!("line {}: got {}, want {}", i + 1, show(a), show(b));
+        }
+    }
+    "outputs differ".into()
+}
+
+fn check_outputs(
+    exe: &Path,
+    pairs: &[(Option<PathBuf>, PathBuf)],
+    loose: bool,
+    how: &str,
+) -> Result<(), String> {
+    for (input, out) in pairs {
+        let want = std::fs::read(out).map_err(|e| format!("cannot read {}: {e}", out.display()))?;
+        let ran = execute(exe, input.as_deref())?;
+        let name = input
+            .as_ref()
+            .and_then(|i| i.file_name())
+            .map_or(String::new(), |n| format!(" on {}", n.to_string_lossy()));
+        if ran.code != 0 {
+            return Err(format!("exit code {}{name}{how}: {}", ran.code, ran.stderr));
+        }
+        let same = if loose {
+            normalise(&ran.stdout) == normalise(&want)
+        } else {
+            ran.stdout == want
+        };
+        if !same {
+            return Err(format!(
+                "wrong output{name}{how}: {}",
+                first_difference(&ran.stdout, &want)
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn run_case(case: &Case, cc: &CCompiler) -> Result<(), String> {
+    let text = std::fs::read_to_string(&case.path)
+        .map_err(|e| format!("cannot read: {e}"))?
+        .replace("\r\n", "\n");
+    let rel = case.path.strip_prefix(root()).unwrap_or(&case.path);
+    let src = Source::new(rel.display().to_string().replace('\\', "/"), text);
+    let c = thorn::compile_to_c(&src);
+    if let Expect::CompileError(want) = &case.expect {
+        return match c {
+            Ok(_) => Err("compiled, but it should fail to".into()),
+            Err(msg) if msg.contains(want.as_str()) => Ok(()),
+            Err(msg) => Err(format!("failed with a different error:\n{msg}")),
+        };
+    }
+    let c = c?;
+    let exe = build_cached(&c, cc, "-O2")?;
+    match &case.expect {
+        Expect::Output(pairs, loose) => {
+            check_outputs(&exe, pairs, *loose, "")?;
+            let debug = build_cached(&format!("#define THORN_DEBUG_ALLOC 1\n{c}"), cc, "-O1")?;
+            let small: Vec<_> = pairs
+                .iter()
+                .filter(|(i, _)| !i.as_ref().is_some_and(|i| i.ends_with("3.in")))
+                .cloned()
+                .collect();
+            check_outputs(&debug, &small, *loose, " (debug allocator)")
+        }
+        Expect::Panic(msg) => {
+            let ran = execute(&exe, None)?;
+            if ran.code != 101 || !ran.stderr.contains(msg.as_str()) {
+                return Err(format!(
+                    "expected exit code 101 and {msg:?}; got exit code {} and {:?}",
+                    ran.code, ran.stderr
+                ));
+            }
+            Ok(())
+        }
+        Expect::Exit(code) => {
+            let ran = execute(&exe, None)?;
+            if ran.code != *code {
+                return Err(format!("expected exit code {code}, got {}", ran.code));
+            }
+            Ok(())
+        }
+        Expect::CompileError(_) => unreachable!(),
+    }
+}
+
+#[test]
+fn golden() {
+    let cc = CCompiler::find().unwrap_or_else(|e| panic!("{e}"));
+    let cases = cases();
+    assert!(cases.len() > 20, "found only {} test programs", cases.len());
+    let queue = Mutex::new(cases.iter().collect::<Vec<_>>());
+    let failures = Mutex::new(Vec::new());
+    let workers = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|s| {
+        for _ in 0..workers {
+            s.spawn(|| loop {
+                let Some(case) = queue.lock().unwrap().pop() else {
+                    break;
+                };
+                if let Err(e) = run_case(case, &cc) {
+                    failures
+                        .lock()
+                        .unwrap()
+                        .push(format!("{}: {e}", case.path.display()));
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(
+        failures.is_empty(),
+        "{} of {} golden tests failed:\n\n{}",
+        failures.len(),
+        cases.len(),
+        failures.join("\n\n")
+    );
+}

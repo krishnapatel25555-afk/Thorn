@@ -1,0 +1,2 @@
+g=stdin.split.group{_.chars.sort.join}
+for w in g.values.filter{_.len>1}.map{_.sort}.sort:print(w.join(" "))

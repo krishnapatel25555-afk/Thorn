@@ -1,0 +1,4 @@
+l=stdin.lines
+k=int(l[0])%26
+r(c,b)=chr((ord(c)-b+k)%26+b)
+for x in l[1:]:print(x.chars.map{_.islower?r(_,97):_.isupper?r(_,65):_}.join)

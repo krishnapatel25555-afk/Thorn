@@ -1,0 +1,10 @@
+n=int(stdin)
+s=[true]*(n+1)
+s[0]=false;s[1]=false
+i=2
+while i*i<=n:
+ if s[i]:
+  for j in range(i*i,n+1,i):s[j]=false
+ i+=1
+p=range(n+1).filter{s[_]}
+print(p.len,p.sum)

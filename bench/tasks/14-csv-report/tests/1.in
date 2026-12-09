@@ -1,0 +1,6 @@
+region,product,units,price
+north,apple,10,1.50
+south,apple,5,1.50
+north,pear,3,2.00
+south,kiwi,20,0.25
+north,kiwi,4,0.25

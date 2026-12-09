@@ -1,0 +1,6 @@
+t=stdin.split
+c=int(t[1])
+g=range(int(t[0])).map{t[2+_*c:2+_*c+c]}
+o=[]
+while g:o+=g[0];g=g[1:].transpose.rev
+print(o.join(" "))

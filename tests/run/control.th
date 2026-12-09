@@ -1,0 +1,54 @@
+o=[]
+for i in range(10):
+ if i==7:break
+ if i%2:continue
+ o.push(i)
+print(o)
+for i in range(5,0,-2):o.push(i)
+print(o)
+n=0
+while true:
+ n+=1
+ if n>=4:break
+print(n)
+s=0
+for i in range(3):
+ for j in range(3):
+  if j==i:continue
+  if j>i:break
+  s+=10*i+j
+print(s)
+for c in "héllo":o.push(c.len)
+print(o)
+for i,c in "ab".chars.enumerate:print(i,c)
+m={"x":1,"y":2}
+for k in m:print(k)
+t=0
+for k,v in m.items:t+=v
+print(t)
+x=5
+r=x>3?x>4?"big":"mid":"small"
+print(r)
+y=if x>9:
+ "a"
+elif x>4:
+ "b"
+else:
+ "c"
+print(y)
+z=0
+if x>1&&x<9||false:z=1
+print(z,!true,!0,![],!"",!"a")
+i=0
+while i<3:i+=1
+print(i)
+for w in []:print("never")
+for q in range(0):print("never")
+cnt=0
+for a in range(100):
+ for b in range(100):
+  if a*b==12:cnt+=1
+print(cnt)
+xs=[1,2,3]
+for v in xs:xs.push(v*10)
+print(xs)

@@ -1,0 +1,9 @@
+d="0123456789abcdefghijklmnopqrstuvwxyz"
+tb(v,b)=
+ o=d[v%b]
+ v//=b
+ while v:o=d[v%b]+o;v//=b
+ o
+for l in stdin.lines:
+ v,s,t=l.split
+ print(tb(int(v,int(s)),int(t)))

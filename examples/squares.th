@@ -1,0 +1,2 @@
+# Square each number from 1 through 5, then sum.
+print(range(1,6).map{_*_}.sum)

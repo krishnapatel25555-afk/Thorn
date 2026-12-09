@@ -1,0 +1,14 @@
+pair(a:float,b:float)=
+ q=a//b;r=a%b
+ print(q,r,q*b+r==a)
+pair(1.0,0.1)
+pair(-1.0,0.1)
+pair(1.0,-0.1)
+pair(-1.0,-0.1)
+pair(-2.0,1.0)
+pair(2.0,-1.0)
+pair(0.0,-1.0)
+pair(-0.0,1.0)
+a=1.0;a//=0.1
+b=-1.0;b%=0.1
+print(a,b)

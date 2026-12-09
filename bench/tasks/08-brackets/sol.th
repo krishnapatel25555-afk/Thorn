@@ -1,0 +1,8 @@
+p={")":"(","]":"[","}":"{"}
+ok(l)=
+ s=[]
+ for c in l:
+  if c in "([{":s.push(c)
+  elif c in p&&(!s||s.pop!=p[c]):return false
+ !s
+for l in stdin.lines:print(ok(l)?"balanced":"unbalanced")

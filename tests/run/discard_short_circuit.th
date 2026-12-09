@@ -1,0 +1,4 @@
+xs=[1]
+false&&(xs[9]==0)
+true||(1//0==0)
+print("after")

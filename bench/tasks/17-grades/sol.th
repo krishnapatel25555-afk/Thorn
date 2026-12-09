@@ -1,0 +1,9 @@
+s={};b={}
+for l in stdin.lines:
+ n,j,x=l.split(",")
+ v=int(x)
+ s[n].push(v)
+ if j !in b||(-v,n)<b[j]:b[j]=(-v,n)
+for n,a in s.items.map{(_[0],_[1].sum/_[1].len)}.sort{(-_[1],_[0])}:print("{n} {a:.2f}")
+print("---")
+for j in b.keys.sort:print(j,b[j][1],-b[j][0])

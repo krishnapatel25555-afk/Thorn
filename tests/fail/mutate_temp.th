@@ -1,0 +1,3 @@
+# error: `push` changes a value in place, so it needs a variable, field or element
+f()=[1]
+f().push(2)

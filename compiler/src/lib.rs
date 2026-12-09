@@ -1,0 +1,27 @@
+//! The Thorn compiler: source text → tokens → AST → typed IR → C → native executable.
+
+pub mod ast;
+pub mod check;
+mod check_builtins;
+pub mod codegen;
+pub mod diag;
+pub mod driver;
+pub mod format;
+pub mod lexer;
+pub mod parser;
+pub mod tir;
+pub mod types;
+
+use diag::Source;
+
+/// Parse and type-check a program, returning the rendered diagnostic on failure.
+pub fn check_source(src: &Source) -> Result<tir::TProgram, String> {
+    let ast = parser::parse(&src.text).map_err(|d| src.render(&d))?;
+    check::check(&ast).map_err(|d| src.render(&d))
+}
+
+/// Compile a program to a self-contained C translation unit.
+pub fn compile_to_c(src: &Source) -> Result<String, String> {
+    let program = check_source(src)?;
+    Ok(codegen::generate(program, src))
+}

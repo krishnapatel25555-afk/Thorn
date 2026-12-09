@@ -1,0 +1,13 @@
+[package]
+name = "thorn"
+version = "0.1.0"
+edition = "2021"
+description = "Compiler for Thorn, an AI-first programming language"
+license = "Apache-2.0"
+repository = "https://github.com/skylarryan212-maker/Thorn"
+
+[[bin]]
+name = "thorn"
+path = "src/main.rs"
+
+[dependencies]

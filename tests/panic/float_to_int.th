@@ -1,0 +1,2 @@
+# panic: cannot convert 1e+30 to int
+print(int(1e30))

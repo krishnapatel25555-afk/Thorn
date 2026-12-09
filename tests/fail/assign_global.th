@@ -1,0 +1,5 @@
+# error: cannot change the top-level variable `n` inside a function
+n=0
+bump()=
+ n+=1
+bump()

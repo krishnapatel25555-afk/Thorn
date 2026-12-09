@@ -1,0 +1,13 @@
+n()=
+ print("count")
+ 2
+s()=
+ print("text")
+ "a"
+items()=
+ print("list")
+ [3]
+print(n()*s())
+print(s()*n())
+print(n()*items())
+print(items()*n())

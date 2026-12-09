@@ -1,0 +1,13 @@
+# Benchmark tooling. Install into a virtualenv:
+#   python -m venv .venv && .venv/Scripts/pip install -r bench/requirements.txt   (Windows)
+#   python -m venv .venv && .venv/bin/pip install -r bench/requirements.txt       (Linux/macOS)
+# token counting
+tiktoken==0.14.0
+tokenizers==0.23.3
+huggingface_hub>=0.30
+# C/C++ compiler fallback when clang/gcc are not installed (used by thorn and the C++ baselines)
+ziglang==0.17.1
+# Jelly interpreter for the golfing baseline (run through bench/jelly_utf8.py)
+jellylanguage @ git+https://github.com/DennisMitchell/jellylanguage.git@70c9fd93ab009c05dc396f8cc091f72b212fb188
+# minified-Python control for the token comparison
+python-minifier==2.11.3
