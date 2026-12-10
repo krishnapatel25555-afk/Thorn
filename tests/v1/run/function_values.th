@@ -1,0 +1,77 @@
+# Function values: different functions with the same parameter and result types share one type,
+# written `A->R` or `(A,B)->R`. A function that never meets another stays exact (no cost).
+use mods.geo
+# lists, maps, `?:` and fields holding different functions
+fs=[{_+1},{_*2}]
+print(fs.map{_(5)})
+k=3
+pick=k>2?{_+1}:{_*2}
+print(pick(5))
+n=10
+ops={"+":{a,b->a+b+n},"-":{a,b->a-b}}
+print(ops["+"](2,3),ops["-"](2,3))
+type Btn(label,on)
+bs=[Btn("a",{_+1}),Btn("b",{_*2})]
+print(bs.map{_.on(1)})
+# reassigning a variable, inside a loop
+f={_+1}
+for i in range(3):
+ f=i%2==0?{_*2}:f
+print(f(5))
+# named functions, module functions and lambdas with captured strings and lists
+inc(x)=x+1
+greet(name)={g->"{g}, {name}!"}
+hs=[greet("Ada"),{g->g+"?"},greet("Bob")]
+print(hs.map{_("Hi")})
+pre=["x","y"]
+hs.push({s->pre.join(",")+":"+s})
+print(hs[3]("z"),hs.len)
+areas=[geo.area,{s->1.0}]
+print(areas.map{_(geo.Circle(1.0))},[inc,{_*100}].map{_(2)})
+# a written function type, and a parameter that takes any such function
+add:(int,int)->int={a,b->a+b}
+print([1,2,3].fold(10,add))
+by_len:str->int={_.len}
+ws=["ccc","a","bb"]
+print(ws.sort(by_len),ws.map(by_len).sum,ws.filter{by_len(_)>1})
+apply(g:int->int,x)=g(x)
+print(apply({_*k},3),apply(inc,3))
+# callbacks that return nothing; a lambda without `_` ignores its argument
+cbs=[{print("tick")},{print("got",_)}]
+for c in cbs:c(7)
+type Rule(name:str,test:int->bool)
+rules=[Rule("even",{_%2==0}),Rule("big",{_>100}),Rule("any",{true})]
+print(rules.filter{r->r.test(150)}.map{_.name},rules[0])
+# results through function values
+half(n:int):int!str=n%2==0?n//2:Err("{n} is odd")
+steps:[int->int!str]=[half,{Ok(_+1)}]
+run(x)=
+ for s in steps:x=s(x)?
+ x
+print(run(8),run(6)??-1)
+# functions returned from different places, and functions that capture functions
+mk(op)=
+ if op=="+":return {a,b->a+b}
+ if op=="*":return {a,b->a*b}
+ {a,b->a-b}
+print(["+","*","-"].map{mk(_)(6,3)})
+compose(f,g)={x->g(f(x))}
+cs=[compose(inc,{_*10}),compose({_*10},inc),inc]
+print(cs.map{_(2)})
+# handlers kept in a map by a function that changes it
+handlers={}
+on(&m,evt,h)=
+ if evt !in m:m[evt]=[]
+ m[evt].push(h)
+on(&handlers,"click",{print("clicked",_)})
+on(&handlers,"click",{print("again",_)})
+on(&handlers,"key",{print("key",_*2)})
+for h in handlers["click"]:h(1)
+handlers["key"][0](21)
+# a function that changes its parameter, used as a value
+grow(xs)=
+ xs.push(9)
+ xs
+gs=[grow,{_+[1]}]
+base=[1,2]
+print(gs.map{_(base)},base)

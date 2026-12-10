@@ -1,0 +1,21 @@
+# statistics: mean, median, mode and a summary record
+type Summary(n,mean,median,mode)
+
+mean(xs)=sum(xs)/len(xs)
+
+median(xs)=
+ s=xs.sort
+ n=len(s)
+ n%2==1?float(s[n//2]):(s[n//2-1]+s[n//2])/2
+
+mode(xs)=
+ m=xs.sort.freq
+ b=0
+ r=0
+ for k,v in m.items:
+  if v>b:
+   b=v
+   r=k
+ r
+
+summary(xs)=Summary(len(xs),mean(xs),median(xs),mode(xs))

@@ -1,0 +1,6 @@
+use stats
+for line in stdin.lines:
+ if len(line.trim)==0:continue
+ xs=line.split.map{int(_)}
+ s=stats.summary(xs)
+ print("n={s.n} mean={s.mu:.2f} median={s.med:.2f} mode={s.mo}")

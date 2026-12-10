@@ -1,0 +1,25 @@
+# event handlers
+hs={}
+n=0
+run(e,h,p)=
+ k=h[0]
+ if k=="print":print("{e}: {p}")
+ elif k=="upper":print(p.upper)
+ elif k=="len":print(len(p))
+ elif k=="prefix":print(h[1:].join(" ")+p)
+ else:print(p*int(h[1:].join(" ")))
+for l in stdin.lines:
+ f=l.split
+ k=f[0]
+ if k=="on":
+  hs[f[1]].push(f[2:])
+  n+=1
+ elif k=="emit":
+  e=f[1]
+  if e in hs:
+   for h in hs[e]:run(e,h,f[2])
+  else:print("no handlers for {e}")
+ elif k=="off":
+  e=f[1]
+  if e in hs:n-=len(hs.pop(e))
+ else:print(n)

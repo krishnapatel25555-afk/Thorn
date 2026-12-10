@@ -1,0 +1,4 @@
+# error: a function's value is its last expression
+sq(x):int=
+ y=x*x
+print(sq(3))

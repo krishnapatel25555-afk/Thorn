@@ -1,0 +1,6 @@
+# panic: mods/stack.th:5: runtime error: pop from an empty list
+use mods.stack
+s=stack.new()
+s.push(1)
+print(s.pop())
+s.pop()

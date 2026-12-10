@@ -1,0 +1,16 @@
+mk(e,k,a)=match k:
+ "print":{p->"{e}: {p}"}
+ "upper":{p->p.upper}
+ "len":{p->str(p.len)}
+ "prefix":{p->a+p}
+ _:{p->p*int(a)}
+hs={}
+for l in stdin.lines:
+ f=l.split(" ")
+ match f[0]:
+  "on":hs[f[1]].push(mk(f[1],f[2],f.len>3?f[3]:""))
+  "emit":
+   if !hs.get(f[1],[]):print("no handlers for {f[1]}")
+   for h in hs.get(f[1],[]):print(h(f[2]))
+  "off":hs[f[1]]=[]
+  _:print(hs.values.map{_.len}.sum)

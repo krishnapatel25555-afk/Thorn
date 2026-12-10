@@ -1,0 +1,32 @@
+# A literal stored in an unannotated variable is an int (or a float), so sums of small numbers
+# do not overflow; a literal inside an expression takes the type it meets.
+xs:[u8]=[200,100,50]
+s=0
+for b in xs:s+=b
+print(s,sum(xs),sum(xs){int(_)*2})
+zero()=0
+c:i8=-5
+print(xs[0]+zero(),c+zero(),xs[0]+1,c-1)
+m={}
+for b in xs:m[b%2]+=b
+print(m)
+r=[0]*3
+r[1]+=xs[0]
+r[1]+=xs[1]
+k=7
+k=xs[0]
+print(r,k+100)
+# integers widen to floats only when every value converts exactly
+h:i16=300
+f:f32=0.5
+t=0
+t+=f
+print(f+h,f*2,h*0.5,t)
+# a literal map key or set element widens to float, as a list element does
+m2={1:2}
+m2[1.5]=3
+s2=set([1,2])
+s2.add(0.5)
+l2=[1,2]
+l2.push(0.5)
+print(m2,s2,l2)

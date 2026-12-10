@@ -1,0 +1,5 @@
+# exit: 1
+# stderr: toplevel_error.th:4: error: invalid number for int(): 'x'
+print("before")
+v=int("x")?
+print("after")

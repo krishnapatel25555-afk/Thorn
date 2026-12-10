@@ -1,0 +1,3 @@
+# error: `?` needs something that can fail, but this is int
+f(x)=x*2
+print(f(3)?)

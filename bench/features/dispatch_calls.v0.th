@@ -1,0 +1,6 @@
+# Choosing an operation at run time, in independent calls: v0 branches on a code.
+n=int(stdin.trim)
+ap(k,x)=k==0?x+1:k==1?x*2%1000003:x+7
+s=0
+for i in range(n):s+=ap(i%3,i)
+print(s)

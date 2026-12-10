@@ -1,0 +1,2 @@
+# error: Thorn writes `geo::area` as `geo.area`
+print(geo::area(1))

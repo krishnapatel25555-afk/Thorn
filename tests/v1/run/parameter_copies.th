@@ -1,0 +1,41 @@
+# A function changes only its own copy of an argument, also through the v1 forms.
+# a `??` whose fallback changes a parameter
+f(q,s)=
+ print(int(s)??q.pop())
+ q.len
+a=[1,2,3]
+print(f(a,"x"),a)
+# an `&` call in a loop header
+fill(&v)=
+ for i in range(100):v.push(i)
+ 0
+g(xs)=
+ t=0
+ for i in range(fill(&xs)):t+=1
+ xs.len
+run()=
+ b=[1,2,3]
+ n=g(b)
+ n+b.len+b[0]
+print(run())
+# a function that can fail, ending in a `match` that changes a parameter
+next(q,s)=
+ n=int(s)?
+ match n:
+  0:q.pop()
+  _:n
+c=[7,8,9]
+print(next(c,"0")??-1,c)
+# a lambda's parameter
+rows=[[1,2],[3]]
+print(rows.map{r->1+(int("x")??r.pop())},rows)
+# types that only a nested block uses
+s="x"
+print(1+(int(s)??[(1,"a")].len))
+h(s)=
+ n=int(s)?
+ if n>0:
+  [(n,1.5)].len
+ else:
+  0
+print(h("1")??-1)

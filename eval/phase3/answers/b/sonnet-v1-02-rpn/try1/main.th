@@ -1,0 +1,45 @@
+ev(line:str):str=
+ st:[int]=[]
+ for t in line.split:
+  if t=="dup":
+   if len(st)<1:return "error: stack underflow"
+   v=st[len(st)-1]
+   st.push(v)
+  elif t=="neg":
+   if len(st)<1:return "error: stack underflow"
+   v=st.pop
+   st.push(0-v)
+  elif t=="swap":
+   if len(st)<2:return "error: stack underflow"
+   b=st.pop
+   a=st.pop
+   st.push(b)
+   st.push(a)
+  elif t in ["+","-","*","/","%","max","min"]:
+   if len(st)<2:return "error: stack underflow"
+   b=st.pop
+   a=st.pop
+   if t=="+":
+    st.push(a+b)
+   elif t=="-":
+    st.push(a-b)
+   elif t=="*":
+    st.push(a*b)
+   elif t=="max":
+    st.push(max(a,b))
+   elif t=="min":
+    st.push(min(a,b))
+   else:
+    if b==0:return "error: division by zero"
+    if t=="/":
+     st.push(a//b)
+    else:
+     st.push(a%b)
+  else:
+   v=int(t)??return "error: unknown token '{t}'"
+   st.push(v)
+ if len(st)!=1:return "error: {len(st)} values left"
+ "{st[0]}"
+
+for l in stdin.lines:
+ if len(l.trim)>0:print(ev(l))

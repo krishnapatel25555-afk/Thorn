@@ -13,6 +13,21 @@ pub struct Program {
     pub types: Vec<TypeDef>,
     /// Top-level statements, in order: the body of the program.
     pub main: Block,
+    /// `use name` lines (v1): the modules this file imports, in order.
+    pub uses: Vec<Use>,
+    /// In a program merged from modules (v1), spans before this offset are in the main file and
+    /// the rest in modules; 0 for a program of one file.
+    pub main_end: u32,
+}
+
+/// `use lib.geo` or `use lib.geo as g` (v1).
+#[derive(Debug, Clone)]
+pub struct Use {
+    /// The module's path, `lib.geo`: the file `lib/geo.th` in the main file's folder.
+    pub path: String,
+    /// The name this file uses for the module: the path's last part, or the name after `as`.
+    pub alias: String,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -29,6 +44,8 @@ pub struct Param {
     pub name: String,
     pub ty: Option<TypeExpr>,
     pub span: Span,
+    /// `&name` (v1): the function changes the caller's variable in place.
+    pub inout: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -65,6 +82,10 @@ pub enum TypeExpr {
     Map(Box<TypeExpr>, Box<TypeExpr>),
     Set(Box<TypeExpr>),
     Tuple(Vec<TypeExpr>),
+    /// `T!E` (v1): a `T`, or an error `E`.
+    Result(Box<TypeExpr>, Box<TypeExpr>),
+    /// `(A,B)->R` or `A->R` (v1): a function value.
+    Fn(Vec<TypeExpr>, Box<TypeExpr>),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -87,9 +108,9 @@ pub enum StmtKind {
         op: Option<BinOp>,
         value: Expr,
     },
-    /// `a, b = value`
+    /// `a, b = value`; in v1 the targets may also be places, `xs[i], xs[j] = value`
     Destructure {
-        targets: Vec<(String, Span)>,
+        targets: Vec<Expr>,
         value: Expr,
     },
     While {
@@ -115,7 +136,9 @@ pub struct Expr {
 
 #[derive(Debug, Clone)]
 pub enum ExprKind {
-    Int(i64),
+    /// v1: `()`, the value of a function that returns nothing (`Ok(())`)
+    Unit,
+    Int(i128),
     Float(f64),
     Bool(bool),
     Str(Vec<StrPiece>),
@@ -163,6 +186,13 @@ pub enum ExprKind {
         scrut: Box<Expr>,
         arms: Vec<MatchArm>,
     },
+    /// `x?` (v1): the success value of `x`, or return its error from the function.
+    Try(Box<Expr>),
+    /// `x??y` (v1): the success value of `x`, or the fallback, a one-statement block that is
+    /// an expression, `break`, `continue` or `return`.
+    OrElse(Box<Expr>, Box<Block>),
+    /// `&place` (v1): an argument the callee changes in place.
+    Ref(Box<Expr>),
 }
 
 #[derive(Debug, Clone)]
@@ -182,7 +212,7 @@ pub struct MatchArm {
 pub enum Pattern {
     Wild(Span),
     Bind(String, Span),
-    Int(i64, Span),
+    Int(i128, Span),
     Str(String, Span),
     Bool(bool, Span),
     Variant(String, Vec<Pattern>, Span),
@@ -238,6 +268,11 @@ pub enum BinOp {
     BitXor,
     Shl,
     Shr,
+    /// Wrapping arithmetic (v1): `+%` `-%` `*%` `<<%`.
+    WAdd,
+    WSub,
+    WMul,
+    WShl,
 }
 
 impl BinOp {
@@ -266,6 +301,10 @@ impl BinOp {
             BitXor => "^",
             Shl => "<<",
             Shr => ">>",
+            WAdd => "+%",
+            WSub => "-%",
+            WMul => "*%",
+            WShl => "<<%",
         }
     }
 }

@@ -12,7 +12,7 @@ use crate::ast::{BinOp, UnOp};
 use crate::check::block_diverges;
 use crate::diag::Source;
 use crate::tir::*;
-use crate::types::{ClosureOrigin, Ty, TyKind, TypeTable};
+use crate::types::{ClosureOrigin, Num, Ty, TyKind, TypeTable};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use templates::fill;
@@ -20,8 +20,25 @@ use templates::fill;
 pub const RUNTIME: &str = include_str!("../../runtime/thorn_rt.h");
 
 pub fn generate(p: TProgram, src: &Source) -> String {
+    // Parameters a function changes are passed with a reference of their own (+1), which the
+    // function releases; it can then change them in place when the caller held the only one.
+    let consumed = p
+        .fns
+        .iter()
+        .map(|f| {
+            let assigned = assigned_locals(f);
+            f.params
+                .iter()
+                .zip(&f.inout)
+                .map(|(&l, &inout)| {
+                    !inout && assigned.contains(&l) && p.types.is_managed(f.locals[l as usize].1)
+                })
+                .collect()
+        })
+        .collect();
     let mut g = Gen {
         t: p.types,
+        consumed,
         fns: &p.fns,
         globals: &p.globals,
         src,
@@ -39,12 +56,15 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         lit_ids: HashMap::new(),
         specs: String::new(),
         spec_count: 0,
+        fnvals: String::new(),
     };
     g.run(p.main)
 }
 
 struct Gen<'a> {
     t: TypeTable,
+    /// Per function, per parameter: whether callers pass it +1 (see `generate`).
+    consumed: Vec<Vec<bool>>,
     fns: &'a [TFn],
     globals: &'a [(String, Ty)],
     src: &'a Source,
@@ -63,6 +83,9 @@ struct Gen<'a> {
     lit_ids: HashMap<String, usize>,
     specs: String,
     spec_count: usize,
+    /// Function values' wrappers and makers (v1): they call instances, so they follow the
+    /// instances' prototypes.
+    fnvals: String,
 }
 
 /// What a list-consuming builtin walks: a list value (C expression and type) or a range of ints.
@@ -101,6 +124,12 @@ struct Fx<'f> {
     /// Locals (and owned parameters) released when the function exits.
     owned_locals: Vec<LocalId>,
     indent: usize,
+    /// The program body: `?` there ends the program instead of returning.
+    is_main: bool,
+    /// `&` parameters: C pointers to the caller's places.
+    inout: HashSet<LocalId>,
+    /// `x=f(..x..)`: the local being moved into `f`'s changed parameter.
+    moving: Option<LocalId>,
 }
 
 impl<'a> Gen<'a> {
@@ -114,6 +143,7 @@ impl<'a> Gen<'a> {
         match self.kind(t) {
             TyKind::Int => "int64_t".into(),
             TyKind::Float => "double".into(),
+            TyKind::Num(k) => k.c().into(),
             TyKind::Bool => "bool".into(),
             TyKind::Str => "Str".into(),
             TyKind::Unit | TyKind::Never => "void".into(),
@@ -125,6 +155,7 @@ impl<'a> Gen<'a> {
         match self.kind(t) {
             TyKind::Int => "int".into(),
             TyKind::Float => "float".into(),
+            TyKind::Num(k) => k.name().into(),
             TyKind::Bool => "bool".into(),
             TyKind::Str => "str".into(),
             _ => format!("T{}", self.t.shallow(t).0),
@@ -149,6 +180,7 @@ impl<'a> Gen<'a> {
         match &kind {
             TyKind::Int
             | TyKind::Float
+            | TyKind::Num(_)
             | TyKind::Bool
             | TyKind::Str
             | TyKind::Unit
@@ -160,6 +192,14 @@ impl<'a> Gen<'a> {
                 self.ensure(*v);
             }
             TyKind::Tuple(items) => items.iter().for_each(|&i| self.ensure(i)),
+            TyKind::Result(o, e) => {
+                self.ensure(*o);
+                self.ensure(*e);
+            }
+            TyKind::Fn(ps, r) => {
+                ps.iter().for_each(|&p| self.ensure(p));
+                self.ensure(*r);
+            }
             TyKind::Record(r) => {
                 let fields: Vec<Ty> = self.t.records[*r as usize]
                     .fields
@@ -221,12 +261,106 @@ impl<'a> Gen<'a> {
             }
             TyKind::Map(kt, vt) => self.emit_map(t, kt, Some(vt)),
             TyKind::Set(e) => self.emit_map(t, e, None),
-            TyKind::Tuple(_) | TyKind::Record(_) | TyKind::Closure(_) => {
+            TyKind::Tuple(_) | TyKind::Record(_) | TyKind::Closure(_) | TyKind::Result(..) => {
                 writeln!(self.fwd, "typedef struct {c} {c};").unwrap();
                 self.emit_struct(t);
             }
             TyKind::Enum(e) => self.emit_enum(t, e),
+            TyKind::Fn(..) => {
+                writeln!(self.fwd, "typedef struct {c} {c};").unwrap();
+                self.emit_fn_type(t);
+            }
             _ => {}
+        }
+    }
+
+    /// A function value (v1): the code to run and what it captured. Calls pass the environment
+    /// first, then the arguments, borrowed.
+    fn emit_fn_type(&mut self, t: Ty) {
+        if !self.struct_done.insert(t) {
+            return;
+        }
+        let (c, k) = (self.cty(t), self.key(t));
+        let TyKind::Fn(ps, r) = self.kind(t) else {
+            unreachable!()
+        };
+        let mut params = vec!["RtFnEnv *".to_string()];
+        params.extend(ps.iter().map(|&p| self.cty(p)));
+        writeln!(
+            self.structs,
+            "struct {c} {{ {} (*fn)({}); RtFnEnv *env; }};",
+            self.cty(r),
+            params.join(", ")
+        )
+        .unwrap();
+        writeln!(
+            self.protos,
+            "static inline {c} retain_{k}({c} x) {{ rt_fn_retain(x.env); return x; }}\nstatic inline void release_{k}({c} x) {{ rt_fn_release(x.env); }}\nstatic inline void repr_{k}(Str *sb, {c} x) {{ (void)x; sb_adds(sb, \"<function>\"); }}\nstatic inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
+        )
+        .unwrap();
+    }
+
+    /// The code a function value made from instance `fid` (of the exact function `clo`) runs:
+    /// it unpacks the captured values and calls the instance. Values that the instance keeps get
+    /// a reference of their own, since a function value's arguments are borrowed.
+    fn ensure_fn_wrapper(&mut self, fid: FnId, clo: Ty, fty: Ty) {
+        if !self.lazy_done.insert(format!("fnwrap{fid}")) {
+            return;
+        }
+        let f = &self.fns[fid as usize];
+        let ncaps = match self.kind(clo) {
+            TyKind::Closure(c) => self.t.closures[c as usize].captures.len(),
+            _ => 0,
+        };
+        let (cc, ck, fc) = (self.cty(clo), self.key(clo), self.cty(fty));
+        let mut params = vec!["RtFnEnv *e".to_string()];
+        let mut args = Vec::new();
+        let mut pre = String::new();
+        if f.env.is_some() {
+            if ncaps > 0 {
+                args.push(format!("&((fnbox_{ck} *)e)->env"));
+            } else {
+                pre = format!(" (void)e; {cc} env0 = {{0}};");
+                args.push("&env0".into());
+            }
+        } else {
+            pre = " (void)e;".into();
+        }
+        for (i, &p) in f.params.iter().enumerate() {
+            let ty = f.locals[p as usize].1;
+            params.push(format!("{} a{i}", self.cty(ty)));
+            args.push(if self.consumed[fid as usize][i] {
+                format!("retain_{}(a{i})", self.key(ty))
+            } else {
+                format!("a{i}")
+            });
+        }
+        let call = format!("{}({})", f.name, args.join(", "));
+        let body = if self.is_void(f.ret) {
+            format!("{call};")
+        } else {
+            format!("return {call};")
+        };
+        writeln!(
+            self.fnvals,
+            "static {} fnwrap_{fid}({}) {{{pre} {body} }}",
+            self.cty(f.ret),
+            params.join(", ")
+        )
+        .unwrap();
+        if ncaps > 0 {
+            if self.lazy_done.insert(format!("fnbox{ck}")) {
+                writeln!(
+                    self.helpers,
+                    "typedef struct {{ RtFnEnv h; {cc} env; }} fnbox_{ck};\nstatic void fndrop_{ck}(RtFnEnv *e) {{ release_{ck}(((fnbox_{ck} *)e)->env); }}"
+                )
+                .unwrap();
+            }
+            writeln!(
+                self.fnvals,
+                "static {fc} fnmake_{fid}({cc} env) {{ fnbox_{ck} *b = (fnbox_{ck} *)rt_alloc(sizeof *b); b->h.rc = 1; b->h.drop = fndrop_{ck}; b->env = env; return ({fc}){{fnwrap_{fid}, &b->h}}; }}"
+            )
+            .unwrap();
         }
     }
 
@@ -253,20 +387,18 @@ impl<'a> Gen<'a> {
         }
     }
 
-    /// By-value struct (tuple, record, closure environment) plus its helpers.
+    /// By-value struct (tuple, record, closure environment, result) plus its helpers.
     fn emit_struct(&mut self, t: Ty) {
         if !self.struct_done.insert(t) {
             return;
         }
+        if let TyKind::Result(o, e) = self.kind(t) {
+            return self.emit_result(t, o, e);
+        }
         let fields = self.fields_of(t);
         // fields held by value must be complete types first
         for (_, ft) in &fields {
-            if matches!(
-                self.kind(*ft),
-                TyKind::Tuple(_) | TyKind::Record(_) | TyKind::Closure(_)
-            ) {
-                self.emit_struct(*ft);
-            }
+            self.emit_by_value(*ft);
         }
         let (c, k) = (self.cty(t), self.key(t));
         let mut s = format!("struct {c} {{");
@@ -351,7 +483,9 @@ impl<'a> Gen<'a> {
         match &kind {
             TyKind::Record(rid) => {
                 let rec = self.t.records[*rid as usize].clone();
-                write!(r, " sb_adds(sb, \"{}(\");", rec.name).unwrap();
+                // a module's `geo.Circle` prints as `Circle(...)`, as Python prints a dataclass
+                let shown = crate::check::short_name(&rec.name);
+                write!(r, " sb_adds(sb, \"{shown}(\");").unwrap();
                 for (i, (fname, ft)) in rec.fields.iter().enumerate() {
                     let sep = if i > 0 { ", " } else { "" };
                     write!(
@@ -379,6 +513,146 @@ impl<'a> Gen<'a> {
         }
         writeln!(self.protos, "static void repr_{k}(Str *sb, {c} x);\nstatic inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}").unwrap();
         self.helpers += &r;
+    }
+
+    /// A struct type that `t` holds by value must be complete before `t`.
+    fn emit_by_value(&mut self, t: Ty) {
+        match self.kind(t) {
+            TyKind::Tuple(_) | TyKind::Record(_) | TyKind::Closure(_) | TyKind::Result(..) => {
+                self.emit_struct(t)
+            }
+            TyKind::Fn(..) => self.emit_fn_type(t),
+            _ => {}
+        }
+    }
+
+    /// The alignment in bytes of `t`'s C type on a 64-bit target.
+    fn c_align(&self, t: Ty) -> u32 {
+        match self.kind(t) {
+            TyKind::Bool | TyKind::Unit | TyKind::Never => 1,
+            TyKind::Num(Num::I8 | Num::U8) => 1,
+            TyKind::Num(Num::I16 | Num::U16) => 2,
+            TyKind::Num(Num::I32 | Num::U32 | Num::F32) => 4,
+            TyKind::Tuple(_) | TyKind::Record(_) | TyKind::Closure(_) => self
+                .fields_of(t)
+                .iter()
+                .map(|f| self.c_align(f.1))
+                .fold(1, u32::max),
+            TyKind::Result(o, e) => self.c_align(o).max(self.c_align(e)),
+            // 64-bit numbers, and pointers: strings, collections, enums, function values
+            _ => 8,
+        }
+    }
+
+    /// `T!E` is held by value: `{ tag ok; union { T v; E e; } u; }`. A zeroed result is an error
+    /// whose payload is all zero bits, which releases nothing, like every other zeroed value.
+    ///
+    /// The tag is as wide as the union's alignment, so the struct has no padding. With a one-byte
+    /// tag and padding after it, GCC keeps results in memory and reads the tag back as part of
+    /// a wider word, a store-forwarding stall that made `?` several times slower than returning
+    /// a sentinel; without padding the struct lives in registers.
+    fn emit_result(&mut self, t: Ty, o: Ty, e: Ty) {
+        self.emit_by_value(o);
+        self.emit_by_value(e);
+        let (c, k) = (self.cty(t), self.key(t));
+        let (ov, ev) = (!self.is_void(o), !self.is_void(e));
+        let tag = match self.c_align(t) {
+            1 => "uint8_t",
+            2 => "uint16_t",
+            4 => "uint32_t",
+            _ => "uint64_t",
+        };
+        let mut s = format!("struct {c} {{ {tag} ok; union {{ char unused;");
+        if ov {
+            write!(s, " {} v;", self.cty(o)).unwrap();
+        }
+        if ev {
+            write!(s, " {} e;", self.cty(e)).unwrap();
+        }
+        s += " } u; };
+";
+        self.structs += &s;
+        let (ok, ek) = (self.key(o), self.key(e));
+        let side = |g: &Self, f: &str, x: &str| -> (String, String) {
+            let a = if ov && g.managed(o) {
+                format!("{f}_{ok}({x}.u.v);")
+            } else {
+                String::new()
+            };
+            let b = if ev && g.managed(e) {
+                format!("{f}_{ek}({x}.u.e);")
+            } else {
+                String::new()
+            };
+            (a, b)
+        };
+        let (ra, rb) = side(self, "retain", "x");
+        let (la, lb) = side(self, "release", "x");
+        writeln!(
+            self.protos,
+            "static inline {c} retain_{k}({c} x);
+static inline void release_{k}({c} x);"
+        )
+        .unwrap();
+        writeln!(
+            self.helpers,
+            "static inline {c} retain_{k}({c} x) {{ if (x.ok) {{ {ra} }} else {{ {rb} }} return x; }}
+static inline void release_{k}({c} x) {{ if (x.ok) {{ {la} }} else {{ {lb} }} }}"
+        )
+        .unwrap();
+        let payload = |g: &Self, f: &str, args: &str, unit: &str| -> (String, String) {
+            let a = if ov {
+                format!("{f}_{ok}({})", args.replace('#', "v"))
+            } else {
+                unit.to_string()
+            };
+            let b = if ev {
+                format!("{f}_{ek}({})", args.replace('#', "e"))
+            } else {
+                unit.to_string()
+            };
+            let _ = g;
+            (a, b)
+        };
+        if self.t.supports_eq(t) {
+            let (a, b) = payload(self, "eq", "a.u.#, b.u.#", "true");
+            writeln!(self.protos, "static bool eq_{k}({c} a, {c} b);").unwrap();
+            writeln!(
+                self.helpers,
+                "static bool eq_{k}({c} a, {c} b) {{ return a.ok == b.ok && (a.ok ? {a} : {b}); }}"
+            )
+            .unwrap();
+        }
+        if self.t.supports_hash(t) {
+            let (a, b) = payload(self, "hash", "x.u.#", "0");
+            writeln!(self.protos, "static uint64_t hash_{k}({c} x);").unwrap();
+            writeln!(
+                self.helpers,
+                "static uint64_t hash_{k}({c} x) {{ return rt_combine(hash_bool(x.ok), x.ok ? {a} : {b}); }}"
+            )
+            .unwrap();
+        }
+        // a side without a value shows as `()`, as it is written: `Ok(())`
+        let shown = |on: bool, key: &str, m: &str| {
+            if on {
+                format!(" repr_{key}(sb, x.u.{m});")
+            } else {
+                " sb_adds(sb, \"()\");".to_string()
+            }
+        };
+        writeln!(
+            self.protos,
+            "static void repr_{k}(Str *sb, {c} x);
+static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
+        )
+        .unwrap();
+        writeln!(
+            self.helpers,
+            "static void repr_{k}(Str *sb, {c} x) {{ if (x.ok) {{ sb_adds(sb, \"Ok(\");{} }} else {{ sb_adds(sb, \"Err(\");{} }} sb_addc(sb, ')'); }}",
+            shown(ov, &ok, "v"),
+            shown(ev, &ek, "e")
+        )
+        .unwrap();
     }
 
     fn emit_enum(&mut self, t: Ty, eid: u32) {
@@ -495,7 +769,8 @@ impl<'a> Gen<'a> {
         }
         let mut r = format!("static void repr_{k}(Str *sb, {c} x) {{ switch (x.tag) {{");
         for (vi, v) in en.variants.iter().enumerate() {
-            write!(r, " case {vi}: sb_adds(sb, \"{}\");", v.name).unwrap();
+            let shown = crate::check::short_name(&v.name);
+            write!(r, " case {vi}: sb_adds(sb, \"{shown}\");").unwrap();
             if !v.fields.is_empty() {
                 r += " sb_addc(sb, '(');";
                 for (fi, (fname, ft)) in v.fields.iter().enumerate() {
@@ -637,11 +912,30 @@ impl<'a> Gen<'a> {
             .unwrap();
         }
         lits += "}\n";
-        let file = c_escape(&self.src.path.replace('\\', "/"));
+        let file = c_escape(&self.src.main().path.replace('\\', "/"));
+        // a program of several files: runtime errors carry program-wide line numbers, which the
+        // runtime turns back into a file and a line
+        let files = self.src.files();
+        let set_files = if files.len() > 1 {
+            let names: Vec<String> = files
+                .iter()
+                .map(|f| format!("\"{}\"", c_escape(&f.path.replace('\\', "/"))))
+                .collect();
+            let firsts: Vec<String> = files.iter().map(|f| f.first_line.to_string()).collect();
+            format!(
+                "    static const char *const files[] = {{{}}};\n    static const int firsts[] = {{{}}};\n    rt_set_files({}, files, firsts);\n",
+                names.join(", "),
+                firsts.join(", "),
+                files.len()
+            )
+        } else {
+            String::new()
+        };
         let mut out = String::with_capacity(RUNTIME.len() + self.code.len() * 2);
         out += "/* generated by thorn: do not edit */\n";
         out += RUNTIME;
-        out += "\n/* ---- types ---- */\nstatic inline uint8_t retain_u8(uint8_t x) { return x; }\nstatic inline void release_u8(uint8_t x) { (void)x; }\nstatic inline bool eq_u8(uint8_t a, uint8_t b) { return a == b; }\nstatic inline void repr_u8(Str *sb, uint8_t x) { (void)sb; (void)x; }\n";
+        // (sets are maps with u8 values; the runtime defines u8's helpers)
+        out += "\n/* ---- types ---- */\n";
         out += &self.fwd;
         out += &self.structs;
         out += &self.bodies;
@@ -653,11 +947,12 @@ impl<'a> Gen<'a> {
         out += &self.specs;
         out += &globals;
         out += &fn_protos;
+        out += &self.fnvals;
         out += "static void thorn_main(void);\n";
         out += &self.code;
         write!(
             out,
-            "\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, \"{file}\");\n    init_lits();\n    thorn_main();\n    rt_finish();\n    return 0;\n}}\n"
+            "\nint main(int argc, char **argv) {{\n    rt_init(argc, argv, \"{file}\");\n{set_files}    init_lits();\n    thorn_main();\n    rt_finish();\n    return 0;\n}}\n"
         )
         .unwrap();
         out
@@ -669,10 +964,11 @@ impl<'a> Gen<'a> {
         if let Some(env) = f.env {
             params.push(format!("{} *env", self.cty(env)));
         }
-        for &p in &f.params {
+        for (&p, &inout) in f.params.iter().zip(&f.inout) {
             params.push(format!(
-                "{} {}",
+                "{} {}{}",
                 self.cty(f.locals[p as usize].1),
+                if inout { "*" } else { "" },
                 local_name(f, p)
             ));
         }
@@ -725,7 +1021,7 @@ impl<'a> Gen<'a> {
     }
 
     fn line(&self, span: crate::diag::Span) -> usize {
-        self.src.line_col(span.lo).0
+        self.src.global_line(span.lo)
     }
 
     // ============================================================ functions
@@ -741,29 +1037,43 @@ impl<'a> Gen<'a> {
             loops: vec![],
             owned_locals: vec![],
             indent: 1,
+            is_main,
+            inout: f
+                .params
+                .iter()
+                .zip(&f.inout)
+                .filter(|(_, &io)| io)
+                .map(|(&l, _)| l)
+                .collect(),
+            moving: None,
         };
-        let assigned = assigned_locals(f);
+        let fid = self
+            .fns
+            .iter()
+            .position(|x| std::ptr::eq(x, f))
+            .expect("one of ours");
         for (i, (_, ty)) in f.locals.iter().enumerate() {
             let i = i as LocalId;
-            let is_param = f.params.contains(&i);
-            if !is_param {
+            let param = f.params.iter().position(|&p| p == i);
+            if param.is_none() {
                 fx.decls
                     .push(format!("{} {} = {{0}};", self.cty(*ty), local_name(f, i)));
             }
-            if self.managed(*ty) && (!is_param || assigned.contains(&i)) {
+            // A parameter the body changes arrived +1 (it is consumed); other parameters are
+            // borrowed, and `&` parameters belong to the caller.
+            let owned = match param {
+                None => true,
+                Some(pi) => self.consumed[fid][pi],
+            };
+            if self.managed(*ty) && owned {
                 fx.owned_locals.push(i);
-                if is_param {
-                    // a parameter the body changes becomes an owned copy
-                    let n = local_name(f, i);
-                    fx.line(&format!("{n} = retain_{}({n});", self.key(*ty)));
-                }
             }
         }
         let body_value = self.block_stmts(&mut fx, &f.body);
         let ret_void = self.is_void(f.ret);
         match body_value {
             Some(v) if !ret_void => {
-                let r = self.take(&mut fx, v, f.ret);
+                let r = self.take_returned(&mut fx, f.body.value.as_deref(), v, f.ret);
                 let rv = fx.tmp_plain(self.cty(f.ret));
                 fx.line(&format!("{rv} = {r};"));
                 self.release_all(&mut fx);
@@ -819,7 +1129,8 @@ impl<'a> Gen<'a> {
                 self.pop_frame(fx);
                 Val::b("")
             } else {
-                self.expr(fx, v)
+                // only a function body uses this: its value is what the function returns
+                self.returned_value(fx, v)
             }
         })
     }
@@ -902,8 +1213,8 @@ impl<'a> Gen<'a> {
             TStmt::Return(value) => {
                 let rv = match value {
                     Some(e) if !self.is_void(e.ty) => {
-                        let v = self.expr(fx, e);
-                        let r = self.take(fx, v, e.ty);
+                        let v = self.returned_value(fx, e);
+                        let r = self.take_returned(fx, Some(e), v, e.ty);
                         let rv = fx.tmp_plain(self.cty(e.ty));
                         fx.line(&format!("{rv} = {r};"));
                         Some(rv)
@@ -928,19 +1239,28 @@ impl<'a> Gen<'a> {
     }
 
     fn assign(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) {
+        if let TPlaceKind::Local(x) = place.kind {
+            if self.movable_into_call(fx, x, value) {
+                fx.moving = Some(x);
+            }
+        }
         let v = self.expr(fx, value);
-        let nv = self.take(fx, v, value.ty);
+        fx.moving = None;
+        // The value is taken only once the place is resolved: a `?` in an index can still leave
+        // early, and the value's temporary must be released then.
         // map element assignment replaces (or inserts) directly
         if let TPlaceKind::Index(base, key) = &place.kind {
             if let TyKind::Map(..) = self.kind(base.ty) {
                 let k = self.expr(fx, key);
                 let k = self.stable(fx, k, key.ty);
                 let p = self.place_ptr(fx, base);
+                let nv = self.take(fx, v, value.ty);
                 fx.line(&format!("set_{}({p}, {}, {nv});", self.key(base.ty), k.c));
                 return;
             }
         }
         let p = self.place_ptr(fx, place);
+        let nv = self.take(fx, v, value.ty);
         let ct = self.cty(place.ty);
         if self.managed(place.ty) {
             fx.line(&format!(
@@ -950,6 +1270,44 @@ impl<'a> Gen<'a> {
         } else {
             fx.line(&format!("*{p} = {nv};"));
         }
+    }
+
+    /// `x=f(..x..)` (or `x=f(..x..)?`) where `x` is a managed local read only as an argument
+    /// for a parameter that `f` changes: `x` can be handed over instead of copied, so `f` changes
+    /// the only reference in place. (Not with `??`: a fallback could skip the assignment.)
+    fn movable_into_call(&self, fx: &Fx<'a>, x: LocalId, value: &TExpr) -> bool {
+        let mut call = value;
+        while let TExprKind::Try(inner) | TExprKind::MakeOk(inner) = &call.kind {
+            call = inner;
+        }
+        let TExprKind::Call(fid, args) = &call.kind else {
+            return false;
+        };
+        if fx.inout.contains(&x) || !self.managed(fx.f.locals[x as usize].1) {
+            return false;
+        }
+        let at = args
+            .iter()
+            .position(|a| matches!(a.kind, TExprKind::Local(l) if l == x));
+        let Some(i) = at else { return false };
+        if !self.consumed[*fid as usize][i] {
+            return false;
+        }
+        let mut uses = 0;
+        visit_expr(value, &mut |n| match n {
+            Node::Expr(e) => {
+                if matches!(e.kind, TExprKind::Local(l) if l == x) {
+                    uses += 1;
+                }
+            }
+            Node::Place(p) => {
+                if matches!(p.kind, TPlaceKind::Local(l) if l == x) {
+                    uses += 1;
+                }
+            }
+            Node::Stmt(_) => {}
+        });
+        uses == 1
     }
 
     fn compound(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, op: BinOp, value: &'a TExpr) {
@@ -986,6 +1344,26 @@ impl<'a> Gen<'a> {
                 BinOp::Mod => format!("*{p} = rt_fmod(*{p}, {}, {line});", v.c),
                 _ => unreachable!("checked compound op"),
             },
+            (TyKind::Num(Num::F32), _) => match op {
+                BinOp::Add => format!("*{p} += {};", v.c),
+                BinOp::Sub => format!("*{p} -= {};", v.c),
+                BinOp::Mul => format!("*{p} *= {};", v.c),
+                BinOp::Div => format!("*{p} = rt_fdiv_f32(*{p}, {}, {line});", v.c),
+                BinOp::FloorDiv => format!("*{p} = rt_ffloordiv_f32(*{p}, {}, {line});", v.c),
+                BinOp::Mod => format!("*{p} = rt_fmod_f32(*{p}, {}, {line});", v.c),
+                _ => unreachable!("checked compound op"),
+            },
+            (TyKind::Num(k), _) => {
+                let f = match op {
+                    BinOp::Add => "add",
+                    BinOp::Sub => "sub",
+                    BinOp::Mul => "mul",
+                    BinOp::FloorDiv => "floordiv",
+                    BinOp::Mod => "mod",
+                    _ => unreachable!("checked compound op"),
+                };
+                format!("*{p} = rt_{f}_{}(*{p}, {}, {line});", k.name(), v.c)
+            }
             _ => unreachable!("checked compound op"),
         };
         fx.line(&code);
@@ -994,6 +1372,7 @@ impl<'a> Gen<'a> {
     /// C expression of type `T*` addressing the place, making containers on the path unique.
     fn place_ptr(&mut self, fx: &mut Fx<'a>, p: &'a TPlace) -> String {
         match &p.kind {
+            TPlaceKind::Local(l) if fx.inout.contains(l) => local_name(fx.f, *l),
             TPlaceKind::Local(l) => format!("&{}", local_name(fx.f, *l)),
             TPlaceKind::Global(g) => format!("&g{g}"),
             TPlaceKind::Field(base, i) => {
@@ -1069,7 +1448,7 @@ impl<'a> Gen<'a> {
     }
 
     fn for_stmt(&mut self, fx: &mut Fx<'a>, header: &'a TFor, body: &'a TBlock) {
-        let lname = |fx: &Fx, l: LocalId| local_name(fx.f, l);
+        let lname = |fx: &Fx<'a>, l: LocalId| fx.lv(l);
         match header {
             TFor::Range {
                 var,
@@ -1195,7 +1574,7 @@ impl<'a> Gen<'a> {
 
     /// local = retain(borrowed value), releasing the old value.
     fn assign_local(&mut self, fx: &mut Fx<'a>, l: LocalId, borrowed: &str, ty: Ty) {
-        let n = local_name(fx.f, l);
+        let n = fx.lv(l);
         if self.managed(ty) {
             let k = self.key(ty);
             fx.line(&format!(
@@ -1209,13 +1588,110 @@ impl<'a> Gen<'a> {
 
     // ============================================================ ownership helpers
 
+    /// A value being returned: when it is a call that takes one of the function's own locals for
+    /// a parameter it changes (`f(xs)=...g(xs,..)`), that local is handed over, since the function
+    /// is about to release it anyway.
+    fn returned_value(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
+        let owned = fx.owned_locals.clone();
+        fx.moving = owned
+            .into_iter()
+            .find(|&x| self.movable_into_call(fx, x, e));
+        let v = self.expr(fx, e);
+        fx.moving = None;
+        v
+    }
+
+    /// The +1 value a function returns. Returning a local the function owns moves it out: the
+    /// function is about to release it anyway.
+    fn take_returned(&mut self, fx: &mut Fx<'a>, e: Option<&TExpr>, v: Val, ty: Ty) -> String {
+        if let Some(TExprKind::Local(l)) = e.map(|e| &e.kind) {
+            if self.managed(ty) && fx.owned_locals.contains(l) {
+                let n = local_name(fx.f, *l);
+                let t = fx.tmp_plain(self.cty(ty));
+                fx.line(&format!("{t} = {n}; memset(&{n}, 0, sizeof {n});"));
+                return t;
+            }
+        }
+        self.take(fx, v, ty)
+    }
+
+    /// The C argument for parameter `i` of `fid`: a parameter the callee changes gets a
+    /// reference of its own.
+    fn pass(&mut self, fx: &mut Fx<'a>, fid: FnId, i: usize, v: Val, ty: Ty) -> String {
+        if self.consumed[fid as usize][i] {
+            return self.take(fx, v, ty);
+        }
+        v.c
+    }
+
+    /// Evaluate a call's arguments left to right. An `&` argument becomes a pointer to its place,
+    /// resolved after every other argument; a by-value argument that reads a variable passed with
+    /// `&` is held as its own reference first, so the callee's changes cannot show through it.
+    fn call_args(&mut self, fx: &mut Fx<'a>, fid: FnId, args: &'a [TExpr]) -> Vec<String> {
+        let roots: Vec<Root> = args
+            .iter()
+            .filter_map(|a| match &a.kind {
+                TExprKind::Ref(p) => Some(p.root()),
+                _ => None,
+            })
+            .collect();
+        let mut vals: Vec<Result<Val, String>> = Vec::new();
+        let mut handed_over = None;
+        for (i, a) in args.iter().enumerate() {
+            let rest = &args[i + 1..];
+            let v = match &a.kind {
+                TExprKind::Ref(p) => Err(self.place_ptr(fx, p)),
+                TExprKind::Local(l) if fx.moving == Some(*l) && self.consumed[fid as usize][i] => {
+                    // `x=f(..x..)`: x is handed over below, once every argument is evaluated.
+                    // Nothing else in the statement reads or changes x (`movable_into_call`).
+                    handed_over = Some(i);
+                    Ok(Val::b(local_name(fx.f, *l)))
+                }
+                _ if !roots.is_empty() && self.managed(a.ty) && reads_roots(a, &roots) => Ok(Val {
+                    c: self.owned_tmp(fx, a),
+                    owned: true,
+                }),
+                _ if !roots.is_empty() => {
+                    let v = self.operand_before(fx, a, rest);
+                    Ok(self.stable(fx, v, a.ty))
+                }
+                _ => Ok(self.operand_before(fx, a, rest)),
+            };
+            vals.push(v);
+        }
+        // only now hand over references: an early exit (`?`) in a later argument still releases
+        // every temporary, and a `??continue` or `??break` there leaves `x` of `x=f(..x..)` whole
+        vals.into_iter()
+            .zip(args)
+            .enumerate()
+            .map(|(i, (v, a))| match v {
+                Ok(v) if handed_over == Some(i) => {
+                    // f releases x, and x is assigned again after the call
+                    let t = fx.tmp_plain(self.cty(a.ty));
+                    fx.line(&format!("{t} = {0}; memset(&{0}, 0, sizeof {0});", v.c));
+                    t
+                }
+                Ok(v) => self.pass(fx, fid, i, v, a.ty),
+                Err(ptr) => ptr,
+            })
+            .collect()
+    }
+
     /// An owned (+1) C expression for `v`, moving it out of its temporary when possible.
     fn take(&mut self, fx: &mut Fx<'a>, v: Val, ty: Ty) -> String {
         if !self.managed(ty) {
             return v.c;
         }
         if v.owned {
-            fx.disarm(&v.c);
+            if fx.disarm(&v.c) {
+                // Clear the temporary as its reference moves out. A release of it may already be
+                // written on another path, such as the `continue` of a `??continue` or a match arm,
+                // and a later loop iteration can take that path before the temporary is filled
+                // again: it must find nothing to release.
+                let t = fx.tmp_plain(self.cty(ty));
+                fx.line(&format!("{t} = {0}; memset(&{0}, 0, sizeof {0});", v.c));
+                return t;
+            }
             return v.c;
         }
         format!("retain_{}({})", self.key(ty), v.c)
@@ -1261,18 +1737,97 @@ impl<'a> Gen<'a> {
 
     // ============================================================ expressions
 
+    /// The checked `+` of an integer type, or None for float types.
+    fn checked_add(&self, ty: Ty) -> Option<String> {
+        match self.kind(ty) {
+            TyKind::Int => Some("rt_add".into()),
+            TyKind::Num(Num::F32) => None,
+            TyKind::Num(k) => Some(format!("rt_add_{}", k.name())),
+            _ => None,
+        }
+    }
+
+    /// A math function computed as float, rounded to the result type when that is f32.
+    fn real(&self, ty: Ty, call: String) -> String {
+        if self.kind(ty) == TyKind::Num(Num::F32) {
+            format!("((float){call})")
+        } else {
+            call
+        }
+    }
+
+    /// C code converting `x` from `from` to the number type `to`; `err` is `NULL` (a failure is a
+    /// runtime error) or the address of a `Str` that receives the message.
+    fn conv_code(
+        &self,
+        from: Ty,
+        to: Ty,
+        x: &str,
+        base: Option<&str>,
+        line: usize,
+        err: &str,
+    ) -> String {
+        let (from, to) = (self.t.shallow(from), self.t.shallow(to));
+        if from == to {
+            return x.to_string();
+        }
+        let tk = self.kind(to);
+        let ti = self
+            .t
+            .num_info(to)
+            .expect("checked: converting to a number");
+        let ct = self.cty(to);
+        if self.kind(from) == TyKind::Str {
+            let base = base.unwrap_or("10");
+            return match tk {
+                TyKind::Int => format!("rt_parse_int_base_e({x}, {base}, {line}, {err})"),
+                TyKind::Float => format!("rt_parse_float_e({x}, {line}, {err})"),
+                TyKind::Num(Num::F32) => {
+                    format!("((float)rt_parse_float_as_e({x}, \"f32\", {line}, {err}))")
+                }
+                TyKind::Num(Num::U64) => format!("rt_parse_u64_e({x}, {base}, {line}, {err})"),
+                TyKind::Num(k) => format!(
+                    "rt_{0}_i(rt_parse_int_as_e({x}, {base}, \"{0}\", {line}, {err}), {line}, {err})",
+                    k.name()
+                ),
+                _ => unreachable!("checked: a number type"),
+            };
+        }
+        let fi = self.t.num_info(from);
+        if ti.float || fi.is_none_or(|f| f.fits_in(ti)) {
+            // floats, bools and conversions that cannot fail
+            return format!("(({ct}){x})");
+        }
+        let fi = fi.expect("a number");
+        let name = match tk {
+            TyKind::Num(k) => k.name(),
+            _ => "int",
+        };
+        if fi.float {
+            format!("rt_{name}_f((double){x}, {line}, {err})")
+        } else if !fi.signed && fi.bits == 64 {
+            format!("rt_{name}_u({x}, {line}, {err})")
+        } else {
+            format!("rt_{name}_i((int64_t){x}, {line}, {err})")
+        }
+    }
+
+    /// An integer literal as a C constant of its type (the checker has checked that it fits).
+    fn int_lit(&self, n: i128, ty: Ty) -> String {
+        match self.kind(ty) {
+            TyKind::Float => c_float(n as f64),
+            TyKind::Num(Num::F32) => format!("((float){})", c_float(n as f32 as f64)),
+            TyKind::Num(Num::U64) => format!("UINT64_C({n})"),
+            TyKind::Num(k) => format!("(({}){n})", k.c()),
+            _ if n == i64::MIN as i128 => "INT64_MIN".into(),
+            _ => format!("INT64_C({n})"),
+        }
+    }
+
     fn expr(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
         let line = self.line(e.span);
         match &e.kind {
-            TExprKind::Int(n) => {
-                if self.kind(e.ty) == TyKind::Float {
-                    Val::b(c_float(*n as f64))
-                } else if *n == i64::MIN {
-                    Val::b("INT64_MIN")
-                } else {
-                    Val::b(format!("INT64_C({n})"))
-                }
-            }
+            TExprKind::Int(n) => Val::b(self.int_lit(*n, e.ty)),
             TExprKind::Float(f) => Val::b(c_float(*f)),
             TExprKind::Bool(b) => Val::b(if *b { "true" } else { "false" }),
             TExprKind::Str(s) => {
@@ -1280,7 +1835,7 @@ impl<'a> Gen<'a> {
                 Val::b(l)
             }
             TExprKind::Unit => Val::b(""),
-            TExprKind::Local(l) => Val::b(local_name(fx.f, *l)),
+            TExprKind::Local(l) => Val::b(fx.lv(*l)),
             TExprKind::Global(g) => Val::b(format!("g{g}")),
             TExprKind::Capture(i) => Val::b(format!("env->c{i}")),
             TExprKind::Interp(parts) => {
@@ -1302,6 +1857,16 @@ impl<'a> Gen<'a> {
                                     match self.kind(v.ty) {
                                         TyKind::Int => fx
                                             .line(&format!("fmt_int_spec(&{sb}, {}, &{sp});", x.c)),
+                                        TyKind::Num(Num::U64) => fx
+                                            .line(&format!("fmt_u64_spec(&{sb}, {}, &{sp});", x.c)),
+                                        TyKind::Num(Num::F32) => fx.line(&format!(
+                                            "fmt_float_spec(&{sb}, (double){}, &{sp});",
+                                            x.c
+                                        )),
+                                        TyKind::Num(_) => fx.line(&format!(
+                                            "fmt_int_spec(&{sb}, (int64_t){}, &{sp});",
+                                            x.c
+                                        )),
                                         TyKind::Float => fx.line(&format!(
                                             "fmt_float_spec(&{sb}, {}, &{sp});",
                                             x.c
@@ -1389,10 +1954,10 @@ impl<'a> Gen<'a> {
             }
             TExprKind::Unary(UnOp::Neg, x) => {
                 let v = self.expr(fx, x);
-                if self.kind(e.ty) == TyKind::Float {
-                    Val::b(format!("(-{})", v.c))
-                } else {
-                    Val::b(format!("rt_neg({}, {line})", v.c))
+                match self.kind(e.ty) {
+                    TyKind::Float | TyKind::Num(Num::F32) => Val::b(format!("(-{})", v.c)),
+                    TyKind::Num(k) => Val::b(format!("rt_neg_{}({}, {line})", k.name(), v.c)),
+                    _ => Val::b(format!("rt_neg({}, {line})", v.c)),
                 }
             }
             TExprKind::Binary(op, a, b) => self.binary(fx, *op, a, b, e.ty, line),
@@ -1447,28 +2012,26 @@ impl<'a> Gen<'a> {
                 let v = self.expr(fx, x);
                 Val::b(format!("((double){})", v.c))
             }
+            TExprKind::Convert(x, base) => {
+                let v = self.expr(fx, x);
+                let b = base.as_ref().map(|b| self.expr(fx, b).c);
+                Val::b(self.conv_code(x.ty, e.ty, &v.c, b.as_deref(), line, "NULL"))
+            }
             TExprKind::Truthy(x) => {
                 let v = self.expr(fx, x);
                 Val::b(match self.kind(x.ty) {
-                    TyKind::Int => format!("({} != 0)", v.c),
+                    TyKind::Int | TyKind::Num(_) => format!("({} != 0)", v.c),
                     TyKind::Float => format!("({} != 0.0)", v.c),
                     TyKind::Str => format!("(str_bytes({}) != 0)", v.c),
                     _ => format!("(len_{}({}) != 0)", self.key(x.ty), v.c),
                 })
             }
             TExprKind::Call(fid, args) => {
-                let f = &self.fns[*fid as usize];
-                let vals = self.operands(fx, args);
-                let call = format!(
-                    "{}({})",
-                    f.name,
-                    vals.iter()
-                        .map(|v| v.c.clone())
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                );
+                let a = self.call_args(fx, *fid, args);
+                let call = format!("{}({})", self.fns[*fid as usize].name, a.join(", "));
                 self.call_result(fx, e.ty, call)
             }
+            TExprKind::Ref(_) => unreachable!("checked: `&` only as a call argument"),
             TExprKind::MakeClosure(caps) => {
                 if caps.is_empty() {
                     return Val::b(format!("(({}){{0}})", self.cty(e.ty)));
@@ -1481,15 +2044,41 @@ impl<'a> Gen<'a> {
                 let code = format!("(({}){{{}}})", self.cty(e.ty), parts.join(", "));
                 self.new_owned(fx, e.ty, &code)
             }
+            TExprKind::MakeFn(fid, inner) => {
+                self.ensure_fn_wrapper(*fid, inner.ty, e.ty);
+                let ncaps = match self.kind(inner.ty) {
+                    TyKind::Closure(c) => self.t.closures[c as usize].captures.len(),
+                    _ => 0,
+                };
+                let v = self.expr(fx, inner);
+                if ncaps == 0 {
+                    // nothing captured: no environment to allocate
+                    return Val::b(format!("(({}){{fnwrap_{fid}, NULL}})", self.cty(e.ty)));
+                }
+                let env = self.take(fx, v, inner.ty);
+                self.new_owned(fx, e.ty, &format!("fnmake_{fid}({env})"))
+            }
+            TExprKind::CallFn(callee, args) => {
+                let fv = self.operand_before(fx, callee, args);
+                let fv = self.addressable(fx, fv, callee.ty);
+                let vals = self.operands(fx, args);
+                let mut a = vec![format!("{}.env", fv.c)];
+                a.extend(vals.into_iter().map(|v| v.c));
+                let call = format!("{}.fn({})", fv.c, a.join(", "));
+                self.call_result(fx, e.ty, call)
+            }
+            TExprKind::EnvSelf => Val::b("(*env)"),
             TExprKind::CallClosure(fid, clo, args) => {
                 let cv = self.expr(fx, clo);
                 let cv = self.addressable(fx, cv, clo.ty);
                 let vals = self.operands(fx, args);
-                let call = self.call_code(
-                    *fid,
-                    &cv,
-                    &vals.iter().map(|v| v.c.clone()).collect::<Vec<_>>(),
-                );
+                let a: Vec<String> = vals
+                    .into_iter()
+                    .zip(args)
+                    .enumerate()
+                    .map(|(i, (v, arg))| self.pass(fx, *fid, i, v, arg.ty))
+                    .collect();
+                let call = self.call_code(*fid, &cv, &a);
                 self.call_result(fx, e.ty, call)
             }
             TExprKind::Builtin(b, args) => self.builtin(fx, *b, args, e.ty, line),
@@ -1556,7 +2145,240 @@ impl<'a> Gen<'a> {
                     owned: managed,
                 }
             }
+            TExprKind::MakeOk(x) | TExprKind::MakeErr(x) => {
+                let (ok, member) = match e.kind {
+                    TExprKind::MakeOk(_) => ("true", "v"),
+                    _ => ("false", "e"),
+                };
+                let v = self.expr(fx, x);
+                let c = self.cty(e.ty);
+                if self.is_void(x.ty) {
+                    fx.discard(v);
+                    return self.new_owned(fx, e.ty, &format!("(({c}){{.ok = {ok}}})"));
+                }
+                let t = self.take(fx, v, x.ty);
+                self.new_owned(
+                    fx,
+                    e.ty,
+                    &format!("(({c}){{.ok = {ok}, .u.{member} = {t}}})"),
+                )
+            }
+            TExprKind::Recover(inner) => self.recover(fx, inner, e.ty, line, false),
+            TExprKind::Try(x) => self.try_expr(fx, x, e.ty, line),
+            TExprKind::OrElse(x, fallback) => {
+                let v = match &x.kind {
+                    // the error is dropped, so the failure need not build its message
+                    TExprKind::Recover(inner) => self.recover(fx, inner, x.ty, line, true),
+                    _ => self.expr(fx, x),
+                };
+                let owned = v.owned;
+                let r = self.addressable(fx, v, x.ty).c;
+                if self.is_void(e.ty) {
+                    fx.line(&format!("if (!{r}.ok) {{"));
+                    fx.indent += 1;
+                    self.branch(fx, fallback, None);
+                    fx.indent -= 1;
+                    fx.line("}");
+                    return Val::b("");
+                }
+                let managed = self.managed(e.ty);
+                let out = fx.tmp(self.cty(e.ty), e.ty, managed);
+                fx.line(&format!("if ({r}.ok) {{"));
+                fx.indent += 1;
+                if managed && owned {
+                    // move the success value out; the zeroed result releases nothing
+                    fx.line(&format!("{out} = {r}.u.v; memset(&{r}, 0, sizeof {r});"));
+                } else if managed {
+                    fx.line(&format!("{out} = retain_{}({r}.u.v);", self.key(e.ty)));
+                } else {
+                    fx.line(&format!("{out} = {r}.u.v;"));
+                }
+                fx.indent -= 1;
+                fx.line("} else {");
+                fx.indent += 1;
+                self.branch(fx, fallback, Some((&out, e.ty)));
+                fx.indent -= 1;
+                fx.line("}");
+                Val {
+                    c: out,
+                    owned: managed,
+                }
+            }
         }
+    }
+
+    /// `x?`: on an error, return it from the function (in the program body: report it and exit
+    /// with status 1); otherwise the success value, borrowed from the result.
+    fn try_expr(&mut self, fx: &mut Fx<'a>, x: &'a TExpr, ty: Ty, line: usize) -> Val {
+        let v = self.expr(fx, x);
+        let owned = v.owned;
+        let r = self.addressable(fx, v, x.ty).c;
+        let (_, et) = self.t.result_parts(x.ty).expect("checked: a result");
+        fx.line(&format!("if (RT_UNLIKELY(!{r}.ok)) {{"));
+        fx.indent += 1;
+        if fx.is_main {
+            if self.is_void(et) {
+                fx.line(&format!("rt_fail_main(NULL, {line});"));
+            } else if self.t.shallow(et) == Ty::STR {
+                fx.line(&format!("rt_fail_main({r}.u.e, {line});"));
+            } else {
+                let msg = fx.tmp_plain("Str".into());
+                fx.line(&format!(
+                    "{msg} = NULL; str_{}(&{msg}, {r}.u.e); rt_fail_main({msg}, {line});",
+                    self.key(et)
+                ));
+            }
+        } else {
+            let fret = fx.f.ret;
+            let fc = self.cty(fret);
+            let out = fx.tmp_plain(fc.clone());
+            if self.is_void(et) {
+                fx.line(&format!("{out} = (({fc}){{.ok = false}});"));
+            } else if owned || !self.managed(et) {
+                fx.line(&format!("{out} = (({fc}){{.ok = false, .u.e = {r}.u.e}});"));
+                if owned {
+                    fx.line(&format!("memset(&{r}, 0, sizeof {r});"));
+                }
+            } else {
+                fx.line(&format!(
+                    "{out} = (({fc}){{.ok = false, .u.e = retain_{}({r}.u.e)}});",
+                    self.key(et)
+                ));
+            }
+            self.release_all(fx);
+            fx.line(&format!("return {out};"));
+        }
+        fx.indent -= 1;
+        fx.line("}");
+        if self.is_void(ty) {
+            Val::b("")
+        } else {
+            Val::b(format!("{r}.u.v"))
+        }
+    }
+
+    /// A builtin call or index that reports bad data as a `T!str` error instead of panicking.
+    /// When `quiet`, nothing reads the error, so a failure leaves the result zeroed (an error
+    /// with an empty payload) instead of formatting a message; see RT_QUIET in the runtime.
+    fn recover(
+        &mut self,
+        fx: &mut Fx<'a>,
+        inner: &'a TExpr,
+        rty: Ty,
+        line: usize,
+        quiet: bool,
+    ) -> Val {
+        use Builtin as B;
+        let okty = inner.ty;
+        let r = fx.tmp(self.cty(rty), rty, true);
+        let er = fx.tmp_plain("Str".into());
+        fx.line(&format!(
+            "{er} = {};",
+            if quiet { "RT_QUIET" } else { "NULL" }
+        ));
+        // `call` is a C expression for the value; when `borrowed`, it reads a container slot and
+        // is valid only if no error was reported.
+        let (call, borrowed) = match &inner.kind {
+            TExprKind::Builtin(b, args) => {
+                let vals = self.operands(fx, args);
+                let a: Vec<String> = vals
+                    .into_iter()
+                    .zip(args)
+                    .map(|(v, arg)| self.stable(fx, v, arg.ty).c)
+                    .collect();
+                let call = match (b, self.kind(args[0].ty)) {
+                    (B::ToInt, TyKind::Str) => {
+                        format!("rt_parse_int_base_e({}, 10, {line}, &{er})", a[0])
+                    }
+                    (B::ToInt, TyKind::Float) => {
+                        format!("rt_f2i_e(trunc({}), {line}, &{er})", a[0])
+                    }
+                    (B::ToInt, _) => format!("((int64_t){})", a[0]),
+                    (B::ParseIntBase, _) => {
+                        format!("rt_parse_int_base_e({}, {}, {line}, &{er})", a[0], a[1])
+                    }
+                    (B::ToFloatB, TyKind::Str) => {
+                        format!("rt_parse_float_e({}, {line}, &{er})", a[0])
+                    }
+                    (B::ToFloatB, _) => format!("((double){})", a[0]),
+                    (B::ReadFile, _) => format!("rt_read_file_e({}, {line}, &{er})", a[0]),
+                    (B::WriteFile, _) => {
+                        format!("rt_write_file_e({}, {}, {line}, &{er})", a[0], a[1])
+                    }
+                    _ => unreachable!("checked: a recoverable builtin"),
+                };
+                (call, false)
+            }
+            TExprKind::Convert(x, base) => {
+                let v = self.expr(fx, x);
+                let v = self.stable(fx, v, x.ty).c;
+                let b = base.as_ref().map(|b| self.expr(fx, b).c);
+                let er = format!("&{er}");
+                (
+                    self.conv_code(x.ty, okty, &v, b.as_deref(), line, &er),
+                    false,
+                )
+            }
+            TExprKind::Index(base, idx) => {
+                let b = self.operand_before(fx, base, std::slice::from_ref(&**idx));
+                let b = self.stable(fx, b, base.ty).c;
+                let i = self.expr(fx, idx);
+                let i = self.stable(fx, i, idx.ty).c;
+                let k = self.key(base.ty);
+                match self.kind(base.ty) {
+                    TyKind::List(_) => {
+                        let j = fx.tmp_plain("int64_t".into());
+                        fx.line(&format!(
+                            "{j} = rt_index_e({i}, len_{k}({b}), {line}, &{er});"
+                        ));
+                        (format!("{b}->data[{j}]"), true)
+                    }
+                    TyKind::Map(kt, _) => {
+                        let f = fx.tmp_plain("int64_t".into());
+                        let kk = self.key(kt);
+                        let missing = if quiet {
+                            format!("{er} = RT_QUIET_FAILED;")
+                        } else {
+                            format!("sb_adds(&{er}, \"key not found: \"); repr_{kk}(&{er}, {i});")
+                        };
+                        fx.line(&format!(
+                            "{f} = find_{k}({b}, {i}, hash_{kk}({i})); if ({f} < 0) {{ {missing} }}"
+                        ));
+                        (format!("{b}->e[{f}].v"), true)
+                    }
+                    _ => (format!("str_at_e({b}, {i}, {line}, &{er})"), false),
+                }
+            }
+            _ => unreachable!("checked: a recoverable expression"),
+        };
+        // `r` starts zeroed; on success set it, on failure store the message unless quiet
+        let (failed, on_fail) = if quiet {
+            (format!("{er} != RT_QUIET"), String::new())
+        } else {
+            (er.clone(), format!("{r}.u.e = {er};"))
+        };
+        if self.is_void(okty) {
+            fx.line(&format!("{call};"));
+            fx.line(&format!(
+                "if ({failed}) {{ {on_fail} }} else {r}.ok = true;"
+            ));
+        } else if borrowed {
+            let val = if self.managed(okty) {
+                format!("retain_{}({call})", self.key(okty))
+            } else {
+                call
+            };
+            fx.line(&format!(
+                "if ({failed}) {{ {on_fail} }} else {{ {r}.ok = true; {r}.u.v = {val}; }}"
+            ));
+        } else {
+            let v = fx.tmp_plain(self.cty(okty));
+            fx.line(&format!("{v} = {call};"));
+            fx.line(&format!(
+                "if ({failed}) {{ {on_fail} }} else {{ {r}.ok = true; {r}.u.v = {v}; }}"
+            ));
+        }
+        Val { c: r, owned: true }
     }
 
     /// Evaluate operands left to right. A borrowed operand is copied to an owned temporary when a
@@ -1646,7 +2468,9 @@ impl<'a> Gen<'a> {
             }
             Eq | Ne => {
                 let eq = match at {
-                    TyKind::Int | TyKind::Float | TyKind::Bool => format!("({x} == {y})"),
+                    TyKind::Int | TyKind::Float | TyKind::Num(_) | TyKind::Bool => {
+                        format!("({x} == {y})")
+                    }
                     _ => format!("eq_{ak}({x}, {y})"),
                 };
                 Val::b(if op == Eq { eq } else { format!("(!{eq})") })
@@ -1654,15 +2478,35 @@ impl<'a> Gen<'a> {
             Lt | Gt | Le | Ge => {
                 let sym = op.symbol();
                 Val::b(match at {
-                    TyKind::Int | TyKind::Float | TyKind::Bool => format!("({x} {sym} {y})"),
+                    TyKind::Int | TyKind::Float | TyKind::Num(_) | TyKind::Bool => {
+                        format!("({x} {sym} {y})")
+                    }
                     _ => format!("(cmp_{ak}({x}, {y}) {sym} 0)"),
+                })
+            }
+            BitAnd | BitOr | BitXor if matches!(at, TyKind::Num(_)) => {
+                Val::b(format!("(({})({x} {} {y}))", self.cty(a.ty), op.symbol()))
+            }
+            Shl | Shr | WShl | WAdd | WSub | WMul if matches!(at, TyKind::Num(_)) => {
+                let k = self.key(a.ty);
+                Val::b(match op {
+                    Shl => format!("rt_shl_{k}({x}, (int64_t){y}, {line})"),
+                    Shr => format!("rt_shr_{k}({x}, (int64_t){y}, {line})"),
+                    WShl => format!("rt_shlw_{k}({x}, (int64_t){y}, {line})"),
+                    WAdd => format!("rt_wadd_{k}({x}, {y})"),
+                    WSub => format!("rt_wsub_{k}({x}, {y})"),
+                    _ => format!("rt_wmul_{k}({x}, {y})"),
                 })
             }
             BitAnd => Val::b(format!("({x} & {y})")),
             BitOr => Val::b(format!("({x} | {y})")),
             BitXor => Val::b(format!("({x} ^ {y})")),
-            Shl => Val::b(format!("rt_shl({x}, {y}, {line})")),
-            Shr => Val::b(format!("rt_shr({x}, {y}, {line})")),
+            Shl => Val::b(format!("rt_shl({x}, (int64_t){y}, {line})")),
+            Shr => Val::b(format!("rt_shr({x}, (int64_t){y}, {line})")),
+            WAdd => Val::b(format!("((int64_t)((uint64_t)({x}) + (uint64_t)({y})))")),
+            WSub => Val::b(format!("((int64_t)((uint64_t)({x}) - (uint64_t)({y})))")),
+            WMul => Val::b(format!("((int64_t)((uint64_t)({x}) * (uint64_t)({y})))")),
+            WShl => Val::b(format!("rt_shl_wrap({x}, (int64_t){y}, {line})")),
             And | Or => unreachable!(),
             Add | Sub | Mul | Div | FloorDiv | Mod | Pow => match (at, self.kind(ty)) {
                 // Both orders of sequence repetition evaluate in source order; only the runtime
@@ -1693,6 +2537,27 @@ impl<'a> Gen<'a> {
                     Mod => format!("rt_fmod({x}, {y}, {line})"),
                     _ => format!("pow({x}, {y})"),
                 }),
+                (TyKind::Num(Num::F32), _) => Val::b(match op {
+                    Add => format!("({x} + {y})"),
+                    Sub => format!("({x} - {y})"),
+                    Mul => format!("({x} * {y})"),
+                    Div => format!("rt_fdiv_f32({x}, {y}, {line})"),
+                    FloorDiv => format!("rt_ffloordiv_f32({x}, {y}, {line})"),
+                    Mod => format!("rt_fmod_f32({x}, {y}, {line})"),
+                    _ => format!("((float)pow({x}, {y}))"),
+                }),
+                (TyKind::Num(k), _) => {
+                    let f = match op {
+                        Add => "add",
+                        Sub => "sub",
+                        Mul => "mul",
+                        FloorDiv => "floordiv",
+                        Mod => "mod",
+                        Pow => "pow",
+                        _ => unreachable!("integer / is converted to float by the checker"),
+                    };
+                    Val::b(format!("rt_{f}_{}({x}, {y}, {line})", k.name()))
+                }
                 (TyKind::Str, _) => match op {
                     Add => self.new_owned(fx, ty, &format!("str_concat({x}, {y})")),
                     _ => self.new_owned(fx, ty, &format!("str_repeat({x}, {y}, {line})")),
@@ -1716,8 +2581,16 @@ impl<'a> Gen<'a> {
         result: Option<(&str, Ty)>,
     ) {
         let v = self.expr(fx, scrut);
-        let s = if v.owned || is_simple(&v.c) {
+        let rebinds = !v.owned && rebinds_scrutinee(scrut, arms);
+        let s = if v.owned || is_simple(&v.c) && !rebinds {
             v.c
+        } else if rebinds && self.managed(scrut.ty) {
+            // A pattern stores into a variable that the matched value is read from (`match t:`
+            // with an arm `Node(t,v,_)`). Storing releases what the variable held, so the match
+            // keeps a reference of its own: the names after `t` still bind parts of the old value.
+            let t = fx.tmp(self.cty(scrut.ty), scrut.ty, true);
+            fx.line(&format!("{t} = retain_{}({});", self.key(scrut.ty), v.c));
+            t
         } else {
             let t = fx.tmp_plain(self.cty(scrut.ty));
             fx.line(&format!("{t} = {};", v.c));
@@ -1745,7 +2618,7 @@ impl<'a> Gen<'a> {
     fn pat_test(&mut self, p: &TPat, path: &str, ty: Ty) -> String {
         match p {
             TPat::Wild | TPat::Bind(_) => "1".into(),
-            TPat::Int(n) => format!("({path} == INT64_C({n}))"),
+            TPat::Int(n) => format!("({path} == {})", self.int_lit(*n, ty)),
             TPat::Bool(b) => format!("({path} == {b})"),
             TPat::Str(s) => {
                 let l = self.lit(s);
@@ -1796,6 +2669,23 @@ impl<'a> Gen<'a> {
                 let parts: Vec<String> = alts.iter().map(|a| self.pat_test(a, path, ty)).collect();
                 format!("({})", parts.join(" || "))
             }
+            TPat::Ok(sub) | TPat::Err(sub) => {
+                let (o, e) = self.t.result_parts(ty).expect("checked: a result");
+                let (tag, member, pt) = match p {
+                    TPat::Ok(_) => ("", "v", o),
+                    _ => ("!", "e", e),
+                };
+                let t = if self.is_void(pt) {
+                    "1".to_string()
+                } else {
+                    self.pat_test(sub, &format!("{path}.u.{member}"), pt)
+                };
+                if t == "1" {
+                    format!("({tag}{path}.ok)")
+                } else {
+                    format!("({tag}{path}.ok && {t})")
+                }
+            }
         }
     }
 
@@ -1827,6 +2717,16 @@ impl<'a> Gen<'a> {
                     .collect();
                 for (i, (sp, ft)) in subs.iter().zip(fields).enumerate() {
                     self.pat_bind(fx, sp, &format!("{path}.box->u.v{idx}.f{i}"), ft);
+                }
+            }
+            TPat::Ok(sub) | TPat::Err(sub) => {
+                let (o, e) = self.t.result_parts(ty).expect("checked: a result");
+                let (member, pt) = match p {
+                    TPat::Ok(_) => ("v", o),
+                    _ => ("e", e),
+                };
+                if !self.is_void(pt) {
+                    self.pat_bind(fx, sub, &format!("{path}.u.{member}"), pt);
                 }
             }
             _ => {}
@@ -1936,16 +2836,31 @@ impl<'a> Gen<'a> {
         fx.line("}");
     }
 
+    /// Call a lambda per element; `args` are borrowed (a parameter it changes gets a reference
+    /// of its own).
     fn lambda_call(&mut self, fx: &mut Fx<'a>, fid: FnId, clo: &Val, args: &[String]) -> Val {
-        let ret = self.fns[fid as usize].ret;
-        let code = self.call_code(fid, clo, args);
+        let f = &self.fns[fid as usize];
+        let ret = f.ret;
+        let args: Vec<String> = args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                if self.consumed[fid as usize][i] {
+                    let ty = f.locals[f.params[i] as usize].1;
+                    format!("retain_{}({a})", self.key(ty))
+                } else {
+                    a.clone()
+                }
+            })
+            .collect();
+        let code = self.call_code(fid, clo, &args);
         self.call_result(fx, ret, code)
     }
 
     fn cond_of(&self, v: &Val, ty: Ty) -> String {
         match self.kind(ty) {
             TyKind::Bool => v.c.clone(),
-            TyKind::Int => format!("({} != 0)", v.c),
+            TyKind::Int | TyKind::Num(_) => format!("({} != 0)", v.c),
             TyKind::Float => format!("({} != 0.0)", v.c),
             TyKind::Str => format!("(str_bytes({}) != 0)", v.c),
             _ => format!("(len_{}({}) != 0)", self.key(ty), v.c),
@@ -2011,6 +2926,7 @@ impl<'a> Gen<'a> {
                     match self.kind(arg.ty) {
                         TyKind::Int => fx.line(&format!("print_int({});", v.c)),
                         TyKind::Float => fx.line(&format!("print_float({});", v.c)),
+                        TyKind::Num(k) => fx.line(&format!("print_{}({});", k.name(), v.c)),
                         TyKind::Bool => fx.line(&format!("print_bool({});", v.c)),
                         TyKind::Str => fx.line(&format!("print_str({});", v.c)),
                         _ => {
@@ -2039,28 +2955,26 @@ impl<'a> Gen<'a> {
             B::Pi => Val::b("3.141592653589793"),
             B::Sum => {
                 let acc = fx.tmp_plain(self.cty(ty));
-                let is_int = self.kind(ty) == TyKind::Int;
+                let add = self.checked_add(ty);
                 fx.line(&format!("{acc} = 0;"));
                 let (_, el) = self.open_seq(fx, &seq);
-                fx.line(&if is_int {
-                    format!("{acc} = rt_add({acc}, {el}, {line});")
-                } else {
-                    format!("{acc} += {el};")
+                fx.line(&match add {
+                    Some(f) => format!("{acc} = {f}({acc}, {el}, {line});"),
+                    None => format!("{acc} += {el};"),
                 });
                 self.close_loop(fx);
                 Val::b(acc)
             }
             B::SumBy(f) => {
                 let acc = fx.tmp_plain(self.cty(ty));
-                let is_int = self.kind(ty) == TyKind::Int;
+                let add = self.checked_add(ty);
                 fx.line(&format!("{acc} = 0;"));
                 let clo = self.addressable(fx, vals[1].clone(), at(1));
                 let (_, el) = self.open_seq(fx, &seq);
                 let r = self.lambda_call(fx, f, &clo, &[el]);
-                fx.line(&if is_int {
-                    format!("{acc} = rt_add({acc}, {}, {line});", r.c)
-                } else {
-                    format!("{acc} += {};", r.c)
+                fx.line(&match add {
+                    Some(f) => format!("{acc} = {f}({acc}, {}, {line});", r.c),
+                    None => format!("{acc} += {};", r.c),
                 });
                 self.close_loop(fx);
                 Val::b(acc)
@@ -2073,7 +2987,9 @@ impl<'a> Gen<'a> {
                 // the first argument wins ties, as in Python
                 let op = if b == B::Min2 { "<" } else { ">" };
                 let better = match self.kind(ty) {
-                    TyKind::Int | TyKind::Float | TyKind::Bool => format!("({} {op} {})", y.c, x.c),
+                    TyKind::Int | TyKind::Float | TyKind::Num(_) | TyKind::Bool => {
+                        format!("({} {op} {})", y.c, x.c)
+                    }
                     _ => format!("(cmp_{}({}, {}) {op} 0)", self.key(ty), y.c, x.c),
                 };
                 Val::b(format!("({better} ? {} : {})", y.c, x.c))
@@ -2095,7 +3011,7 @@ impl<'a> Gen<'a> {
                 let r = self.lambda_call(fx, f, &clo, &[el]);
                 let rv = self.take(fx, r, kty);
                 let cmp = match self.kind(kty) {
-                    TyKind::Int | TyKind::Float | TyKind::Bool => {
+                    TyKind::Int | TyKind::Float | TyKind::Num(_) | TyKind::Bool => {
                         format!("(nk {} {bk})", if want_max { ">" } else { "<" })
                     }
                     _ => format!(
@@ -2356,15 +3272,18 @@ impl<'a> Gen<'a> {
             }
             B::Abs => Val::b(match self.kind(ty) {
                 TyKind::Int => format!("rt_abs({}, {line})", a[0]),
+                TyKind::Num(Num::F32) => format!("fabsf({})", a[0]),
+                TyKind::Num(k) => format!("rt_abs_{}({}, {line})", k.name(), a[0]),
                 _ => format!("fabs({})", a[0]),
             }),
-            B::Sqrt => Val::b(format!("sqrt({})", a[0])),
-            B::Sin => Val::b(format!("sin({})", a[0])),
-            B::Cos => Val::b(format!("cos({})", a[0])),
-            B::Tan => Val::b(format!("tan({})", a[0])),
-            B::Exp => Val::b(format!("exp({})", a[0])),
-            B::Log => Val::b(format!("log({})", a[0])),
-            B::Atan2 => Val::b(format!("atan2({}, {})", a[0], a[1])),
+            // f32 arguments give f32 results: computed as float, then rounded once
+            B::Sqrt => Val::b(self.real(ty, format!("sqrt({})", a[0]))),
+            B::Sin => Val::b(self.real(ty, format!("sin({})", a[0]))),
+            B::Cos => Val::b(self.real(ty, format!("cos({})", a[0]))),
+            B::Tan => Val::b(self.real(ty, format!("tan({})", a[0]))),
+            B::Exp => Val::b(self.real(ty, format!("exp({})", a[0]))),
+            B::Log => Val::b(self.real(ty, format!("log({})", a[0]))),
+            B::Atan2 => Val::b(self.real(ty, format!("atan2({}, {})", a[0], a[1]))),
             B::Floor => Val::b(format!("rt_f2i(floor({}), {line})", a[0])),
             B::Ceil => Val::b(format!("rt_f2i(ceil({}), {line})", a[0])),
             B::Round => Val::b(format!("rt_f2i(nearbyint({}), {line})", a[0])),
@@ -2382,6 +3301,7 @@ impl<'a> Gen<'a> {
                 TyKind::Str => owned!(format!("retain_str({})", a[0])),
                 TyKind::Int => owned!(format!("to_str_int({})", a[0])),
                 TyKind::Float => owned!(format!("to_str_float({})", a[0])),
+                TyKind::Num(k) => owned!(format!("to_str_{}({})", k.name(), a[0])),
                 TyKind::Bool => owned!(format!("to_str_bool({})", a[0])),
                 _ => {
                     let s = self.new_owned(fx, Ty::STR, "NULL");
@@ -2534,6 +3454,15 @@ impl<'a> Gen<'a> {
 }
 
 impl Fx<'_> {
+    /// A local's value as a C lvalue (`&` parameters are pointers).
+    fn lv(&self, l: LocalId) -> String {
+        if self.inout.contains(&l) {
+            format!("(*{})", local_name(self.f, l))
+        } else {
+            local_name(self.f, l)
+        }
+    }
+
     /// Even an unused scalar can be a deferred, checked expression (e.g. division or indexing).
     /// Expressions already emitted as statements return an empty string or a temporary.
     fn discard(&mut self, v: Val) {
@@ -2569,14 +3498,15 @@ impl Fx<'_> {
         self.tmp(cty, Ty::UNIT, false)
     }
 
-    /// Stop tracking an owned temporary whose reference was moved elsewhere.
-    fn disarm(&mut self, name: &str) {
+    /// Stop tracking an owned temporary whose reference was moved elsewhere; whether it was tracked.
+    fn disarm(&mut self, name: &str) -> bool {
         for frame in self.frames.iter_mut().rev() {
             if let Some(i) = frame.iter().position(|(n, _)| n == name) {
                 frame.remove(i);
-                return;
+                return true;
             }
         }
+        false
     }
 }
 
@@ -2650,6 +3580,21 @@ fn indexed_place(p: &TPlace) -> bool {
     }
 }
 
+/// Whether `e` reads one of these variables.
+fn reads_roots(e: &TExpr, roots: &[Root]) -> bool {
+    let mut found = false;
+    visit_expr(e, &mut |n| {
+        if let Node::Expr(x) = n {
+            found |= match x.kind {
+                TExprKind::Local(l) => roots.contains(&Root::Local(l)),
+                TExprKind::Global(g) => roots.contains(&Root::Global(g)),
+                _ => false,
+            };
+        }
+    });
+    found
+}
+
 fn is_pure(e: &TExpr) -> bool {
     match &e.kind {
         TExprKind::Int(_)
@@ -2663,175 +3608,65 @@ fn is_pure(e: &TExpr) -> bool {
     }
 }
 
+/// Whether evaluating `e` can change a variable: through a mutating builtin, an `&` argument, or
+/// the statements in the blocks of an `if`, `match` or `??`.
 fn contains_mutation(e: &TExpr) -> bool {
     let mut found = false;
-    walk_expr(e, &mut |x| {
-        if matches!(
-            x.kind,
-            TExprKind::BuiltinMut(..) | TExprKind::If(..) | TExprKind::Match(..)
-        ) {
-            found = true;
+    visit_expr(e, &mut |n| {
+        if let Node::Expr(x) = n {
+            found |= matches!(
+                x.kind,
+                TExprKind::BuiltinMut(..)
+                    | TExprKind::If(..)
+                    | TExprKind::Match(..)
+                    | TExprKind::OrElse(..)
+                    | TExprKind::Ref(..)
+            );
         }
     });
     found
 }
 
-fn walk_expr(e: &TExpr, f: &mut dyn FnMut(&TExpr)) {
-    f(e);
-    match &e.kind {
-        TExprKind::Interp(parts) => parts.iter().for_each(|p| {
-            if let TInterp::Val(v, _) = p {
-                walk_expr(v, f)
-            }
-        }),
-        TExprKind::List(items)
-        | TExprKind::Tuple(items)
-        | TExprKind::Record(items)
-        | TExprKind::Variant(_, items)
-        | TExprKind::Call(_, items)
-        | TExprKind::MakeClosure(items)
-        | TExprKind::Builtin(_, items)
-        | TExprKind::BuiltinMut(_, _, items) => items.iter().for_each(|i| walk_expr(i, f)),
-        TExprKind::Map(entries) => entries.iter().for_each(|(k, v)| {
-            walk_expr(k, f);
-            walk_expr(v, f)
-        }),
-        TExprKind::Field(x, _)
-        | TExprKind::TupleGet(x, _)
-        | TExprKind::Unary(_, x)
-        | TExprKind::ToFloat(x)
-        | TExprKind::Truthy(x) => walk_expr(x, f),
-        TExprKind::Binary(_, a, b)
-        | TExprKind::And(a, b)
-        | TExprKind::Or(a, b)
-        | TExprKind::Index(a, b) => {
-            walk_expr(a, f);
-            walk_expr(b, f)
+/// The locals a pattern binds.
+fn pat_binds(p: &TPat, out: &mut HashSet<LocalId>) {
+    match p {
+        TPat::Bind(l) => {
+            out.insert(*l);
         }
-        TExprKind::Cond(c, a, b) => {
-            walk_expr(c, f);
-            walk_expr(a, f);
-            walk_expr(b, f)
+        TPat::Tuple(items) | TPat::List(items) | TPat::Variant(_, items) | TPat::Or(items) => {
+            items.iter().for_each(|i| pat_binds(i, out))
         }
-        TExprKind::CallClosure(_, c, args) => {
-            walk_expr(c, f);
-            args.iter().for_each(|i| walk_expr(i, f))
-        }
-        TExprKind::Slice(b, lo, hi) => {
-            walk_expr(b, f);
-            lo.iter().for_each(|x| walk_expr(x, f));
-            hi.iter().for_each(|x| walk_expr(x, f))
-        }
-        // If/Match hold statement blocks; callers that need them walk the blocks themselves.
-        _ => {}
+        TPat::Ok(x) | TPat::Err(x) => pat_binds(x, out),
+        TPat::Wild | TPat::Int(_) | TPat::Str(_) | TPat::Bool(_) => {}
     }
 }
 
-/// Locals that are assigned or mutated anywhere in the function.
-fn assigned_locals(f: &TFn) -> HashSet<LocalId> {
-    let mut out = HashSet::new();
-    fn root(p: &TPlace) -> Option<LocalId> {
-        match &p.kind {
-            TPlaceKind::Local(l) => Some(*l),
-            TPlaceKind::Global(_) => None,
-            TPlaceKind::Field(b, _) | TPlaceKind::Index(b, _) => root(b),
-        }
-    }
-    fn expr(e: &TExpr, out: &mut HashSet<LocalId>) {
-        walk_expr(e, &mut |x| {
-            if let TExprKind::BuiltinMut(_, p, _) = &x.kind {
-                if let Some(l) = root(p) {
-                    out.insert(l);
+/// Whether a pattern of `arms` binds a variable that the matched expression reads.
+fn rebinds_scrutinee(scrut: &TExpr, arms: &[TArm]) -> bool {
+    let mut bound = HashSet::new();
+    arms.iter().for_each(|a| pat_binds(&a.pat, &mut bound));
+    let mut found = false;
+    if !bound.is_empty() {
+        visit_expr(scrut, &mut |n| match n {
+            Node::Expr(TExpr {
+                kind: TExprKind::Local(l),
+                ..
+            }) => found |= bound.contains(l),
+            Node::Place(p) => {
+                if let Root::Local(l) = p.root() {
+                    found |= bound.contains(&l);
                 }
             }
+            Node::Expr(_) | Node::Stmt(_) => {}
         });
-        match &e.kind {
-            TExprKind::If(arms, els) => {
-                for (c, b) in arms {
-                    expr(c, out);
-                    block(b, out);
-                }
-                block(els, out);
-            }
-            TExprKind::Match(s, arms) => {
-                expr(s, out);
-                for a in arms {
-                    pat(&a.pat, out);
-                    block(&a.body, out);
-                }
-            }
-            _ => {}
-        }
     }
-    fn pat(p: &TPat, out: &mut HashSet<LocalId>) {
-        match p {
-            TPat::Bind(l) => {
-                out.insert(*l);
-            }
-            TPat::Tuple(items) | TPat::List(items) | TPat::Variant(_, items) | TPat::Or(items) => {
-                items.iter().for_each(|i| pat(i, out))
-            }
-            _ => {}
-        }
-    }
-    fn block(b: &TBlock, out: &mut HashSet<LocalId>) {
-        for s in &b.stmts {
-            match s {
-                TStmt::Expr(e) => expr(e, out),
-                TStmt::Assign(p, e) | TStmt::Compound(p, _, e) => {
-                    if let Some(l) = root(p) {
-                        out.insert(l);
-                    }
-                    expr(e, out);
-                }
-                TStmt::If(arms, els) => {
-                    for (c, b) in arms {
-                        expr(c, out);
-                        block(b, out);
-                    }
-                    if let Some(b) = els {
-                        block(b, out);
-                    }
-                }
-                TStmt::While(c, b) => {
-                    expr(c, out);
-                    block(b, out);
-                }
-                TStmt::For(h, b) => {
-                    match h {
-                        TFor::Range { var, .. }
-                        | TFor::Str { var, .. }
-                        | TFor::Keys { var, .. }
-                        | TFor::Set { var, .. } => {
-                            out.insert(*var);
-                        }
-                        TFor::List { vars, .. } => vars_of(vars, out),
-                        TFor::Enumerate { index, vars, .. } => {
-                            out.insert(*index);
-                            vars_of(vars, out);
-                        }
-                        TFor::Items { key, value, .. } => {
-                            out.insert(*key);
-                            out.insert(*value);
-                        }
-                    }
-                    block(b, out);
-                }
-                TStmt::Match(e, arms) => {
-                    expr(e, out);
-                    for a in arms {
-                        pat(&a.pat, out);
-                        block(&a.body, out);
-                    }
-                }
-                TStmt::Return(Some(e)) => expr(e, out),
-                _ => {}
-            }
-        }
-        if let Some(v) = &b.value {
-            expr(v, out);
-        }
-    }
+    found
+}
+
+/// Locals that are assigned or mutated anywhere in the function: every place is the target of an
+/// assignment, a mutating builtin or an `&` argument, wherever it stands (in an index, a loop
+/// header, or a block nested in an expression); loops and patterns assign their variables.
+fn assigned_locals(f: &TFn) -> HashSet<LocalId> {
     fn vars_of(v: &ForVars, out: &mut HashSet<LocalId>) {
         match v {
             ForVars::One(l) => {
@@ -2840,103 +3675,52 @@ fn assigned_locals(f: &TFn) -> HashSet<LocalId> {
             ForVars::Tuple(ls) => out.extend(ls.iter().copied()),
         }
     }
-    block(&f.body, &mut out);
+    let mut out = HashSet::new();
+    visit_block(&f.body, &mut |n| match n {
+        Node::Place(p) => {
+            if let Root::Local(l) = p.root() {
+                out.insert(l);
+            }
+        }
+        Node::Stmt(TStmt::For(h, _)) => match h {
+            TFor::Range { var, .. }
+            | TFor::Str { var, .. }
+            | TFor::Keys { var, .. }
+            | TFor::Set { var, .. } => {
+                out.insert(*var);
+            }
+            TFor::List { vars, .. } => vars_of(vars, &mut out),
+            TFor::Enumerate { index, vars, .. } => {
+                out.insert(*index);
+                vars_of(vars, &mut out);
+            }
+            TFor::Items { key, value, .. } => {
+                out.insert(*key);
+                out.insert(*value);
+            }
+        },
+        Node::Stmt(TStmt::Match(_, arms))
+        | Node::Expr(TExpr {
+            kind: TExprKind::Match(_, arms),
+            ..
+        }) => arms.iter().for_each(|a| pat_binds(&a.pat, &mut out)),
+        Node::Stmt(_) | Node::Expr(_) => {}
+    });
     out
 }
 
-/// Every type that appears in a function.
+/// Every type that appears in a function, wherever it stands.
 fn collect_fn_types(f: &TFn, out: &mut Vec<Ty>) {
     out.push(f.ret);
     if let Some(e) = f.env {
         out.push(e);
     }
     out.extend(f.locals.iter().map(|l| l.1));
-    fn place(p: &TPlace, out: &mut Vec<Ty>) {
-        out.push(p.ty);
-        match &p.kind {
-            TPlaceKind::Field(b, _) => place(b, out),
-            TPlaceKind::Index(b, i) => {
-                place(b, out);
-                expr(i, out);
-            }
-            _ => {}
-        }
-    }
-    fn expr(e: &TExpr, out: &mut Vec<Ty>) {
-        walk_expr(e, &mut |x| {
-            out.push(x.ty);
-            if let TExprKind::BuiltinMut(_, p, _) = &x.kind {
-                place(p, out);
-            }
-        });
-        match &e.kind {
-            TExprKind::If(arms, els) => {
-                for (c, b) in arms {
-                    expr(c, out);
-                    block(b, out);
-                }
-                block(els, out);
-            }
-            TExprKind::Match(s, arms) => {
-                expr(s, out);
-                arms.iter().for_each(|a| block(&a.body, out));
-            }
-            _ => {}
-        }
-    }
-    fn block(b: &TBlock, out: &mut Vec<Ty>) {
-        for s in &b.stmts {
-            match s {
-                TStmt::Expr(e) | TStmt::Return(Some(e)) => expr(e, out),
-                TStmt::Assign(p, e) | TStmt::Compound(p, _, e) => {
-                    place(p, out);
-                    expr(e, out);
-                }
-                TStmt::If(arms, els) => {
-                    for (c, b) in arms {
-                        expr(c, out);
-                        block(b, out);
-                    }
-                    if let Some(b) = els {
-                        block(b, out);
-                    }
-                }
-                TStmt::While(c, b) => {
-                    expr(c, out);
-                    block(b, out);
-                }
-                TStmt::For(h, b) => {
-                    match h {
-                        TFor::Range {
-                            start, end, step, ..
-                        } => {
-                            expr(start, out);
-                            expr(end, out);
-                            if let Some(s) = step {
-                                expr(s, out);
-                            }
-                        }
-                        TFor::List { list: e, .. }
-                        | TFor::Enumerate { list: e, .. }
-                        | TFor::Str { s: e, .. }
-                        | TFor::Keys { map: e, .. }
-                        | TFor::Items { map: e, .. }
-                        | TFor::Set { set: e, .. } => expr(e, out),
-                    }
-                    block(b, out);
-                }
-                TStmt::Match(e, arms) => {
-                    expr(e, out);
-                    arms.iter().for_each(|a| block(&a.body, out));
-                }
-                _ => {}
-            }
-        }
-        if let Some(v) = &b.value {
-            expr(v, out);
-        }
-    }
-    block(&f.body, out);
+    visit_block(&f.body, &mut |n| match n {
+        Node::Expr(e) => out.push(e.ty),
+        Node::Place(p) => out.push(p.ty),
+        Node::Stmt(_) => {}
+    });
 }
 
 #[allow(dead_code)]

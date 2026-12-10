@@ -1,0 +1,3 @@
+# error: a missing key or index still panics: test `k in m` or `i<len(xs)` first
+lookup(m,k)=m[k]??Err("missing")
+print(lookup({"a":Ok(1),"b":Err("bad")},"a"))

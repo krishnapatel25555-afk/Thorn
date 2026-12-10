@@ -1,0 +1,17 @@
+cs(s)=
+ h=2166136261
+ a=1
+ b=0
+ c=0xFFFFFFFF
+ for ch in s:
+  x=ord(ch)
+  h=((h^x)*16777619)&0xFFFFFFFF
+  a=(a+x)%65521
+  b=(b+a)%65521
+  c=c^x
+  for k in range(8):
+   c=(c&1)==1?(c>>1)^0xEDB88320:c>>1
+ ad=b*65536+a
+ cr=c^0xFFFFFFFF
+ "{h:08x} {ad:08x} {cr:08x}"
+for l in stdin.lines:print(cs(l))

@@ -34,6 +34,27 @@
 static char rt_out[1 << 16];
 static size_t rt_out_len;
 static const char *rt_file = "program";
+/* A program of several files (v1 modules): line numbers count through the files in order, and
+   `rt_where` turns one back into a file and a line. */
+static int rt_nfiles = 0;
+static const char *const *rt_fnames;
+static const int *rt_ffirst;
+static void rt_set_files(int n, const char *const *names, const int *first) {
+    rt_nfiles = n;
+    rt_fnames = names;
+    rt_ffirst = first;
+}
+static void rt_where(int line) {
+    const char *file = rt_file;
+    for (int i = rt_nfiles - 1; i >= 0; i--) {
+        if (line >= rt_ffirst[i]) {
+            file = rt_fnames[i];
+            line -= rt_ffirst[i] - 1;
+            break;
+        }
+    }
+    fprintf(stderr, "%s:%d", file, line);
+}
 
 static void rt_flush(void) {
     if (rt_out_len) {
@@ -61,7 +82,8 @@ static inline void rt_putc(char c) {
 
 RT_NORETURN RT_COLD static void rt_panic(int line, const char *fmt, ...) {
     rt_flush();
-    fprintf(stderr, "%s:%d: runtime error: ", rt_file, line);
+    rt_where(line);
+    fputs(": runtime error: ", stderr);
     va_list ap;
     va_start(ap, fmt);
     vfprintf(stderr, fmt, ap);
@@ -104,15 +126,6 @@ static void *rt_debug_alloc(size_t n, bool zero) {
 }
 static inline void *rt_alloc(size_t n) { return rt_debug_alloc(n, false); }
 static inline void *rt_calloc(size_t count, size_t size) { return rt_debug_alloc(count * size, true); }
-static void *rt_realloc(void *p, size_t n) {
-    if (!p) return rt_debug_alloc(n, false);
-    RtHdr *h = (RtHdr *)p - 1;
-    if (h->state == RT_DEAD) rt_debug_fail("use of a freed block");
-    h = (RtHdr *)realloc(h, sizeof(RtHdr) + n + 8);
-    if (!h) rt_oom();
-    h->size = n;
-    return h + 1;
-}
 static void rt_free(void *p) {
     if (!p) return;
     RtHdr *h = (RtHdr *)p - 1;
@@ -121,6 +134,17 @@ static void rt_free(void *p) {
     *(int64_t *)p = RT_DEAD;
     h->state = RT_DEAD;
     rt_live--;
+}
+static void *rt_realloc(void *p, size_t n) {
+    if (!p) return rt_debug_alloc(n, false);
+    RtHdr *h = (RtHdr *)p - 1;
+    if (h->state == RT_DEAD) rt_debug_fail("use of a freed block");
+    /* Always move, and keep the old block poisoned as rt_free does: a pointer still held into a
+       block that grew reads the poison, whether or not a real realloc would have moved it. */
+    void *q = rt_debug_alloc(n, false);
+    memcpy(q, p, h->size < n ? h->size : n);
+    rt_free(p);
+    return q;
 }
 #else
 #define RT_CHECK_LIVE(rc) ((void)0)
@@ -201,6 +225,12 @@ static inline int64_t rt_shl(int64_t a, int64_t n, int line) {
     int64_t r = (int64_t)((uint64_t)a << n);
     if (RT_UNLIKELY((r >> n) != a)) rt_panic(line, "integer overflow in <<");
     return r;
+}
+/* `<<%`: multiplies by 2^n modulo 2^64, so the bits shifted out are dropped and a count of 64 or
+   more gives 0; a negative count is still an error. */
+static inline int64_t rt_shl_wrap(int64_t a, int64_t n, int line) {
+    if (RT_UNLIKELY(n < 0)) rt_panic(line, "shift count %lld is negative", (long long)n);
+    return n > 63 ? 0 : (int64_t)((uint64_t)a << n);
 }
 static inline int64_t rt_shr(int64_t a, int64_t n, int line) {
     if (RT_UNLIKELY(n < 0 || n > 63)) rt_panic(line, "shift count %lld out of range 0..63", (long long)n);
@@ -364,12 +394,14 @@ static void str_reserve(Str *sb, int64_t extra) {
     Str s = *sb;
     int64_t len = str_bytes(s);
     if (s && s->rc == 1 && s->cap >= len + extra) return;
-    int64_t cap = rt_grow(s ? s->cap : 0, len + extra);
     if (s && s->rc == 1) {
+        int64_t cap = rt_grow(s->cap, len + extra);
         s = (Str)rt_realloc(s, sizeof(RtStr) + (size_t)cap + 1);
         s->cap = cap;
     } else {
-        Str t = str_alloc(cap);
+        /* A copy is sized from the length: growing from the shared string's capacity would
+           multiply the capacity on every copy, until allocation fails. */
+        Str t = str_alloc(rt_grow(len, len + extra));
         memcpy(t->data, str_ptr(s), (size_t)len);
         t->len = len;
         t->ascii = s ? s->ascii : 1;
@@ -393,6 +425,56 @@ static inline void sb_addc(Str *sb, char c) { sb_add(sb, &c, 1); }
 static inline void sb_adds(Str *sb, const char *z) { sb_add(sb, z, (int64_t)strlen(z)); }
 static inline void sb_addstr(Str *sb, Str s) { sb_add(sb, str_ptr(s), str_bytes(s)); }
 
+/* Failures that bad data can cause (a malformed number, a missing file, an index or key that is
+   not there) stop the program with a runtime error, or, under `?` and `??`, become an error value.
+   Functions that can fail this way take `Str *err`: NULL means stop the program; otherwise the
+   message is stored there and the function returns `ret`. Under `??` nothing reads the message,
+   so the caller's slot holds RT_QUIET and a failure replaces it with RT_QUIET_FAILED instead of
+   formatting a message. Neither marker is a string: they are only compared. */
+static uint64_t rt_quiet_words[2];
+#define RT_QUIET ((Str)(void *)&rt_quiet_words[0])
+#define RT_QUIET_FAILED ((Str)(void *)&rt_quiet_words[1])
+static Str rt_errf(const char *fmt, ...) {
+    char b[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    if (n < 0) n = 0;
+    if (n >= (int)sizeof b) n = (int)sizeof b - 1;
+    return str_new(b, n);
+}
+#define RT_FAIL(err, line, ret, ...) \
+    do { \
+        if (err) { \
+            *(err) = *(err) == RT_QUIET || *(err) == RT_QUIET_FAILED ? RT_QUIET_FAILED \
+                                                                   : rt_errf(__VA_ARGS__); \
+            return ret; \
+        } \
+        rt_panic(line, __VA_ARGS__); \
+    } while (0)
+
+/* `?` in the program body: the error ends the program with exit status 1. */
+RT_NORETURN RT_COLD static void rt_fail_main(Str msg, int line) {
+    rt_flush();
+    rt_where(line);
+    fprintf(stderr, ": error: %.*s\n", (int)str_bytes(msg), str_ptr(msg));
+    exit(1);
+}
+
+static inline int64_t rt_index_e(int64_t i, int64_t n, int line, Str *err) {
+    int64_t j = i < 0 ? i + n : i;
+    if (RT_UNLIKELY((uint64_t)j >= (uint64_t)n))
+        RT_FAIL(err, line, -1, "index %lld out of range (length %lld)", (long long)i, (long long)n);
+    return j;
+}
+
+static inline int64_t rt_f2i_e(double x, int line, Str *err) {
+    if (RT_UNLIKELY(!(x >= -9223372036854775808.0 && x < 9223372036854775808.0)))
+        RT_FAIL(err, line, 0, "cannot convert %g to int", x);
+    return (int64_t)x;
+}
+
 static inline Str str_concat(Str a, Str b) {
     Str r = NULL;
     str_reserve(&r, str_bytes(a) + str_bytes(b));
@@ -401,8 +483,17 @@ static inline Str str_concat(Str a, Str b) {
     return r;
 }
 
-/* s += t, in place when s is unique */
-static inline void str_append(Str *s, Str t) { sb_addstr(s, t); }
+/* s += t, in place when s is unique. In `s+=s` the bytes to add belong to the string that grows,
+   and growing may move or free them: a second reference keeps them until they are copied. */
+static inline void str_append(Str *s, Str t) {
+    if (RT_UNLIKELY(t == *s)) {
+        retain_str(t);
+        sb_addstr(s, t);
+        release_str(t);
+        return;
+    }
+    sb_addstr(s, t);
+}
 
 static bool str_is_ascii(Str s) {
     if (!s) return true;
@@ -441,13 +532,15 @@ static int64_t str_offset(Str s, int64_t cp) {
 static inline int64_t utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
 
 /* s[i] as a one-character string (owned or immortal). */
-static Str str_at(Str s, int64_t i, int line) {
-    if (str_is_ascii(s)) return str_char((unsigned char)str_ptr(s)[rt_index(i, str_bytes(s), line)]);
-    int64_t n = str_len(s);
-    i = rt_index(i, n, line);
-    int64_t off = str_offset(s, i);
+static Str str_at_e(Str s, int64_t i, int line, Str *err) {
+    int64_t n = str_is_ascii(s) ? str_bytes(s) : str_len(s);
+    int64_t j = rt_index_e(i, n, line, err);
+    if (j < 0) return NULL;
+    if (str_is_ascii(s)) return str_char((unsigned char)str_ptr(s)[j]);
+    int64_t off = str_offset(s, j);
     return str_new(s->data + off, utf8_width((unsigned char)s->data[off]));
 }
+static inline Str str_at(Str s, int64_t i, int line) { return str_at_e(s, i, line, NULL); }
 
 static inline void slice_bounds(int64_t n, bool has_lo, int64_t lo, bool has_hi, int64_t hi, int64_t *a, int64_t *b) {
     lo = has_lo ? (lo < 0 ? lo + n : lo) : 0;
@@ -734,6 +827,30 @@ static Str rt_chr(int64_t cp, int line) {
     return str_new(b, n);
 }
 
+/* ------------------------------------------------------------------ function values (v1) */
+
+/* What a function value captured, on the heap: reference counted, and released by the drop
+   function of the function that made it. A function value that captured nothing has none. */
+typedef struct RtFnEnv {
+    int64_t rc;
+    void (*drop)(struct RtFnEnv *);
+} RtFnEnv;
+static inline void rt_fn_retain(RtFnEnv *e) {
+    if (e) {
+        RT_CHECK_LIVE(e->rc);
+        e->rc++;
+    }
+}
+static inline void rt_fn_release(RtFnEnv *e) {
+    if (e) {
+        RT_CHECK_LIVE(e->rc);
+        if (--e->rc == 0) {
+            e->drop(e);
+            rt_free(e);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------ number <-> text */
 
 static int rt_fmt_u64(char *buf, uint64_t v) {
@@ -755,8 +872,8 @@ static int rt_fmt_i64(char *buf, int64_t v) {
     return rt_fmt_u64(buf, (uint64_t)v);
 }
 
-/* Python's repr() of a float: the shortest text that round-trips. */
-static int rt_fmt_float(char *out, double x) {
+/* Python's repr() of a float: the shortest text that round-trips (as an f32 when `single`). */
+static int rt_fmt_real(char *out, double x, bool single) {
     if (isnan(x)) return sprintf(out, "nan");
     if (isinf(x)) return sprintf(out, x < 0 ? "-inf" : "inf");
     if (x == 0.0) return sprintf(out, signbit(x) ? "-0.0" : "0.0");
@@ -764,7 +881,7 @@ static int rt_fmt_float(char *out, double x) {
     int prec;
     for (prec = 1; prec <= 17; prec++) {
         snprintf(buf, sizeof buf, "%.*e", prec - 1, x);
-        if (strtod(buf, NULL) == x) break;
+        if (single ? strtof(buf, NULL) == (float)x : strtod(buf, NULL) == x) break;
     }
     /* buf = [-]d.ddde[+-]XX ; collect digits and exponent */
     char digits[24];
@@ -805,6 +922,7 @@ static int rt_fmt_float(char *out, double x) {
     out[n] = 0;
     return n;
 }
+static int rt_fmt_float(char *out, double x) { return rt_fmt_real(out, x, false); }
 
 static inline void print_int(int64_t v) {
     char b[24];
@@ -868,33 +986,44 @@ static Str to_str_float(double v) {
 }
 static inline Str to_str_bool(bool v) { return v ? str_new("true", 4) : str_new("false", 5); }
 
-static int64_t rt_parse_int_base(Str s, int64_t base, int line) {
-    if (base < 2 || base > 36) rt_panic(line, "int() base must be between 2 and 36");
+/* Parse an integer for `what` (int or u64; u64 takes no minus sign), returning its bits. */
+static uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, int line, Str *err) {
+    /* a bad base is a bug in the program, not bad data: always a runtime error */
+    if (base < 2 || base > 36) rt_panic(line, "%s() base must be between 2 and 36", what);
     const char *p = str_ptr(s);
     int64_t n = str_bytes(s), i = 0;
     while (i < n && rt_isspace((unsigned char)p[i])) i++;
     while (n > i && rt_isspace((unsigned char)p[n - 1])) n--;
     bool neg = false;
-    if (i < n && (p[i] == '+' || p[i] == '-')) neg = p[i++] == '-';
+    if (i < n && (p[i] == '+' || (p[i] == '-' && !u64))) neg = p[i++] == '-';
     if (i >= n) goto bad;
-    uint64_t v = 0, limit = neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
+    uint64_t v = 0, limit = u64 ? UINT64_MAX : neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
     bool any = false;
     for (; i < n; i++) {
         char c = p[i];
         if (c == '_' && any && i + 1 < n && p[i + 1] != '_') continue;
         int d = (c >= '0' && c <= '9') ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'z' ? (c | 32) - 'a' + 10 : 99;
         if (d >= base) goto bad;
-        if (v > (limit - (uint64_t)d) / (uint64_t)base) rt_panic(line, "int() value is too large: '%.*s'", (int)str_bytes(s), str_ptr(s));
+        if (v > (limit - (uint64_t)d) / (uint64_t)base)
+            RT_FAIL(err, line, 0, "%s() value is too large: '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
         v = v * (uint64_t)base + (uint64_t)d;
         any = true;
     }
-    return neg ? (int64_t)(0 - v) : (int64_t)v;
+    return neg ? 0 - v : v;
 bad:
-    rt_panic(line, "invalid number for int(): '%.*s'", (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
+    RT_FAIL(err, line, 0, "invalid number for %s(): '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
 }
-static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base(s, 10, line); }
+static int64_t rt_parse_int_base_e(Str s, int64_t base, int line, Str *err) {
+    return (int64_t)rt_parse_bits(s, base, false, "int", line, err);
+}
+/* the same for a fixed-width type, named in the error (`u8()`): the range is checked after */
+static int64_t rt_parse_int_as_e(Str s, int64_t base, const char *what, int line, Str *err) {
+    return (int64_t)rt_parse_bits(s, base, false, what, line, err);
+}
+static inline int64_t rt_parse_int_base(Str s, int64_t base, int line) { return rt_parse_int_base_e(s, base, line, NULL); }
+static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base_e(s, 10, line, NULL); }
 
-static double rt_parse_float(Str s, int line) {
+static double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
     char buf[128];
     int64_t n = str_bytes(s);
     const char *p = str_ptr(s);
@@ -911,8 +1040,10 @@ static double rt_parse_float(Str s, int line) {
     if (*end) goto bad;
     return v;
 bad:
-    rt_panic(line, "invalid number for float(): '%.*s'", (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
+    RT_FAIL(err, line, 0, "invalid number for %s(): '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
 }
+static inline double rt_parse_float_e(Str s, int line, Str *err) { return rt_parse_float_as_e(s, "float", line, err); }
+static inline double rt_parse_float(Str s, int line) { return rt_parse_float_e(s, line, NULL); }
 
 /* ------------------------------------------------------------------ format specs ({x:.2f}) */
 
@@ -988,13 +1119,13 @@ static void fmt_float_spec(Str *sb, double v, const RtSpec *sp) {
     rt_pad(sb, body, bl, sp, '>', sign_len);
 }
 
-static void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp) {
+/* An integer given as its magnitude and sign, so u64 values above int's range work too. */
+static void fmt_mag_spec(Str *sb, uint64_t a, bool neg, const RtSpec *sp) {
     char t = sp->type;
     if (t == 'f' || t == 'F' || t == 'e' || t == 'E' || t == 'g' || t == 'G' || t == '%') {
-        fmt_float_spec(sb, (double)v, sp);
+        fmt_float_spec(sb, neg ? -(double)a : (double)a, sp);
         return;
     }
-    uint64_t a = v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v;
     char digits[80], body[120];
     int64_t nd = 0;
     int base = t == 'x' || t == 'X' ? 16 : t == 'o' ? 8 : t == 'b' ? 2 : 10;
@@ -1006,7 +1137,7 @@ static void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp) {
     } while (a);
     for (int64_t i = 0; i < nd; i++) digits[i] = tmp[nd - 1 - i];
     int64_t bl = 0;
-    if (v < 0)
+    if (neg)
         body[bl++] = '-';
     else if (sp->sign == '+')
         body[bl++] = '+';
@@ -1016,6 +1147,10 @@ static void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp) {
     bl += sp->comma ? rt_group(body + bl, digits, nd) : (memcpy(body + bl, digits, (size_t)nd), nd);
     rt_pad(sb, body, bl, sp, '>', sign_len);
 }
+static void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp) {
+    fmt_mag_spec(sb, v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v, v < 0, sp);
+}
+static void fmt_u64_spec(Str *sb, uint64_t v, const RtSpec *sp) { fmt_mag_spec(sb, v, false, sp); }
 
 static void fmt_text_spec(Str *sb, Str s, const RtSpec *sp) {
     /* width and precision count code points; a precision truncates */
@@ -1053,27 +1188,43 @@ static Str rt_stdin(void) {
     return rt_stdin_cache;
 }
 
-static Str rt_read_file(Str path, int line) {
+static Str rt_read_file_e(Str path, int line, Str *err) {
     char p[4096];
     snprintf(p, sizeof p, "%.*s", (int)str_bytes(path), str_ptr(path));
     FILE *f = fopen(p, "rb");
-    if (!f) rt_panic(line, "cannot open '%s': %s", p, strerror(errno));
+    if (!f) RT_FAIL(err, line, NULL, "cannot open '%s': %s", p, strerror(errno));
     Str s = NULL;
     char buf[1 << 16];
     size_t n;
+    errno = 0;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0) sb_add(&s, buf, (int64_t)n);
+    int bad = ferror(f), e = errno;
     fclose(f);
+    if (bad) {
+        release_str(s);
+        RT_FAIL(err, line, NULL, "cannot read '%s': %s", p, e ? strerror(e) : "read failed");
+    }
     return s;
 }
+static inline Str rt_read_file(Str path, int line) { return rt_read_file_e(path, line, NULL); }
 
-static void rt_write_file(Str path, Str data, int line) {
+static bool rt_write_file_e(Str path, Str data, int line, Str *err) {
     char p[4096];
     snprintf(p, sizeof p, "%.*s", (int)str_bytes(path), str_ptr(path));
     FILE *f = fopen(p, "wb");
-    if (!f) rt_panic(line, "cannot write '%s': %s", p, strerror(errno));
-    fwrite(str_ptr(data), 1, (size_t)str_bytes(data), f);
-    fclose(f);
+    if (!f) RT_FAIL(err, line, false, "cannot write '%s': %s", p, strerror(errno));
+    size_t n = (size_t)str_bytes(data);
+    errno = 0;
+    bool ok = fwrite(str_ptr(data), 1, n, f) == n;
+    int e = errno;
+    if (fclose(f) != 0) {
+        ok = false;
+        if (!e) e = errno;
+    }
+    if (!ok) RT_FAIL(err, line, false, "cannot write '%s': %s", p, e ? strerror(e) : "write failed");
+    return true;
 }
+static inline void rt_write_file(Str path, Str data, int line) { (void)rt_write_file_e(path, data, line, NULL); }
 
 RT_NORETURN static void rt_user_panic(Str msg, int line) {
     rt_panic(line, "%.*s", (int)str_bytes(msg), str_ptr(msg));
@@ -1105,6 +1256,163 @@ static void rt_finish(void) {
     }
 #endif
 }
+
+/* ------------------------------------------------------------------ fixed-width numbers (v1) */
+
+/* Each integer type gets int's checked arithmetic at its own width, the wrapping operators, and
+   checked conversions from int (_i), u64 (_u) and float (_f, truncating) that report a value that
+   does not fit like any other failure: a runtime error, or an error value under `?` and `??`.
+   W is the unsigned type the wrapping operators compute in: never narrower than unsigned int, so
+   nothing is promoted to a signed int that could overflow. */
+#define RT_INT_TYPE(K, CT, W, BITS, SIGNED, LO, HI, RANGE)                                         \
+    static inline CT retain_##K(CT x) { return x; }                                                \
+    static inline void release_##K(CT x) { (void)x; }                                              \
+    static inline bool eq_##K(CT a, CT b) { return a == b; }                                       \
+    static inline int cmp_##K(CT a, CT b) { return (a > b) - (a < b); }                            \
+    static inline uint64_t hash_##K(CT x) { return hash_int((int64_t)x); }                        \
+    static inline int rt_fmtn_##K(char *b, CT v) {                                                  \
+        return (SIGNED || BITS < 64) ? rt_fmt_i64(b, (int64_t)v) : rt_fmt_u64(b, (uint64_t)v);     \
+    }                                                                                              \
+    static inline void print_##K(CT v) {                                                           \
+        char b[24];                                                                                \
+        rt_write(b, (size_t)rt_fmtn_##K(b, v));                                                     \
+    }                                                                                              \
+    static inline void str_##K(Str *sb, CT v) {                                                    \
+        char b[24];                                                                                \
+        sb_add(sb, b, rt_fmtn_##K(b, v));                                                           \
+    }                                                                                              \
+    static inline void repr_##K(Str *sb, CT v) { str_##K(sb, v); }                                 \
+    static inline Str to_str_##K(CT v) {                                                           \
+        char b[24];                                                                                \
+        return str_new(b, rt_fmtn_##K(b, v));                                                       \
+    }                                                                                              \
+    static inline CT rt_add_##K(CT a, CT b, int line) {                                            \
+        CT r;                                                                                      \
+        if (RT_UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_panic(line, #K " overflow in +");    \
+        return r;                                                                                  \
+    }                                                                                              \
+    static inline CT rt_sub_##K(CT a, CT b, int line) {                                            \
+        CT r;                                                                                      \
+        if (RT_UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_panic(line, #K " overflow in -");    \
+        return r;                                                                                  \
+    }                                                                                              \
+    static inline CT rt_mul_##K(CT a, CT b, int line) {                                            \
+        CT r;                                                                                      \
+        if (RT_UNLIKELY(__builtin_mul_overflow(a, b, &r))) rt_panic(line, #K " overflow in *");    \
+        return r;                                                                                  \
+    }                                                                                              \
+    static inline CT rt_floordiv_##K(CT a, CT b, int line) {                                       \
+        if (RT_UNLIKELY(b == 0)) rt_panic(line, "division by zero");                              \
+        if (!SIGNED) return (CT)(a / b);                                                           \
+        int64_t q = rt_floordiv((int64_t)a, (int64_t)b, line);                                     \
+        if (RT_UNLIKELY(q > (int64_t)(HI))) rt_panic(line, #K " overflow in //");                  \
+        return (CT)q;                                                                              \
+    }                                                                                              \
+    static inline CT rt_mod_##K(CT a, CT b, int line) {                                            \
+        if (RT_UNLIKELY(b == 0)) rt_panic(line, "modulo by zero");                                \
+        return SIGNED ? (CT)rt_mod((int64_t)a, (int64_t)b, line) : (CT)(a % b);                    \
+    }                                                                                              \
+    static CT rt_pow_##K(CT base, CT exp, int line) {                                              \
+        if (RT_UNLIKELY(exp < 0)) rt_panic(line, "negative exponent for an integer (use a float base)"); \
+        CT r = 1;                                                                                  \
+        bool over = false;                                                                         \
+        while (exp) {                                                                              \
+            if (exp & 1) over |= __builtin_mul_overflow(r, base, &r);                              \
+            exp = (CT)(exp >> 1);                                                                  \
+            if (exp) over |= __builtin_mul_overflow(base, base, &base);                            \
+            if (RT_UNLIKELY(over)) rt_panic(line, #K " overflow in **");                           \
+        }                                                                                          \
+        return r;                                                                                  \
+    }                                                                                              \
+    static inline CT rt_neg_##K(CT a, int line) {                                                  \
+        if (RT_UNLIKELY(a == (CT)(LO))) rt_panic(line, #K " overflow in negation");                \
+        return (CT)-a;                                                                             \
+    }                                                                                              \
+    static inline CT rt_abs_##K(CT a, int line) { return a < 0 ? rt_neg_##K(a, line) : a; }        \
+    static inline void rt_count_##K(int64_t n, int line) {                                         \
+        if (RT_UNLIKELY(n < 0 || n >= BITS))                                                       \
+            rt_panic(line, "shift count %lld out of range 0..%d", (long long)n, BITS - 1);         \
+    }                                                                                              \
+    static inline CT rt_shl_##K(CT a, int64_t n, int line) {                                       \
+        rt_count_##K(n, line);                                                                     \
+        CT r = (CT)((W)a << n);                                                                    \
+        if (RT_UNLIKELY((CT)(r >> n) != a)) rt_panic(line, #K " overflow in <<");                  \
+        return r;                                                                                  \
+    }                                                                                              \
+    static inline CT rt_shlw_##K(CT a, int64_t n, int line) {                                      \
+        if (RT_UNLIKELY(n < 0)) rt_panic(line, "shift count %lld is negative", (long long)n);      \
+        return n >= BITS ? (CT)0 : (CT)((W)a << n);                                                \
+    }                                                                                              \
+    static inline CT rt_shr_##K(CT a, int64_t n, int line) {                                       \
+        rt_count_##K(n, line);                                                                     \
+        return (CT)(a >> n);                                                                       \
+    }                                                                                              \
+    static inline CT rt_wadd_##K(CT a, CT b) { return (CT)((W)a + (W)b); }                         \
+    static inline CT rt_wsub_##K(CT a, CT b) { return (CT)((W)a - (W)b); }                         \
+    static inline CT rt_wmul_##K(CT a, CT b) { return (CT)((W)a * (W)b); }                         \
+    static inline CT rt_##K##_i(int64_t x, int line, Str *err) {                                   \
+        if (RT_UNLIKELY(SIGNED ? x < (int64_t)(LO) || x > (int64_t)(HI)                            \
+                               : x < 0 || (uint64_t)x > (uint64_t)(HI)))                           \
+            RT_FAIL(err, line, 0, "cannot convert %lld to " #K " (" RANGE ")", (long long)x);      \
+        return (CT)x;                                                                              \
+    }                                                                                              \
+    static inline CT rt_##K##_u(uint64_t x, int line, Str *err) {                                  \
+        if (RT_UNLIKELY(x > (uint64_t)(HI)))                                                       \
+            RT_FAIL(err, line, 0, "cannot convert %llu to " #K " (" RANGE ")", (unsigned long long)x); \
+        return (CT)x;                                                                              \
+    }                                                                                              \
+    static inline CT rt_##K##_f(double x, int line, Str *err) {                                    \
+        double t = trunc(x);                                                                       \
+        /* both bounds are exact doubles: (double)HI + 1 is a power of two */                     \
+        if (RT_UNLIKELY(!(t >= (double)(LO) && t < (double)(HI) + 1.0)))                           \
+            RT_FAIL(err, line, 0, "cannot convert %g to " #K " (" RANGE ")", x);                   \
+        return (CT)t;                                                                              \
+    }
+
+RT_INT_TYPE(i8, int8_t, uint32_t, 8, 1, INT8_MIN, INT8_MAX, "-128 to 127")
+RT_INT_TYPE(i16, int16_t, uint32_t, 16, 1, INT16_MIN, INT16_MAX, "-32768 to 32767")
+RT_INT_TYPE(i32, int32_t, uint32_t, 32, 1, INT32_MIN, INT32_MAX, "-2147483648 to 2147483647")
+RT_INT_TYPE(u8, uint8_t, uint32_t, 8, 0, 0, UINT8_MAX, "0 to 255")
+RT_INT_TYPE(u16, uint16_t, uint32_t, 16, 0, 0, UINT16_MAX, "0 to 65535")
+RT_INT_TYPE(u32, uint32_t, uint32_t, 32, 0, 0, UINT32_MAX, "0 to 4294967295")
+RT_INT_TYPE(u64, uint64_t, uint64_t, 64, 0, 0, UINT64_MAX, "0 to 18446744073709551615")
+
+/* int from u64 and float, for the same conversions */
+static inline int64_t rt_int_u(uint64_t x, int line, Str *err) {
+    if (RT_UNLIKELY(x > (uint64_t)INT64_MAX))
+        RT_FAIL(err, line, 0, "cannot convert %llu to int", (unsigned long long)x);
+    return (int64_t)x;
+}
+static inline int64_t rt_int_f(double x, int line, Str *err) { return rt_f2i_e(trunc(x), line, err); }
+static uint64_t rt_parse_u64_e(Str s, int64_t base, int line, Str *err) {
+    return rt_parse_bits(s, base, true, "u64", line, err);
+}
+
+static inline float retain_f32(float x) { return x; }
+static inline void release_f32(float x) { (void)x; }
+static inline bool eq_f32(float a, float b) { return a == b; }
+static inline int cmp_f32(float a, float b) { return (a > b) - (a < b); }
+static inline uint64_t hash_f32(float x) { return hash_float((double)x); }
+static inline void print_f32(float v) {
+    char b[48];
+    rt_write(b, (size_t)rt_fmt_real(b, (double)v, true));
+}
+static inline void str_f32(Str *sb, float v) {
+    char b[48];
+    sb_add(sb, b, rt_fmt_real(b, (double)v, true));
+}
+static inline void repr_f32(Str *sb, float v) { str_f32(sb, v); }
+static Str to_str_f32(float v) {
+    char b[48];
+    return str_new(b, rt_fmt_real(b, (double)v, true));
+}
+static inline float rt_fdiv_f32(float a, float b, int line) {
+    if (RT_UNLIKELY(b == 0.0f)) rt_panic(line, "division by zero");
+    return a / b;
+}
+/* `//` and `%` as for float, rounded to f32 */
+static inline float rt_ffloordiv_f32(float a, float b, int line) { return (float)rt_ffloordiv(a, b, line); }
+static inline float rt_fmod_f32(float a, float b, int line) { return (float)rt_fmod(a, b, line); }
 
 /* ------------------------------------------------------------------ primitive helpers */
 

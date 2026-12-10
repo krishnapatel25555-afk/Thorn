@@ -1,0 +1,3 @@
+# error: `area` belongs to module `mods.geo`: write `geo.area`
+use mods.geo
+print(area(geo.Dot))

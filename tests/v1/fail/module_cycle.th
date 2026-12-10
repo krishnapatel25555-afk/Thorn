@@ -1,0 +1,2 @@
+# error: modules use each other: mods.cyc_a uses mods.cyc_b uses mods.cyc_a
+use mods.cyc_a

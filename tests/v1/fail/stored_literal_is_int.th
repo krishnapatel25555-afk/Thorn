@@ -1,0 +1,4 @@
+# error: argument `y` of `f` must be u8 but got int
+f(y:u8)=y
+n=5
+print(f(n))

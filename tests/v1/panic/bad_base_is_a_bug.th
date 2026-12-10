@@ -1,0 +1,4 @@
+# panic: int() base must be between 2 and 36
+# A bad base is a bug in the program, not bad data, so `?` does not catch it.
+f(s)=int(s,99)?
+print(f("5"))

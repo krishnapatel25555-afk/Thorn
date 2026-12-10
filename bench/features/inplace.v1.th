@@ -1,0 +1,5 @@
+# A helper that changes a list: v1 passes it with `&`.
+add(&xs,v)=xs.push(v)
+xs=[]
+for i in range(20000):xs.add(i)
+print(len(xs),xs[-1])

@@ -1,0 +1,3 @@
+# error: `Circle` belongs to module `mods.geo`: write `geo.Circle`
+use mods.geo
+print(geo.area(Circle(1.0)))

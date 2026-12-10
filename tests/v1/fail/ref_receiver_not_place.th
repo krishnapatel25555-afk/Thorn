@@ -1,0 +1,4 @@
+# error: `&` needs a variable or a part of one
+add(&xs,v)=xs.push(v)
+mk()=[1]
+mk().add(2)

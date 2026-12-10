@@ -1,0 +1,19 @@
+num(s)=s.len>0&&s.chars.all{ord(_)>=48&&ord(_)<=57}
+val(s)=s.chars.fold(0){a,c->min(a*10+ord(c)-48,1000)}
+fmt(x)=[x>>24,(x>>16)&255,(x>>8)&255,x&255].map{str(_)}.join(".")
+solve(l)=
+ i=l.find("/")
+ if i<0:return "error: missing prefix"
+ a=l[:i]
+ ps=a.split(".")
+ ok=ps.len==4&&ps.all{num(_)&&val(_)<=255}
+ if !ok:return "error: bad address '{a}'"
+ p=l[i+1:]
+ if !(num(p)&&val(p)<=32):return "error: bad prefix '{p}'"
+ pv=val(p)
+ ip=ps.fold(0){x,q->x*256+val(q)}
+ n=1<<(32-pv)
+ net=ip//n*n
+ bc=net+n-1
+ "{fmt(net)} {fmt(bc)} {n}"
+for l in stdin.lines:print(solve(l))

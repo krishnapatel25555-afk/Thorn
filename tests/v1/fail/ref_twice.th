@@ -1,0 +1,7 @@
+# error: `p` is passed with `&` twice
+swap(&a,&b)=
+ t=a
+ a=b
+ b=t
+p=[1,2]
+swap(&p[0],&p[1])

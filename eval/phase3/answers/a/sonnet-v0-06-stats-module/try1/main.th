@@ -1,0 +1,14 @@
+# Thorn v0 has no modules, so everything lives in this one file
+type Summary(n,m,d,o)
+mean(xs)=sum(xs)/len(xs)
+median(xs)=
+ s=xs.sort
+ k=len(s)
+ k%2==1?float(s[k//2]):(s[k//2-1]+s[k//2])/2
+mode(xs)=xs.freq.items.sort{(-_[1],_[0])}[0][0]
+summary(xs)=Summary(len(xs),mean(xs),median(xs),mode(xs))
+for line in stdin.lines:
+ if len(line.trim)>0:
+  xs=line.split.map{int(_)}
+  r=summary(xs)
+  print("n={r.n} mean={r.m:.2f} median={r.d:.2f} mode={r.o}")

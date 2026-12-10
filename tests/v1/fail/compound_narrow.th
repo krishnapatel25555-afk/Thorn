@@ -1,0 +1,3 @@
+# error: this u8 cannot take an int value
+t:u8=0
+for x in [100,100]:t+=x

@@ -1,0 +1,4 @@
+# error: `&` goes before the parameter's name
+add(xs:&[int])=xs.push(1)
+ys=[1]
+add(&ys)

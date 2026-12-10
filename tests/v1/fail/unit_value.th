@@ -1,0 +1,4 @@
+# error: `check` returns no value: end it with `()`
+check(s):()!str=
+ int(s)?
+print(check("4"))

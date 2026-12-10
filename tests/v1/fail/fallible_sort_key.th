@@ -1,0 +1,3 @@
+# error: its `?` makes it return a result: give a fallback inside, `{int(_)??0}`
+xs=["2","1"]
+print(xs.sort{int(_)?})

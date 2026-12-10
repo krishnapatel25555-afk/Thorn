@@ -1,0 +1,3 @@
+# error: `/=` makes a float, which this u8 variable cannot hold
+x:u8=9
+x/=2

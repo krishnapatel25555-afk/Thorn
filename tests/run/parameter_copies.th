@@ -1,0 +1,59 @@
+# A function changes only its own copy of an argument, wherever in its body the change is written.
+# in an index of an assignment target
+f(xs,ys)=
+ xs[ys.pop()]=7
+ xs
+a=[1,2,3]
+b=[0,1]
+print(f(a,b),a,b)
+# in the header of a loop
+last(rows)=
+ t=0
+ for x in rows.pop():t+=x
+ t
+g=[[1,2],[3,4]]
+print(last(g),g)
+run()=
+ r=[[1,2],[3,4]]
+ kept=r
+ n=last(r)
+ n+kept.len+r.len
+print(run(),run())
+# in a block that is part of a larger expression (here the block's `int` becomes a `float`)
+half(q,c)=
+ x=0.5
+ x=if c:
+  q.pop()
+ else:
+  0
+ x
+h=[7,8,9]
+print(half(h,true),h)
+# a pattern or a loop in such a block that reuses a parameter's name
+pick(s,xs)=
+ n=0.5
+ n=match xs:
+  [s,_]:s.len
+  _:0
+ "{s}{n}"
+w="keep"
+print(pick(w,["ab","c"]),w)
+spell(c,on)=
+ n=0.5
+ n=if on:
+  k=0
+  for c in "abc":k+=1
+  k
+ else:
+  0
+ "{c}{n}"
+z="zz"
+print(spell(z,true),z)
+# a type that only such a block uses
+big=args.len>5
+y=0.5
+y=if big:
+ 1
+else:
+ [(1.5,"a"),(2.5,"b")].len
+print(y)

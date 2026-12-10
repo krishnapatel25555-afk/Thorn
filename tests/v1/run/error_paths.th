@@ -1,0 +1,59 @@
+# `?` leaving a function while temporaries, loop sources and owned values are live
+# (the golden harness also runs this under the debug allocator, which fails on any leak).
+type Bad=Short(n)|Words(ws)
+interp(xs)="a{xs[0]}b{xs[3]?}c{xs[1]}"
+lst(xs)=[xs[0]+"!",xs[1]+"?",xs[7]?]
+args(xs)=max(len(xs[0]+"x"),len(xs[5]?))
+loop(s)=
+ out=[]
+ for w in s.split():
+  out.push(w+(w[3]?))
+ out
+place(m,k)=
+ m[k[5]?]=[1,2]
+ m
+owned(xs)=
+ xs.push("more")
+ xs[9]?
+cond(xs)=
+ i=0
+ while (xs[i]?)!="stop":i+=1
+ i
+inner(xs)=
+ match len(xs):
+  0:Err(Short(0))
+  n:n>2?Err(Words(xs)):Ok(n)
+outer(xs)=
+ v=inner(xs)?
+ [v,v]
+borrowed(r)=
+ v=r?
+ v+"!"
+clo(xs)=
+ k="key"
+ f={x->len(k)+(xs[x]?)}
+ f(0)?+f(9)?
+ws=["ab","cd","ef"]
+print(interp(ws),interp(ws+["gh"]))
+print(lst(ws))
+print(args(ws))
+print(loop("abcd efgh"),loop("abcd ef"))
+print(place({"x":[0]},"abcdef"),place({"x":[0]},"abc"))
+print(owned(ws))
+print(cond(["a","stop"]),cond(["a","b"]))
+none:[str]=[]
+print(outer(none),outer(["a"]),outer(["a","b","c"]))
+no:str!str=Err("no")
+print(borrowed(Ok("x")),borrowed(no))
+print(clo([1,2]))
+# fallbacks on owned and borrowed results with managed values
+r=Ok("kept")
+print(r??"none",Err("e")??"none",(ws[1]??"z")+(ws[8]??"z"))
+nested=[Ok([1,2]),Err("x"),Ok([3])]
+tot=0
+for n in nested:
+ tot+=sum(n??[100])
+print(tot)
+type Rec(v:int!str,name)
+rs=[Rec(Ok(1),"a"),Rec(Err("no"),"b")]
+for x in rs:print(x,x.v??-1)

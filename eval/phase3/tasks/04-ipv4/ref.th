@@ -1,0 +1,20 @@
+dotted(v:u32)="{v>>24}.{(v>>16)&255}.{(v>>8)&255}.{v&255}"
+net(l)=
+ i=l.find("/")
+ if i<0:return Err("missing prefix")
+ ad=l[:i]
+ pr=l[i+1:]
+ ps=ad.split(".")
+ if ps.len!=4:return Err("bad address '{ad}'")
+ v:u32=0
+ for p in ps:
+  if !(p!=""&&p.isdigit):return Err("bad address '{ad}'")
+  v=(v<<8)|u32(u8(p)??return Err("bad address '{ad}'"))
+ n=int(pr)??-1
+ if !(pr!=""&&pr.isdigit&&n<=32):return Err("bad prefix '{pr}'")
+ m:u32=n==0?0:0xffffffff<<%(32-n)
+ "{dotted(v&m)} {dotted((v&m)|(m^0xffffffff))} {1<<(32-n)}"
+for l in stdin.lines:
+ match net(l):
+  Ok(r):print(r)
+  Err(e):print("error: {e}")

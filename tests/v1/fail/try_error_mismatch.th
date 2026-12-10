@@ -1,0 +1,6 @@
+# error: but this function's errors are str
+code(s)=s=="ok"?0:Err(7)
+f(s)=
+ if s=="":return Err("empty")
+ code(s)?
+print(f("ok"))

@@ -1,0 +1,15 @@
+# Like results, with small numbers: v1 results `i32!i32` and `u8!u8` (4- and 1-byte payloads).
+n=int(stdin.trim)
+f(x:i32):i32!i32=x%5==4?Err(x):Ok(x*%2)
+g(x:i32):i32!i32=
+ v=f(x)?
+ Ok(v+%1)
+h(x:u8):u8!u8=x%5==4?Err(x):Ok(x+%1)
+k(x:u8):u8!u8=
+ v=h(x)?
+ Ok(v*%3)
+s=0
+for i in range(n):
+ s+=int(g(i32(i%1000))??0)
+ s+=int(k(u8(i%200))??0)
+print(s)

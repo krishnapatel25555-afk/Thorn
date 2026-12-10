@@ -1,0 +1,75 @@
+skip(cs:[str],i:int):int=
+ while i<len(cs)&&cs[i]==" ":i+=1
+ i
+
+factor(cs:[str],i:int):(int,int)!str=
+ i=skip(cs,i)
+ if i>=len(cs):return Err("unexpected end")
+ c=cs[i]
+ if c.isdigit:
+  j=i
+  n=0
+  while j<len(cs)&&cs[j].isdigit:
+   n=n*10+int(cs[j])
+   j+=1
+  return (n,j)
+ if c=="-":
+  r=factor(cs,i+1)?
+  return (-r[0],r[1])
+ if c=="(":
+  r=expr(cs,i+1)?
+  j=skip(cs,r[1])
+  if j>=len(cs):return Err("unexpected end")
+  d=cs[j]
+  if d!=")":return Err("unexpected '{d}' at {j+1}")
+  return (r[0],j+1)
+ Err("unexpected '{c}' at {i+1}")
+
+term(cs:[str],i:int):(int,int)!str=
+ r=factor(cs,i)?
+ v=r[0]
+ j=r[1]
+ while true:
+  k=skip(cs,j)
+  if k>=len(cs):break
+  c=cs[k]
+  if c!="*"&&c!="/":break
+  t=factor(cs,k+1)?
+  if c=="*":
+   v=v*t[0]
+  else:
+   if t[0]==0:return Err("division by zero")
+   v=v//t[0]
+  j=t[1]
+ (v,j)
+
+expr(cs:[str],i:int):(int,int)!str=
+ r=term(cs,i)?
+ v=r[0]
+ j=r[1]
+ while true:
+  k=skip(cs,j)
+  if k>=len(cs):break
+  c=cs[k]
+  if c!="+"&&c!="-":break
+  t=term(cs,k+1)?
+  if c=="+":
+   v=v+t[0]
+  else:
+   v=v-t[0]
+  j=t[1]
+ (v,j)
+
+top(line:str):int!str=
+ cs=line.chars
+ r=expr(cs,0)?
+ k=skip(cs,r[1])
+ if k<len(cs):
+  c=cs[k]
+  return Err("unexpected '{c}' at {k+1}")
+ r[0]
+
+for line in stdin.lines:
+ match top(line):
+  Ok(v):print(v)
+  Err(e):print("error: "+e)

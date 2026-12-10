@@ -1,0 +1,4 @@
+# error: drop `n=` to return the value (an error still returns first); or, if `check` only checks, declare that it returns no value: `check(..):()!str=`
+check(s)=
+ n=int(s)?
+print(check("4"))

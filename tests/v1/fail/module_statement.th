@@ -1,0 +1,2 @@
+# error: a module only defines functions, types and top-level values
+use mods.stmt

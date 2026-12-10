@@ -1,0 +1,6 @@
+# error: `shapes` in `shapes.Circle` is not a module this file uses
+use mods.geo
+kind(s)=match s:
+ shapes.Circle(r):r
+ _:0.0
+print(kind(geo.Circle(1.0)))

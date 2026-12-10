@@ -1,0 +1,7 @@
+# A helper that changes a list: v0 passes the list in and returns it.
+add(xs,v)=
+ xs.push(v)
+ xs
+xs=[]
+for i in range(20000):xs=add(xs,i)
+print(len(xs),xs[-1])

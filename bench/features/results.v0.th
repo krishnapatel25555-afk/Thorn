@@ -1,0 +1,11 @@
+# A failure passed up through two calls: v0 returns a sentinel and checks it at each level.
+n=int(stdin.trim)
+f(x)=x%5==4?-1:x*2
+g(x)=
+ v=f(x)
+ v<0?-1:v+1
+s=0
+for i in range(n):
+ r=g(i)
+ s+=r<0?0:r
+print(s)

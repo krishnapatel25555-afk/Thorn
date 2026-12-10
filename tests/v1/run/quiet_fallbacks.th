@@ -1,0 +1,35 @@
+# `??` drops the error, so a failure under it builds no message (RT_QUIET in the runtime). Every
+# kind of recoverable failure, under `??` and under `match`, which keeps the message.
+ws=["12","x7"," 8 ","300","-1","2.5"]
+for w in ws:print(int(w)??-99,float(w)??-99.0,u8(w)??9,i8(w)??9,u64(w)??7)
+neg=-1
+print(int(2.9)??0,int(1e300)??-9,u8(3.7)??0,u8(300.0)??1,u8(neg)??2)
+print(int("ff",16)??0,int("fg",16)??-2)
+xs=[10,20]
+print(xs[1]??0,xs[2]??-1,xs[-3]??-2)
+m={"a":[1]}
+print(m["a"]??[],m["b"]??[0])
+s="hey"
+print(s[0]??"?",s[5]??"?")
+print(read("/nonexistent/thorn-test")??"missing")
+n=0
+for w in ws:
+ v=int(w)??continue
+ n+=v
+print(n)
+small(ws)=
+ t=0
+ for w in ws:
+  v=u8(w)??return -1
+  t+=int(v)
+ t
+print(small(["1","2"]),small(["1","300","2"]))
+num(w):int!str=int(w)?
+for w in ["5","x"]:
+ match num(w):
+  Ok(v):print("ok",v)
+  Err(e):print("err",e)
+get(m,k):[int]!str=m[k]?
+match get(m,"zz"):
+ Ok(l):print(l)
+ Err(e):print(e)

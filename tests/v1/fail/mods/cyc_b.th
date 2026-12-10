@@ -1,0 +1,2 @@
+use mods.cyc_a
+b()=2

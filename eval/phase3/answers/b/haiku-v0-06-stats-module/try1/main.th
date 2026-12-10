@@ -1,0 +1,26 @@
+type Summary(n,avg,med,top)
+
+mean(xs)=xs.sum/xs.len
+
+median(xs)=
+ s=xs.sort
+ h=s.len//2
+ s.len%2==1?float(s[h]):(s[h-1]+s[h])/2
+
+mode(xs)=
+ o=0
+ k=0
+ for v,c in xs.freq.items:
+  if c>k||(c==k&&v<o):
+   o=v
+   k=c
+ o
+
+summary(xs)=Summary(xs.len,mean(xs),median(xs),mode(xs))
+
+for l in stdin.lines:
+ t=l.trim
+ if t.len==0:continue
+ xs=t.split.map{int(_)}
+ r=summary(xs)
+ print("n={r.n} mean={r.avg:.2f} median={r.med:.2f} mode={r.top}")

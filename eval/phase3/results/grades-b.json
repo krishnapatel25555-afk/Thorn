@@ -1,0 +1,514 @@
+[
+ {
+  "trial": "haiku-v0-01-ledger",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "01-ledger",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 321.14
+ },
+ {
+  "trial": "haiku-v0-02-rpn",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "02-rpn",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 365.86
+ },
+ {
+  "trial": "haiku-v0-03-checksums",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "03-checksums",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 205.43
+ },
+ {
+  "trial": "haiku-v0-04-ipv4",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "04-ipv4",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   false,
+   false
+  ],
+  "failure": "compile: main.th:9:15: error: expected `:` after the condition, found `or`\n9 |  if len(q)!=4 or !q.all{_.isdigit() and len(_)<=3 and int(_)<=255}:return \"error: bad address '{a}'\"\n  |               ^^",
+  "passed": false,
+  "tokens": 224.86
+ },
+ {
+  "trial": "haiku-v0-04-ipv4",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "04-ipv4",
+  "try": 2,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 224.86
+ },
+ {
+  "trial": "haiku-v0-05-events",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "05-events",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 222.57
+ },
+ {
+  "trial": "haiku-v0-06-stats-module",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "06-stats-module",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 185.86
+ },
+ {
+  "trial": "haiku-v0-07-expressions",
+  "model": "haiku",
+  "spec": "v0",
+  "task": "07-expressions",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 592.14
+ },
+ {
+  "trial": "haiku-v1-01-ledger",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "01-ledger",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 329.86
+ },
+ {
+  "trial": "haiku-v1-02-rpn",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "02-rpn",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   false,
+   false
+  ],
+  "failure": "compile: main.th:5:11: error: expected end of line, found `if`\n5 |   d=t[1:] if t[0]==\"-\" else t\n  |           ^^",
+  "passed": false,
+  "tokens": 350.71
+ },
+ {
+  "trial": "haiku-v1-02-rpn",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "02-rpn",
+  "try": 2,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   false,
+   false
+  ],
+  "failure": "compile: main.th:30:18: error: expected `)` or `,`, found `if`\n30 |     st.push(a//b if t==\"/\" else a%b)\n   |                  ^^",
+  "passed": false,
+  "tokens": 350.29
+ },
+ {
+  "trial": "haiku-v1-03-checksums",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "03-checksums",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 216.0
+ },
+ {
+  "trial": "haiku-v1-04-ipv4",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "04-ipv4",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 256.86
+ },
+ {
+  "trial": "haiku-v1-05-events",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "05-events",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 208.71
+ },
+ {
+  "trial": "haiku-v1-06-stats-module",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "06-stats-module",
+  "try": 1,
+  "files": [
+   "main.th",
+   "stats.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 186.29
+ },
+ {
+  "trial": "haiku-v1-07-expressions",
+  "model": "haiku",
+  "spec": "v1",
+  "task": "07-expressions",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 476.57
+ },
+ {
+  "trial": "sonnet-v0-01-ledger",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "01-ledger",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 346.86
+ },
+ {
+  "trial": "sonnet-v0-02-rpn",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "02-rpn",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 373.57
+ },
+ {
+  "trial": "sonnet-v0-03-checksums",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "03-checksums",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 149.14
+ },
+ {
+  "trial": "sonnet-v0-04-ipv4",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "04-ipv4",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 277.0
+ },
+ {
+  "trial": "sonnet-v0-05-events",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "05-events",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 217.0
+ },
+ {
+  "trial": "sonnet-v0-06-stats-module",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "06-stats-module",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 194.86
+ },
+ {
+  "trial": "sonnet-v0-07-expressions",
+  "model": "sonnet",
+  "spec": "v0",
+  "task": "07-expressions",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 655.14
+ },
+ {
+  "trial": "sonnet-v1-01-ledger",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "01-ledger",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 357.29
+ },
+ {
+  "trial": "sonnet-v1-02-rpn",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "02-rpn",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 346.43
+ },
+ {
+  "trial": "sonnet-v1-03-checksums",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "03-checksums",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 156.86
+ },
+ {
+  "trial": "sonnet-v1-04-ipv4",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "04-ipv4",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 279.57
+ },
+ {
+  "trial": "sonnet-v1-05-events",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "05-events",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 199.29
+ },
+ {
+  "trial": "sonnet-v1-06-stats-module",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "06-stats-module",
+  "try": 1,
+  "files": [
+   "main.th",
+   "stats.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 198.43
+ },
+ {
+  "trial": "sonnet-v1-07-expressions",
+  "model": "sonnet",
+  "spec": "v1",
+  "task": "07-expressions",
+  "try": 1,
+  "files": [
+   "main.th"
+  ],
+  "tests": [
+   true,
+   true
+  ],
+  "failure": null,
+  "passed": true,
+  "tokens": 561.57
+ }
+]

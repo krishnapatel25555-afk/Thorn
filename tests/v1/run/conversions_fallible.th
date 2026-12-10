@@ -1,0 +1,9 @@
+# Every conversion call can be caught, even one that cannot fail for its argument, so one generic
+# function serves every type it is called with.
+num(x)=int(x)??0
+x:u8=3
+n=7
+print(num("5"),num(n),num("x"),num(2.5),num(x),float(x)??0.0,float(n)??0.0,u8(n)??9,u8(300+n)??9)
+match int(n):
+ Ok(v):print("ok",v)
+ Err(e):print(e)

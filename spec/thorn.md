@@ -1,8 +1,9 @@
-# Thorn v0
+# Thorn v1
 
 Thorn is a statically typed, compiled language designed for AI authors. Programs are dense, types are
 inferred, values never alias, and the compiler emits native code through C. This document is the whole
-language: an AI that reads it should be able to write correct Thorn.
+language: an AI that reads it should be able to write correct Thorn. (Until v1 is the default, compile
+with `--v1`.)
 
 ## Shape of a program
 
@@ -26,6 +27,7 @@ for w,n in c.items.sort{(-_[1],_[0])}[:10]:print(w,n)
 |---|---|---|
 | `int` | `42` `-7` `0xff` `1_000` | 64-bit; overflow is a runtime error |
 | `float` | `3.14` `1e-9` | 64-bit IEEE |
+| `i8` `i16` `i32` `u8` `u16` `u32` `u64` `f32` | `x:u8=200` `u8(n)` | fixed width (`int` is `i64`, `float` is `f64`) |
 | `bool` | `true` `false` | |
 | `str` | `"hi {name} {x:.2f}"` | UTF-8, immutable; `{expr}` interpolates; a brace that cannot start an expression (`"{"`, `"{}"`, `"}"`) is literal, as are `{{` `}}` |
 | `[T]` list | `[1,2,3]` `[]` `[0]*n` | growable |
@@ -34,17 +36,22 @@ for w,n in c.items.sort{(-_[1],_[0])}[:10]:print(w,n)
 | tuple | `(a,b)` | `t[0]` with a literal index |
 | record | `type P(x,y)` → `P(1,2)` | fields `p.x`; field types inferred or written `type P(x:float,y:float)` |
 | enum | `type E=A(n)\|B` → `A(3)` `B` | variants are capitalised; matched with `match` |
-| function | `{_*2}` `{a,b->a+b}` `f` | lambdas capture by value |
+| result `T!E` | `Ok(v)` `Err(e)` | a value or an error; see Errors |
+| function `A->R` | `{_*2}` `{a,b->a+b}` `f` | `(A,B)->R` takes two; `()` is "no value"; lambdas capture by value |
 
 Types are inferred everywhere. Annotations are optional (`f(n:int):int=...`, `type P(x:float)`,
 `xs:[int]=[]`) and only needed when inference has nothing to go on.
 
-**Values never alias.** Assignment, argument passing and storing copy the *value*; mutation through
-one name is never visible through another. Copies are O(1) (reference counted, copy on write), and a
-value with a single owner is mutated in place. There is no null, no pointer, no garbage collector.
+**Values never alias.** Assignment, argument passing, `for` loops and storing copy the *value*;
+mutation through one name is never visible through another. Copies are O(1) (reference counted, copy
+on write), and a value with a single owner is mutated in place. There is no null, no pointer, no
+garbage collector.
 
-An integer literal becomes a `float` if it meets one (`t=0;t+=1.5` makes `t` a float). `int` mixed
-with `float` in arithmetic gives `float`.
+**Numbers.** A literal takes the number type it meets and must fit in it (`b:u8=200;b+1`). Stored in a
+variable without a type, or returned, it is an `int`, or a `float` once it meets one (`t=0;t+=1.5`).
+Mixed types widen to whichever of the two holds every value of both (`u8+i32` is `i32`, `i32*float` and
+`int*float` are `float`); other mixes are errors: convert with `T(x)`, which checks the range at run
+time (`f32(x)` and `float(x)` round). `sum` adds narrower integers in `int`.
 
 ## Operators
 
@@ -56,20 +63,22 @@ From loosest to tightest:
 | `\|\|` | logical or (short-circuit) |
 | `&&` | logical and |
 | `== != < > <= >= in !in` | comparison, membership (`x in xs`, `k in m`, `"ab" in s`) |
-| `\|` `^` `&` `<< >>` | bitwise (ints) |
+| `\|` `^` `&` `<< >>` | bitwise (integers) |
 | `+ -` | add, subtract, concatenate (`str`, list) |
 | `* / // %` | `/` always gives float; `//` floors; `%` has the divisor's sign; `s*n`, `xs*n` repeat |
 | `-x` `!x` | negation, logical not |
 | `**` | power (right-associative) |
-| `f(x)` `a[i]` `a[i:j]` `a.f` `a.f{...}` | call, index (negative counts from the end), slice, method |
+| `x??y` | `y` when `x` fails (see Errors) |
+| `f(x)` `a[i]` `a[i:j]` `a.f` `a.f{...}` `x?` | call, index (negative counts from the end), slice, method, pass an error up |
 
-`==` compares values structurally (lists, tuples, records, enums). `<` orders numbers, strings,
+`==` compares values structurally (lists, tuples, records, enums, results). `<` orders numbers, strings,
 tuples and lists lexicographically. Conditions must be `bool`, or a value tested for "non-empty /
 non-zero" (`if xs:`, `while n:`).
 
-For floats, `//` and `%` use a matched quotient and remainder. For example, `1.0//0.1` gives
-`9.0`, not the floor of the separately rounded `1.0/0.1`. Checked operations still run when
-their result is unused.
+Integer overflow, a shift past the type's width and division by zero are runtime errors; `+% -% *% <<%`
+wrap around instead. For floats, `//` and `%` use a matched quotient and remainder. For example,
+`1.0//0.1` gives `9.0`, not the floor of the separately rounded `1.0/0.1`. Checked operations still run
+when their result is unused.
 
 ## Statements
 
@@ -77,6 +86,7 @@ their result is unused.
 x=1                      # define or assign a local
 x+=2                     # also -= *= /= //= %=
 a,b=b,a%b                # tuple assignment
+xs[i],xs[j]=xs[j],xs[i]  # places too
 n,w=line.split           # unpack a list (it must hold exactly that many items)
 p.x=3;xs[0]=4;m[k]+=1    # assign into a record, list or map (m[k] op= v starts from 0, "", [] ...)
 if x>0:print("pos")
@@ -94,16 +104,19 @@ function, top-level variables can be read but not assigned.
 ## Functions
 
 ```
-sq(x)=x*x                          # one-line body
+sq(x)=x*x                          # one-line body: an expression or a statement
 gcd(a,b)=                          # block body: its last expression is the result
  while b:a,b=b,a%b
  a
 fib(n:int):int=n<2?n:fib(n-1)+fib(n-2)
+add(&xs,v)=xs.push(v)              # changes the caller's list: add(&ys,1) or ys.add(1)
 ```
 
 Parameters without annotations are generic: each distinct combination of argument types gets its own
-compiled copy (no runtime cost). Arguments are values; to change a caller's variable, return the new
-value (`xs=add(xs,v)`), which is done in place when the caller's copy is the only one.
+compiled copy (no runtime cost). Arguments are values, so a function changes only its own copy. A `&`
+parameter changes the caller's variable in place instead; its argument is a variable or part of one,
+marked `&` (`add(&p.xs,1)`, `swap(&a,&b)`) or written before the method (`ys.add(1)`). `xs=f(xs)` also
+works in place when the caller's copy is the only one.
 
 **Method syntax.** `a.f(b)` means `f(a,b)`, and `a.f` means `f(a)` when `f` is not a field of `a`.
 A trailing lambda is the last argument: `xs.map{_*2}` is `map(xs,{_*2})`, `xs.fold(0){a,x->a+x}` is
@@ -113,7 +126,13 @@ to right, before the method arguments.
 
 **Lambdas.** `{_*2}` takes one argument named `_` (the innermost lambda's). `{a,b->a+b}` names its
 parameters. `{print(1)}` takes none. A named function can be passed directly: `xs.map(sq)`. Any
-function value can be called: `mk(2)(7)`, `fs[0](x)`, `{_(10)}`.
+function value can be called: `mk(2)(7)`, `fs[0](x)`, `{_(10)}`, and `b.on(x)` calls the function in
+field `on` of `b`.
+
+**Function values.** Functions with the same parameter and result types share one type, so different
+functions can share a list, map, field or variable: `ops={"+":{a,b->a+b},"-":{a,b->a-b}}` then
+`ops[op](x,y)`. Write the type when nothing else shows the parameters: `fs:[int->int]=[]`,
+`type Btn(label,on:str->())`. A function that never meets another is called directly.
 
 ## Types and matching
 
@@ -127,10 +146,24 @@ area(s)=match s:
 ```
 
 `match` arms are `pattern:expr` or `pattern:` followed by a block. Patterns: a variant with
-sub-patterns `Rect(w,_)`, a literal (`0`, `"add"`, `true`), alternatives `"+"|"-"` (without names), a
-tuple `(a,b)`, a list of exactly that many items `["go",d]`, a name (binds anything), or `_`. A match over an enum must cover every variant; other matches need `_`.
+sub-patterns `Rect(w,_)` or `Ok(v)`, a literal (`0`, `"add"`, `true`), alternatives `"+"|"-"` (without
+names), a tuple `(a,b)`, a list of exactly that many items `["go",d]`, a name (binds anything), or `_`.
+A match over an enum or result must cover every variant; other matches need `_`.
 `match` and `if/else` blocks produce a value when used as a function's last statement or as the right
 side of an assignment.
+
+## Modules
+
+```
+use geo                  # geo.th, next to the main file
+use util.text as t       # util/text.th
+print(geo.area(geo.Circle(1.0)),t.shout("hi"))
+```
+
+A module holds only definitions and top-level values, named outside it as `geo.area`, `geo.Circle`.
+Names starting with `_` are private, and a module's values are constants. Functions of the module
+that defines a type are methods of that type everywhere (`c.area`). Modules cannot use each other in a
+cycle.
 
 ## Built-in functions
 
@@ -139,7 +172,7 @@ All are called as functions or methods. `xs` list, `s` string, `m` map, `st` set
 | area | functions |
 |---|---|
 | I/O | `print(a,b,...)` (space-separated, newline), `stdin` (all of standard input), `args`, `read(path)`, `write(path,s)`, `exit(code)`, `panic(msg)` |
-| conversion | `int(x)` (parses str, truncates float), `float(x)`, `str(x)`, `ord(s)`, `chr(n)` |
+| conversion | `int(x)` (parses str, truncates float), `int(s,base)`, `float(x)`, `u8(x)` and the other number types, `str(x)`, `ord(s)`, `chr(n)` |
 | math | `abs` `min(a,b)` `max(a,b)` `sqrt` `floor` `ceil` `round` `sin` `cos` `atan2` `exp` `log` `pi` |
 | list | `len` `push(x)` `pop` `pop(i)` `insert(i,x)` `sum` `min` `max` `sort` `rev` `range(n)` `range(a,b)` `range(a,b,step)` `enumerate` `zip(ys)` `join(sep)` `find(x)` `count(x)` `uniq` `flat` `transpose` `heappush(x)` `heappop` (min-heap) |
 | with a lambda | `map{f}` `filter{f}` `fold(init){a,x->..}` `any{f}` `all{f}` `count{f}` `sum{f}` `min{f}` `max{f}` (element with the smallest/largest key) `sort{key}` `group{key}` (map key → list) `find{f}` (index or -1) |
@@ -161,9 +194,32 @@ Format specs inside `{}` follow Python: `{x:.2f}` `{n:>5}` `{n:05}` `{n:x}` `{n:
 
 ## Errors
 
-Compile-time: unknown names, type mismatches, wrong argument counts, non-exhaustive `match`, mutation of
-a temporary. Each error names the file, line and column and says how to fix it.
+A function that can fail returns a result `T!E`: `Ok(v)` or `Err(e)`, where the error `e` is any type,
+often `str` or an enum. A plain value returned from it means `Ok`.
 
-Run-time (the program stops with a message and exit code 101): index out of range, missing map key,
-invalid number in `int()`/`float()`, division by zero, integer overflow, `pop` from an empty list.
-These failures are defined by the language rather than left to the C compiler. The test suite exercises this contract; it is not a proof that the implementation has no bugs.
+```
+port(s)=
+ n=int(s)?                       # an Err here is returned from port at once
+ n<1||n>65535?Err("port {n} out of range"):n
+p=port(a)??80                    # 80 if port(a) fails
+for w in ws:
+ n=int(w)??continue              # also ??break, ??return x
+match port(s):
+ Ok(v):print(v)
+ Err(e):print("bad:",e)
+```
+
+`?`, `??` and `match` also catch these failures, as `Err(str)`: the conversions `int` `float` `u8`...,
+`xs[i]` `s[i]` `m[k]` out of range or missing, and `read` `write`. Each catches only the operation it
+follows (`(m[k]??[])[i]??0`), or the error of a stored result (`rs[i]??0`; a bad `i` panics). A
+result, or a list of them, cannot be ignored (write `f(x)?`).
+`?` in top-level code stops the program with exit code 1. Write `f(s):int!str=...` when inference
+cannot tell, and `()!str` when there is no value.
+
+Without `?`, `??` or `match`, those failures stop the program with a message and exit code 101, as
+bugs do: division by zero, integer overflow, `pop` from an empty list, `panic(msg)`. These failures are
+defined by the language rather than left to the C compiler. The test suite exercises this contract; it
+is not a proof that the implementation has no bugs.
+
+Compile-time errors (unknown names, type mismatches, wrong argument counts, non-exhaustive `match`,
+mutation of a temporary) name the file, line and column and say how to fix it.

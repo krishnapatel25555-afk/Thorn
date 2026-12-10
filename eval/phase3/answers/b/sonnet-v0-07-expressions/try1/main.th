@@ -1,0 +1,77 @@
+sk(cs:[str],i:int):int=
+ j=i
+ while j<len(cs)&&cs[j]==" ":j+=1
+ j
+
+factor(cs:[str],i:int):[int]=
+ j=sk(cs,i)
+ if j>=len(cs):return [0,j,1]
+ c=cs[j]
+ if c.isdigit:
+  v=0
+  while j<len(cs)&&cs[j].isdigit:
+   v=v*10+int(cs[j])
+   j+=1
+  return [v,j,0]
+ if c=="-":
+  r=factor(cs,j+1)
+  if r[2]!=0:return r
+  return [-r[0],r[1],0]
+ if c=="(":
+  r=expr(cs,j+1)
+  if r[2]!=0:return r
+  k=sk(cs,r[1])
+  if k>=len(cs):return [0,k,1]
+  if cs[k]==")":return [r[0],k+1,0]
+  return [0,k,2]
+ [0,j,2]
+
+term(cs:[str],i:int):[int]=
+ r=factor(cs,i)
+ if r[2]!=0:return r
+ v=r[0]
+ j=r[1]
+ while true:
+  k=sk(cs,j)
+  if k>=len(cs):return [v,k,0]
+  c=cs[k]
+  if c!="*"&&c!="/":return [v,k,0]
+  q=factor(cs,k+1)
+  if q[2]!=0:return q
+  if c=="*":
+   v*=q[0]
+  else:
+   if q[0]==0:return [0,k,3]
+   v//=q[0]
+  j=q[1]
+ [v,j,0]
+
+expr(cs:[str],i:int):[int]=
+ r=term(cs,i)
+ if r[2]!=0:return r
+ v=r[0]
+ j=r[1]
+ while true:
+  k=sk(cs,j)
+  if k>=len(cs):return [v,k,0]
+  c=cs[k]
+  if c!="+"&&c!="-":return [v,k,0]
+  q=term(cs,k+1)
+  if q[2]!=0:return q
+  if c=="+":
+   v+=q[0]
+  else:
+   v-=q[0]
+  j=q[1]
+ [v,j,0]
+
+for line in stdin.lines:
+ cs=line.chars
+ r=expr(cs,0)
+ if r[2]==0:
+  k=sk(cs,r[1])
+  if k<len(cs):r=[0,k,2]
+ if r[2]==0:print(r[0])
+ elif r[2]==1:print("error: unexpected end")
+ elif r[2]==3:print("error: division by zero")
+ else:print("error: unexpected '{cs[r[1]]}' at {r[1]+1}")

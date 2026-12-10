@@ -1,0 +1,3 @@
+# error: Thorn writes `lambda x: e` as `{x->e}`
+f=lambda x: x*2
+print(f(2))

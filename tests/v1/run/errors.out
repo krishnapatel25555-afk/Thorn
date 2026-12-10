@@ -1,0 +1,26 @@
+Ok(14)
+Err("invalid number for int(): 'x'")
+err invalid number for int(): 'x'
+any ok
+12 -7 -1 2.5 0.5
+20 30 0 0
+1 7
+é ?
+got 5
+got 7
+item 10
+item 20
+item 30
+Err('zero') Ok(2)
+none
+Ok(80) Err("bad port 'http'") Err('port 70000 out of range')
+Ok(2) Err('odd')
+Ok(()) Err('negative')
+true false
+[Ok(1), Err("invalid number for int(): 'x'"), Ok(3)]
+[Err("invalid number for int(): 'x'"), Ok(3)]
+skip: invalid number for int(): 'x'
+[1, 3]
+Ok(3) Err('below zero')
+Ok('hi de;hi c;hi de;') Err('index 1 out of range (length 1)')
+Ok(()) Err("invalid number for int(): 'x'")

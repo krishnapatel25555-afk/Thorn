@@ -1,0 +1,8 @@
+# 32-bit FNV-1a hashing: v1 uses `u32` and the wrapping multiply `*%`.
+n=int(stdin.trim)
+bs=[]
+for i in range(100000):bs.push(i*7919%251)
+h:u32=2166136261
+for r in range(n):
+ for b in bs:h=(h^u32(b))*%16777619
+print(h)

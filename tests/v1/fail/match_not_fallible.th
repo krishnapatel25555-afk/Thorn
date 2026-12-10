@@ -1,0 +1,4 @@
+# error: `match` needs something that can fail, but this is int
+match 5:
+ Ok(v):print(v)
+ Err(e):print(e)

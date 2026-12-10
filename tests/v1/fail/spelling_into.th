@@ -1,0 +1,4 @@
+# error: Thorn writes this as a conversion: `int(x)`
+a:u8=200
+b:int=a.into()
+print(b)

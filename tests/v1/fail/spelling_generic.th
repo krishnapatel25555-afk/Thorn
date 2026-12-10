@@ -1,0 +1,2 @@
+# error: Thorn writes types without `<...>`: `int!str` for a result
+f(s):Result<int,str>=int(s)?

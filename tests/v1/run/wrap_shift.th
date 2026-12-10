@@ -1,0 +1,9 @@
+# `<<%` multiplies by 2^n and wraps: the bits shifted out are dropped, and a count of the
+# width or more gives 0, so `(1<<%k)-%1` is a mask of k ones up to the full width.
+x:u32=1
+k=32
+print(x<<%31,x<<%k,x<<%40,(x<<%k)-%1)
+y=3
+print(y<<%63,y<<%64,y<<%200,1<<%64)
+b:u8=255
+print(b<<%7,b<<%8)

@@ -1,0 +1,30 @@
+# `x=f(x,..)` hands x over to f. A later argument that leaves the statement must leave x whole.
+add(xs,v)=
+ xs.push(v)
+ xs
+nums(ws)=
+ xs=[]
+ for w in ws:xs=add(xs,int(w)??continue)
+ xs
+print(nums(["1","2","x","3"]))
+upto(ws)=
+ xs=["start"]
+ for w in ws:xs=add(xs,"n{int(w)??break}")
+ xs
+print(upto(["1","2","x","3"]))
+late(ws)=
+ xs=[0]
+ for w in ws:
+  if w=="go":return add(xs,int(w)??continue)
+  xs.push(xs.len)
+ xs
+print(late(["a","go","b"]))
+# a failure passed up with `?` still releases what was handed over
+tag(s,n)=
+ s+="{n}"
+ s
+all(ws)=
+ s="got"
+ for w in ws:s=tag(s,int(w)?)
+ s
+print(all(["1","2"])??"none",all(["1","x"])??"none")

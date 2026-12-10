@@ -1,0 +1,3 @@
+# error: `&` needs a variable or a part of one
+add(&xs,v)=xs.push(v)
+add(&[1,2],3)

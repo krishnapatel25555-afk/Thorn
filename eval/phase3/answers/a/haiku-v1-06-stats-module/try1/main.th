@@ -1,0 +1,6 @@
+# per-line statistics over whitespace-separated integers
+use stats
+for l in stdin.lines:
+ xs=l.split.map{int(_)}
+ s=stats.summary(xs)
+ print("n={s.n} mean={s.mean:.2f} median={s.median:.2f} mode={s.mode}")

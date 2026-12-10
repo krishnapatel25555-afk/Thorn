@@ -1,0 +1,23 @@
+# ledger: account balances from commands
+b:{str:int}={}
+for i,l in stdin.lines.enumerate:
+ if l.trim=="":continue
+ f=l.split
+ c=f[0]
+ n=len(f)
+ q=c=="open"?2:c=="transfer"?4:(c=="deposit"||c=="withdraw")?3:0
+ e=""
+ if q==0:e="unknown command '{c}'"
+ elif n!=q:e="wrong number of fields"
+ elif c!="open"&&!(f[-1].isdigit&&int(f[-1])>0):e="bad amount '{f[-1]}'"
+ elif c=="open"&&f[1] in b:e="account {f[1]} exists"
+ elif c=="transfer"&&f[1]!in b:e="no account {f[1]}"
+ elif c=="transfer"&&f[2]!in b:e="no account {f[2]}"
+ elif c!="open"&&c!="transfer"&&f[1]!in b:e="no account {f[1]}"
+ elif (c=="withdraw"||c=="transfer")&&b[f[1]]<int(f[-1]):e="{f[1]} has only {b[f[1]]}"
+ if e!="":print("line {i+1}: {e}")
+ elif c=="open":b[f[1]]=0
+ elif c=="deposit":b[f[1]]+=int(f[-1])
+ elif c=="withdraw":b[f[1]]-=int(f[-1])
+ else:b[f[1]]-=int(f[-1]);b[f[2]]+=int(f[-1])
+for k in b.keys.sort:print(k,b[k])

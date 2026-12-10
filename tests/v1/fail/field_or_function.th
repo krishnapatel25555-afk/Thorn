@@ -1,0 +1,6 @@
+# error: `.on(..)` could call the function in field `on` of `B` or the function `on`
+# v0 read `b.on(5)` as `on(b,5)`; v1 calls a function held in field `on`, so both readings are refused
+type B(n,on)
+on(b,x)=x+1
+b=B(1,{_*2})
+print(b.on(5))

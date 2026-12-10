@@ -1,0 +1,5 @@
+# error: Thorn passes an error up with `?` after the call
+f(s):int!str=int(s)?
+g(s):int!str=
+ v=try f(s)
+ v+1

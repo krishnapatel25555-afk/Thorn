@@ -1,0 +1,13 @@
+for l in stdin.lines:
+ h=2166136261;a=1;b=0;c=0xffffffff
+ for ch in l:
+  k=ord(ch)
+  h=((h^k)*16777619)&0xffffffff
+  a=(a+k)%65521
+  b=(b+a)%65521
+  c=c^k
+  for i in range(8):
+   c=(c&1)==1?(c>>1)^0xedb88320:c>>1
+ d=b*65536+a
+ e=c^0xffffffff
+ print("{h:08x} {d:08x} {e:08x}")

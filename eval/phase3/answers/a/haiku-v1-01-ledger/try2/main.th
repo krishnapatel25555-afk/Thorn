@@ -1,0 +1,26 @@
+# ledger: whole-number account balances
+bal={}
+cmds=["open","deposit","withdraw","transfer"]
+for i,l in stdin.lines.enumerate:
+ f=l.split
+ if len(f)==0:continue
+ c=f[0]
+ n=len(f)
+ e=""
+ want=c=="open"?2:c=="transfer"?4:3
+ amt=int(f[-1])??0
+ if c!in cmds:e="unknown command '{c}'"
+ elif n!=want:e="wrong number of fields"
+ elif c!="open"&&(!f[-1].isdigit||amt<1):e="bad amount '{f[-1]}'"
+ elif c=="open"&&f[1] in bal:e="account {f[1]} exists"
+ elif c!="open"&&f[1]!in bal:e="no account {f[1]}"
+ elif c=="transfer"&&f[2]!in bal:e="no account {f[2]}"
+ elif (c=="withdraw"||c=="transfer")&&amt>bal[f[1]]:e="{f[1]} has only {bal[f[1]]}"
+ if e!="":print("line {i+1}: {e}")
+ elif c=="open":bal[f[1]]=0
+ elif c=="deposit":bal[f[1]]+=amt
+ elif c=="withdraw":bal[f[1]]-=amt
+ elif c=="transfer":
+  bal[f[1]]-=amt
+  bal[f[2]]+=amt
+for k in bal.keys.sort:print(k,bal[k])

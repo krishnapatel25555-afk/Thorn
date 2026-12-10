@@ -5,7 +5,7 @@ use crate::ast::Expr;
 use crate::check::{Checker, Cx};
 use crate::diag::{Diag, Result, Span};
 use crate::tir::{Builtin, Builtin as B, FnId, TExpr, TExprKind, TPlace};
-use crate::types::{Ty, TyKind};
+use crate::types::{Num, Ty, TyKind};
 
 pub const MUTATING: &[&str] = &[
     "push", "pop", "insert", "add", "remove", "heappush", "heappop",
@@ -89,7 +89,28 @@ pub const BUILTIN_NAMES: &[&str] = &[
 ];
 
 /// What Thorn calls the things an author who knows Python is likely to reach for.
-pub(crate) fn python_alias(name: &str) -> Option<String> {
+pub(crate) fn python_alias(name: &str, v1: bool) -> Option<String> {
+    if v1 {
+        // the spellings of results in other languages
+        let thorn = match name {
+            "unwrap" | "expect" | "get_or_throw" => "`x?`, which passes the error up, or `x??d`, which falls back to `d`",
+            "unwrap_or" | "unwrap_or_default" | "unwrap_or_else" | "or_else" | "getOrElse" => "`x??d`",
+            "is_ok" | "is_err" | "is_some" | "is_none" => "a `match` with `Ok(v)` and `Err(e)` arms, or `x??d`",
+            "Some" => "`Ok(v)` in a function that returns a result, `T!str`; `m[k]` and `xs[i]` already fail as results under `?`, `??` and `match`",
+            "wrapping_add" => "`a+%b`",
+            "wrapping_sub" => "`a-%b`",
+            "wrapping_mul" => "`a*%b`",
+            "wrapping_shl" => "`a<<%n`",
+            "checked_add" | "checked_sub" | "checked_mul" => {
+                "plain `+` `-` `*`, which already stop the program on overflow (`+%` `-%` `*%` wrap)"
+            }
+            "into" | "try_into" | "from" => "a conversion: `int(x)`, `u8(x)`, `float(x)`",
+            _ => "",
+        };
+        if !thorn.is_empty() {
+            return Some(format!("Thorn writes this as {thorn}"));
+        }
+    }
     let thorn = match name {
         "append" => "`xs.push(x)`",
         "extend" => "`xs+=ys`",
@@ -113,7 +134,9 @@ pub(crate) fn python_alias(name: &str) -> Option<String> {
         "tuple" => "a tuple literal `(a,b)`",
         "math" => "the math functions directly: `sqrt(x)`, `floor(x)`, `pi`",
         "heapq" | "heapify" => "`h.heappush(x)` and `h.heappop` on a list",
-        "None" | "null" | "nil" => "an enum with an empty variant: `type Opt=Some(v)|Nothing`",
+        "None" | "null" | "nil" | "Some" => {
+            "an enum with an empty variant: `type Opt=Some(v)|Nothing`"
+        }
         "True" | "False" => "`true` / `false`",
         "and" | "or" | "not" => "`&&`, `||` and `!`",
         _ => return None,
@@ -153,7 +176,7 @@ impl<'p> Checker<'p> {
             let rest = self.args(cx, rest)?;
             return self.builtin_mut(cx, name, place, rest, span).map(Some);
         }
-        if !BUILTIN_NAMES.contains(&name) {
+        if !BUILTIN_NAMES.contains(&name) && self.conv_target(name).is_none() {
             return Ok(None);
         }
         let mut all = Vec::new();
@@ -190,8 +213,12 @@ impl<'p> Checker<'p> {
         false
     }
 
+    /// An exact function or (v1) a function value.
     fn is_closure(&self, t: Ty) -> bool {
-        matches!(self.t.kind(self.t.shallow(t)), TyKind::Closure(_))
+        matches!(
+            self.t.kind(self.t.shallow(t)),
+            TyKind::Closure(_) | TyKind::Fn(..)
+        )
     }
 
     /// Instantiate a lambda argument for the given parameter types; returns (instance, result type).
@@ -211,9 +238,28 @@ impl<'p> Checker<'p> {
                 format!("`{name}` expects a lambda here, e.g. `{name}{{_*2}}`"),
             ));
         }
+        if let Some((ps, _)) = self.t.fn_parts(f.ty) {
+            // a function value: the builtin calls it through an adapter instance
+            if ps.len() != params.len() {
+                return Err(Diag::new(
+                    f.span,
+                    format!(
+                        "`{name}` calls this function with {} argument(s), but {} takes {}",
+                        params.len(),
+                        self.t.display(f.ty),
+                        ps.len()
+                    ),
+                ));
+            }
+            for (&p, &want) in ps.iter().zip(params) {
+                self.unify_at(p, want, f.span, &format!("argument of `{name}`"))?;
+            }
+            let (fid, ret) = self.fn_adapter(f.ty);
+            return Ok(self.need(cx, ret, f.span)?.map(|r| (fid, r)));
+        }
         let mut tys = Vec::new();
         for &p in params {
-            match self.need_deep(cx, p, f.span)? {
+            match self.need_known(cx, p, f.span)? {
                 Some(t) => tys.push(t),
                 None => return Ok(None),
             }
@@ -227,7 +273,68 @@ impl<'p> Checker<'p> {
 
     fn is_num(&self, t: Ty) -> bool {
         let s = self.t.shallow(t);
-        s == Ty::INT || s == Ty::FLOAT || self.t.is_numeric_var(s)
+        self.t.num_info(s).is_some() || self.t.is_numeric_var(s)
+    }
+
+    /// v1: the number type that a conversion function such as `u8(x)` produces.
+    fn conv_target(&mut self, name: &str) -> Option<Ty> {
+        if !self.v1 {
+            return None;
+        }
+        Some(match name {
+            "i64" => Ty::INT,
+            "f64" => Ty::FLOAT,
+            _ => self.t.mk(TyKind::Num(Num::from_name(name)?)),
+        })
+    }
+
+    /// `T(x)` and `T(s,base)` for a number type `T` (v1): converts a number, a bool or a string.
+    /// A conversion that can lose the value is checked: a runtime error, or an error value under
+    /// `?` and `??`. A literal simply takes the type: `u8(255)`.
+    fn convert_call(
+        &mut self,
+        cx: &mut Cx,
+        name: &str,
+        to: Ty,
+        mut a: Vec<TExpr>,
+        span: Span,
+    ) -> Result<Option<TExpr>> {
+        self.arity(name, &a, 1, 2, span)?;
+        let base = (a.len() == 2).then(|| a.pop().expect("two arguments"));
+        let x = a.pop().expect("one argument");
+        let to_int = self.t.num_info(to).is_some_and(|i| !i.float);
+        if let Some(b) = &base {
+            if !to_int {
+                return Err(Diag::new(b.span, format!("`{name}` takes no base")));
+            }
+            self.unify_at(Ty::STR, x.ty, x.span, &format!("argument of `{name}`"))?;
+            self.unify_at(Ty::INT, b.ty, b.span, "the base")?;
+        }
+        let literal = matches!(x.kind, TExprKind::Int(_) | TExprKind::Float(_));
+        if literal && (to_int != self.t.is_float_var(x.ty) || !to_int) {
+            // a literal written here takes the type it is converted to (and is range-checked)
+            if self.t.unify(x.ty, to).is_ok() {
+                if let TExprKind::Int(n) = x.kind {
+                    crate::check::lit_fits(&self.t, n, to, x.span)?;
+                }
+                return Ok(Some(x));
+            }
+        }
+        let Some(from) = self.need(cx, x.ty, x.span)? else {
+            return Ok(Some(self.unknown(span)));
+        };
+        let ok = self.t.num_info(from).is_some() || from == Ty::BOOL || from == Ty::STR;
+        if !ok {
+            return Err(Diag::new(
+                x.span,
+                format!("cannot convert {} to {name}", self.t.display(from)),
+            ));
+        }
+        Ok(Some(TExpr {
+            ty: to,
+            span,
+            kind: TExprKind::Convert(Box::new(x), base.map(Box::new)),
+        }))
     }
 
     fn list_elem(&mut self, cx: &mut Cx, t: Ty, span: Span, name: &str) -> Result<Option<Ty>> {
@@ -252,6 +359,9 @@ impl<'p> Checker<'p> {
         mut a: Vec<TExpr>,
         span: Span,
     ) -> Result<Option<TExpr>> {
+        if let Some(to) = self.conv_target(name) {
+            return self.convert_call(cx, name, to, a, span);
+        }
         macro_rules! done {
             ($b:expr, $ty:expr) => {{
                 let ty = $ty;
@@ -356,6 +466,7 @@ impl<'p> Checker<'p> {
                         ));
                     }
                     let e = deep!(e);
+                    let e = self.accumulator(e);
                     done!(B::Sum, e)
                 }
                 let (f, r) = lam!(1, &[e]);
@@ -365,6 +476,7 @@ impl<'p> Checker<'p> {
                         "the lambda given to `sum` must return a number",
                     ));
                 }
+                let r = self.accumulator(r);
                 done!(B::SumBy(f), r)
             }
             "min" | "max" => {
@@ -398,9 +510,12 @@ impl<'p> Checker<'p> {
                 let (f, r) = lam!(1, &[e]);
                 let r = deep!(r);
                 if !self.t.supports_ord(r) {
-                    return Err(Diag::new(
-                        a[1].span,
-                        format!("the key {} cannot be compared", self.t.display(r)),
+                    return Err(self.lambda_result_help(
+                        Diag::new(
+                            a[1].span,
+                            format!("the key {} cannot be compared", self.t.display(r)),
+                        ),
+                        r,
                     ));
                 }
                 done!(
@@ -433,9 +548,12 @@ impl<'p> Checker<'p> {
                 let (f, r) = lam!(1, &[e]);
                 let r = deep!(r);
                 if !self.t.supports_ord(r) {
-                    return Err(Diag::new(
-                        a[1].span,
-                        format!("the sort key {} cannot be compared", self.t.display(r)),
+                    return Err(self.lambda_result_help(
+                        Diag::new(
+                            a[1].span,
+                            format!("the sort key {} cannot be compared", self.t.display(r)),
+                        ),
+                        r,
                     ));
                 }
                 done!(B::SortBy(f), lt)
@@ -623,9 +741,10 @@ impl<'p> Checker<'p> {
             }
             "range" => {
                 self.arity(name, &a, 1, 3, span)?;
-                for i in 0..n {
-                    want!(i, Ty::INT);
-                }
+                a = a
+                    .into_iter()
+                    .map(|x| self.int_operand(x, "argument of `range`"))
+                    .collect::<Result<_>>()?;
                 let ty = self.t.list(Ty::INT);
                 done!(B::Range, ty)
             }
@@ -637,7 +756,13 @@ impl<'p> Checker<'p> {
                     done!(B::SetNew, ty)
                 }
                 let e = elem!(0);
-                let e = deep!(e);
+                // v1: literal numbers keep their type open, as in a list, so a parameter's
+                // declared type can still give them one; every number type can be in a set
+                let e = if self.v1 && self.t.is_numeric_var(e) {
+                    e
+                } else {
+                    deep!(e)
+                };
                 if !self.t.supports_hash(e) {
                     return Err(Diag::new(
                         span,
@@ -673,6 +798,18 @@ impl<'p> Checker<'p> {
                     );
                     a[i] = self.promote_float(x);
                 }
+                // v1: an f32 (or a float literal that may become one) gives that type back
+                let rty = if self.v1 && self.is_float(a[0].ty) {
+                    if n == 2 {
+                        let y = a.pop().expect("two arguments");
+                        let x = a.pop().expect("two arguments");
+                        let (x, y) = self.promote(x, y, span, &format!("`{name}`"))?;
+                        a = vec![x, y];
+                    }
+                    a[0].ty
+                } else {
+                    Ty::FLOAT
+                };
                 let b = match name {
                     "sqrt" => B::Sqrt,
                     "sin" => B::Sin,
@@ -682,7 +819,7 @@ impl<'p> Checker<'p> {
                     "log" => B::Log,
                     _ => B::Atan2,
                 };
-                done!(b, Ty::FLOAT)
+                done!(b, rty)
             }
             "floor" | "ceil" | "round" => {
                 self.arity(name, &a, 1, 1, span)?;
@@ -708,6 +845,7 @@ impl<'p> Checker<'p> {
                     TyKind::Str | TyKind::Float | TyKind::Int | TyKind::Bool if n == 1 => {
                         done!(B::ToInt, Ty::INT)
                     }
+                    TyKind::Num(_) if n == 1 => self.convert_call(cx, name, Ty::INT, a, span),
                     _ => Err(Diag::new(
                         span,
                         format!("cannot convert {} to int", self.t.display(a[0].ty)),
@@ -718,6 +856,7 @@ impl<'p> Checker<'p> {
                 self.arity(name, &a, 1, 1, span)?;
                 match k0.unwrap() {
                     TyKind::Str | TyKind::Float | TyKind::Int => done!(B::ToFloatB, Ty::FLOAT),
+                    TyKind::Num(_) => self.convert_call(cx, name, Ty::FLOAT, a, span),
                     _ => Err(Diag::new(
                         span,
                         format!("cannot convert {} to float", self.t.display(a[0].ty)),
@@ -742,7 +881,7 @@ impl<'p> Checker<'p> {
             }
             "chr" => {
                 self.arity(name, &a, 1, 1, span)?;
-                want!(0, Ty::INT);
+                a = vec![self.int_operand(a.pop().expect("one argument"), "argument of `chr`")?];
                 done!(B::Chr, Ty::STR)
             }
             "read" => {
@@ -875,13 +1014,25 @@ impl<'p> Checker<'p> {
             | TyKind::List(_)
             | TyKind::Map(..)
             | TyKind::Set(_) => Ok(()),
-            _ => Err(Diag::new(
-                f.span,
-                format!(
-                    "the lambda must return a condition, not {}",
-                    self.t.display(r)
+            _ => Err(self.lambda_result_help(
+                Diag::new(
+                    f.span,
+                    format!(
+                        "the lambda must return a condition, not {}",
+                        self.t.display(r)
+                    ),
                 ),
+                r,
             )),
+        }
+    }
+
+    /// A lambda whose `?` makes it return a result cannot be a condition or a key.
+    fn lambda_result_help(&self, d: Diag, r: Ty) -> Diag {
+        if self.t.result_parts(r).is_some() {
+            d.help("its `?` makes it return a result: give a fallback inside, `{int(_)??0}`, or use a `for` loop with `?`")
+        } else {
+            d
         }
     }
 
@@ -900,6 +1051,10 @@ impl<'p> Checker<'p> {
         if self.t.shallow(target) == Ty::FLOAT && self.t.shallow(v.ty) == Ty::INT {
             return Ok(self.promote_float(v));
         }
+        let v = match self.widen(v, target) {
+            Ok(v) if self.t.num_info(target).is_some() => return Ok(v),
+            Ok(v) | Err(v) => v,
+        };
         let sp = v.span;
         self.unify_at(target, v.ty, sp, ctx)?;
         Ok(v)
@@ -946,7 +1101,7 @@ impl<'p> Checker<'p> {
             }
             ("pop", TyKind::List(e), 0) => Ok(mk(B::Pop, *e, place, a)),
             ("pop", TyKind::List(e), 1) => {
-                self.unify_at(Ty::INT, a[0].ty, a[0].span, "pop index")?;
+                let a = vec![self.int_operand(a.pop().expect("one argument"), "pop index")?];
                 Ok(mk(B::PopAt, *e, place, a))
             }
             ("pop", TyKind::Map(k, v), 1) => {
@@ -955,7 +1110,8 @@ impl<'p> Checker<'p> {
                 Ok(mk(B::MapPop, *v, place, vec![key]))
             }
             ("insert", TyKind::List(e), 2) => {
-                self.unify_at(Ty::INT, a[0].ty, a[0].span, "insert position")?;
+                let pos = self.int_operand(a.remove(0), "insert position")?;
+                a.insert(0, pos);
                 let v = a.pop().unwrap();
                 let v = self.coerce(*e, v, "inserted value")?;
                 a.push(v);

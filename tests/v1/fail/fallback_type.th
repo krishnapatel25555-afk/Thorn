@@ -1,0 +1,2 @@
+# error: the fallback after `??`
+print(int("5")??"none")

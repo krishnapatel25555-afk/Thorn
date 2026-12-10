@@ -1,0 +1,32 @@
+{
+ "what": "Claude-native token counts measured from Claude Code subagent transcripts (Explore subagents, 2026-12-10). A file's count is how much the context grew when a subagent printed it with `cat`, minus the output of the call that asked for it. Haiku 5.5 and Sonnet 5.5 gave the same counts up to a constant 24-token difference per call, so they share a tokenizer. Each count includes a few tokens of tool-result framing.",
+ "after_first_read": {
+  "what": "Context growth across a subagent's first Read of a one-line file, minus that call's output: the instructions Claude Code adds after the first tool result, plus the file. Subtracted from each trial's `read` to give the prompt as the model saw it.",
+  "haiku": 2215,
+  "sonnet": 2192
+ },
+ "files": {
+  "spec v0 (9be90f7)": 3932,
+  "spec v1 (eval/phase3/specs/v1.md)": 5151,
+  "prompt v0-01-ledger": 4719,
+  "prompt v1-01-ledger": 5938,
+  "22 benchmark solutions, Thorn": 4340,
+  "22 benchmark solutions, Python": 7460,
+  "22 benchmark solutions, JavaScript": 8650,
+  "22 benchmark solutions, Rust": 11411,
+  "22 benchmark solutions, C++": 11855,
+  "22 benchmark solutions, Jelly": 2799
+ },
+ "pinned_mean": {
+  "spec v0 (9be90f7)": 2835.43,
+  "spec v1 (eval/phase3/specs/v1.md)": 3766.29,
+  "prompt v0-01-ledger": 3377.14,
+  "prompt v1-01-ledger": 4308.0,
+  "22 benchmark solutions, Thorn": 3251.71,
+  "22 benchmark solutions, Python": 5499.14,
+  "22 benchmark solutions, JavaScript": 6283.14,
+  "22 benchmark solutions, Rust": 7918.0,
+  "22 benchmark solutions, C++": 8592.0,
+  "22 benchmark solutions, Jelly": 2151.29
+ }
+}

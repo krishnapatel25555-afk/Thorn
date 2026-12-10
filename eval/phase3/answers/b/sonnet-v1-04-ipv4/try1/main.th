@@ -1,0 +1,29 @@
+num(s)=
+ if s=="":return -1
+ v=0
+ for c in s.chars:
+  if !c.isdigit:return -1
+  v=min(v*10+ord(c)-48,1000)
+ v
+dot(x)=str((x>>24)&255)+"."+str((x>>16)&255)+"."+str((x>>8)&255)+"."+str(x&255)
+for line in stdin.lines:
+ if !("/" in line):
+  print("error: missing prefix")
+  continue
+ i=line.find("/")
+ a=line[:i]
+ p=line[i+1:]
+ parts=a.split(".")
+ ns=parts.map{num(_)}
+ if len(parts)!=4||!ns.all{_>=0&&_<=255}:
+  print("error: bad address '"+a+"'")
+  continue
+ pv=num(p)
+ if pv<0||pv>32:
+  print("error: bad prefix '"+p+"'")
+  continue
+ ip=ns[0]*16777216+ns[1]*65536+ns[2]*256+ns[3]
+ size=1<<(32-pv)
+ net=ip//size*size
+ bc=net+size-1
+ print(dot(net),dot(bc),size)

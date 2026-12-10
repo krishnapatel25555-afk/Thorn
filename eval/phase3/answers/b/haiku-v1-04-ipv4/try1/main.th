@@ -1,0 +1,31 @@
+# IPv4 networks
+dig(s)=len(s)>0&&len(s)<=3&&s.isdigit
+dot(n)=str(n//16777216)+"."+str(n//65536%256)+"."+str(n//256%256)+"."+str(n%256)
+addr(s):int=
+ p=s.split(".")
+ if len(p)!=4:return -1
+ n=0
+ for x in p:
+  if !dig(x)||int(x)>255:return -1
+  n=n*256+int(x)
+ n
+for l in stdin.lines:
+ if len(l)==0:continue
+ i=l.find("/")
+ if i<0:
+  print("error: missing prefix")
+  continue
+ t=l[:i]
+ q=l[i+1:]
+ a=addr(t)
+ if a<0:
+  print("error: bad address '{t}'")
+  continue
+ if !dig(q)||int(q)>32:
+  print("error: bad prefix '{q}'")
+  continue
+ p=int(q)
+ size=1<<(32-p)
+ net=a//size*size
+ bc=net+size-1
+ print(dot(net),dot(bc),size)

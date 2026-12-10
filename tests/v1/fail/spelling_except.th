@@ -1,0 +1,4 @@
+# error: Thorn has no `try` or `catch`
+x=int("4")
+except ValueError:
+ x=0

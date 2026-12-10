@@ -3,7 +3,7 @@
 //! The syntax follows Python's format mini-language:
 //! `[[fill]align][sign][0][width][,][.precision][type]`.
 
-use crate::types::TyKind;
+use crate::types::{Num, TyKind};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Spec {
@@ -104,11 +104,13 @@ pub fn validate(spec: &str, kind: &TyKind) -> Result<(), String> {
         return Err(format!("the fill character in `{spec}` must be ASCII"));
     }
     let ok = match kind {
-        TyKind::Int => matches!(
+        TyKind::Int | TyKind::Num(_) if *kind != TyKind::Num(Num::F32) => matches!(
             s.ty,
             '\0' | 'd' | 'x' | 'X' | 'o' | 'b' | 'f' | 'F' | 'e' | 'E' | 'g' | 'G' | '%'
         ),
-        TyKind::Float => matches!(s.ty, '\0' | 'f' | 'F' | 'e' | 'E' | 'g' | 'G' | '%'),
+        TyKind::Float | TyKind::Num(_) => {
+            matches!(s.ty, '\0' | 'f' | 'F' | 'e' | 'E' | 'g' | 'G' | '%')
+        }
         TyKind::Str | TyKind::Bool => {
             // a precision truncates text, as in Python: `{s:.3}`
             matches!(s.ty, '\0' | 's') && !s.comma && s.sign == '-' && !s.zero

@@ -1,0 +1,21 @@
+# IPv4 networks: network, broadcast and size for each A.B.C.D/P line
+ok4(p)=p.len==4&&p.all{_.isdigit&&(int(_)??999)<256}
+ipval(p)=p.fold(0){acc,x->acc*256+int(x)}
+dot(v)="{(v>>24)&255}.{(v>>16)&255}.{(v>>8)&255}.{v&255}"
+for l in stdin.lines:
+ i=l.find("/")
+ if i<0:
+  print("error: missing prefix")
+  continue
+ a=l[0:i]
+ b=l[i+1:len(l)]
+ if !ok4(a.split(".")):
+  print("error: bad address '{a}'")
+  continue
+ if !(b.isdigit&&(int(b)??99)<=32):
+  print("error: bad prefix '{b}'")
+  continue
+ size=2**(32-int(b))
+ ad=ipval(a.split("."))
+ net=ad//size*size
+ print(dot(net),dot(net+size-1),size)

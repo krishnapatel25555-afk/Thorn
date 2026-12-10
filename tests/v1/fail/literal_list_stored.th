@@ -1,0 +1,5 @@
+# error: argument `xs` of `h` must be [u8] but got [int]
+# A list stored in a variable first holds `int`s, as everywhere: it is not narrowed.
+h(xs:[u8])=xs
+ys=[1,2]
+print(h(ys))

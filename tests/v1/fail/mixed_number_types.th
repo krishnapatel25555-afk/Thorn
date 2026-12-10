@@ -1,0 +1,4 @@
+# error: `+` mixes i8 and u8, and neither type holds every value of the other
+a:i8=1
+b:u8=2
+print(a+b)

@@ -1,0 +1,11 @@
+# A failure passed up through D real calls: v1 returns `int!str` and passes it up with `?`.
+a=stdin.split
+n=int(a[0])
+d=int(a[1])
+f(x:int,d:int):int!str=
+ if d==0:return x%5==4?Err("bad"):Ok(x*2)
+ v=f(x+1,d-1)?
+ Ok(v+1)
+s=0
+for i in range(n):s+=f(i,d)??0
+print(s)

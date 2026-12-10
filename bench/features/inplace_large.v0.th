@@ -1,0 +1,11 @@
+# A helper that changes a list, often enough to time: v0 passes the list in and returns it.
+n=int(stdin.trim)
+add(xs,v)=
+ xs.push(v)
+ xs
+t=0
+for r in range(n):
+ xs=[]
+ for i in range(1000):xs=add(xs,i)
+ t+=xs[r%1000]
+print(t)

@@ -1,0 +1,2 @@
+# error: 256 does not fit in u8 (0 to 255)
+x:u8=256

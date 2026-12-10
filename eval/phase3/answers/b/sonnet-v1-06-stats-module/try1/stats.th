@@ -1,0 +1,20 @@
+type Summary(n,mu,med,mo)
+
+mean(xs)=sum(xs)/len(xs)
+
+median(xs)=
+ s=xs.sort
+ n=len(s)
+ n%2==1?float(s[n//2]):(s[n//2-1]+s[n//2])/2
+
+mode(xs)=
+ c=xs.freq
+ best=xs[0]
+ bn=0
+ for k,v in c.items:
+  if v>bn||(v==bn&&k<best):
+   best=k
+   bn=v
+ best
+
+summary(xs)=Summary(len(xs),mean(xs),median(xs),mode(xs))

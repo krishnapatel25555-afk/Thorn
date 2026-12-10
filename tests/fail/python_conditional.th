@@ -1,0 +1,4 @@
+# error: Thorn writes `a if c else b` as `c?a:b`
+x=3
+y=1 if x>2 else 0
+print(y)

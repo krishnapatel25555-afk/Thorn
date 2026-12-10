@@ -1,0 +1,3 @@
+# error: 256 does not fit in u8
+h(xs:[u8])=xs
+print(h([1,256]))

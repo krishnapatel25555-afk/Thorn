@@ -1,0 +1,28 @@
+fields={"open":2,"deposit":3,"withdraw":3,"transfer":4}
+amount(s)=
+ n=int(s)??0
+ s.isdigit&&n>0?n:Err("bad amount '{s}'")
+run(&acc,f)=
+ k=fields.get(f[0],0)
+ if k==0:return Err("unknown command '{f[0]}'")
+ if f.len!=k:return Err("wrong number of fields")
+ if f[0]=="open":
+  if f[1] in acc:return Err("account {f[1]} exists")
+  acc[f[1]]=0
+  return Ok(())
+ a=amount(f[-1])?
+ for x in f[1:-1]:
+  if x !in acc:return Err("no account {x}")
+ if f[0]=="deposit":
+  acc[f[1]]+=a
+  return Ok(())
+ if acc[f[1]]<a:return Err("{f[1]} has only {acc[f[1]]}")
+ acc[f[1]]-=a
+ if f[0]=="transfer":acc[f[2]]+=a
+acc={}
+for i,l in stdin.lines.enumerate:
+ if l=="":continue
+ match run(&acc,l.split(" ")):
+  Err(e):print("line {i+1}: {e}")
+  Ok:continue
+for k in acc.keys.sort:print(k,acc[k])

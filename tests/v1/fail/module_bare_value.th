@@ -1,0 +1,3 @@
+# error: `ORIGIN` belongs to module `mods.geo`: write `g.ORIGIN`
+use mods.geo as g
+print(ORIGIN)

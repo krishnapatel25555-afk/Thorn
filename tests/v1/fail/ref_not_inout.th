@@ -1,0 +1,4 @@
+# error: `size` does not change `xs`, so it takes no `&`
+size(xs)=len(xs)
+ys=[1]
+print(size(&ys))

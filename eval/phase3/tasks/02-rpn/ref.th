@@ -1,0 +1,29 @@
+bin={"+":{a,b->a+b},"-":{a,b->a-b},"*":{a,b->a*b},"/":{a,b->a//b},"%":{a,b->a%b},"max":{a,b->max(a,b)},"min":{a,b->min(a,b)}}
+ev(l)=
+ st=[]
+ for t in l.split(" "):
+  if t in bin:
+   if st.len<2:return Err("stack underflow")
+   b=st.pop
+   a=st.pop
+   if b==0&&(t=="/"||t=="%"):return Err("division by zero")
+   st.push(bin[t](a,b))
+  elif t=="neg"||t=="dup":
+   if !st:return Err("stack underflow")
+   st.push(t=="neg"?-st.pop:st[-1])
+  elif t=="swap":
+   if st.len<2:return Err("stack underflow")
+   b=st.pop
+   a=st.pop
+   st.push(b)
+   st.push(a)
+  else:
+   d=t.starts("-")?t[1:]:t
+   if !(d!=""&&d.isdigit):return Err("unknown token '{t}'")
+   st.push(int(t))
+ st.len==1?st[0]:Err("{st.len} values left")
+for l in stdin.lines:
+ if l=="":continue
+ match ev(l):
+  Ok(v):print(v)
+  Err(e):print("error: {e}")

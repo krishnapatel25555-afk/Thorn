@@ -1,0 +1,4 @@
+# panic: index 3 out of range
+# `??` acts on the stored result, so an index past the end still panics.
+xs:[int!str]=[Ok(1)]
+print(xs[3]??0)

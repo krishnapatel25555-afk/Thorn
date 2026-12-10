@@ -1,0 +1,4 @@
+# error: Thorn defines a function as `f(x)=x*2`
+def double(x):
+ return x*2
+print(double(2))

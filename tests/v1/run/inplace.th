@@ -1,0 +1,74 @@
+# `&` parameters change the caller's variable in place.
+add(&xs,v)=xs.push(v)
+ys=[1]
+add(&ys,2)
+ys.add(3)
+print(ys)
+# records and parts of variables
+type P(x,y)
+shift(&p,dx)=
+ p.x+=dx
+pts=[P(0,0),P(5,5)]
+shift(&pts[1],2)
+pts[0].shift(1)
+print(pts)
+swap(&a,&b)=
+ t=a
+ a=b
+ b=t
+u,w=1,"two"
+v2=2
+swap(&u,&v2)
+print(u,v2,w)
+# value semantics: an argument read from the same variable keeps its old value
+both(&xs,old)=
+ xs.push(len(old))
+ xs[0]=99
+ print("old:",old)
+zs=[7,8]
+both(&zs,zs)
+print(zs)
+nested=[[1],[2]]
+grow(&xs,inner)=
+ xs[0].push(5)
+ print("inner:",inner)
+grow(&nested,nested[0])
+print(nested)
+# an & parameter passed on with &
+fill(&xs,n)=
+ for i in range(n):add(&xs,i)
+q=[]
+fill(&q,3)
+print(q)
+# with errors: changes made before the error stay
+parse_into(&out,s)=
+ for w in s.split(","):out.push(int(w)?)
+r=[]
+print(parse_into(&r,"1,2,x"),r)
+r2=[]
+print(parse_into(&r2,"4,5"),r2)
+# maps
+count(&m,k)=
+ m[k]=(m[k]??0)+1
+cs={}
+for c in "abca":count(&cs,c)
+print(cs)
+# a value changed in place many times stays one allocation (no copy per call)
+grow2(&xs,n)=
+ while len(xs)<n:xs.push(len(xs))
+big=[]
+grow2(&big,100000)
+print(len(big),big[99999])
+# the v0 style, x=f(x), also changes x in place now
+addv(xs,v)=
+ xs.push(v)
+ xs
+acc=[]
+for i in range(100000):acc=addv(acc,i)
+print(len(acc),acc[-1])
+# top-level variables that functions do not read can be passed with &
+data=[3,1,2]
+srt(&xs)=
+ xs=xs.sort()
+srt(&data)
+print(data)

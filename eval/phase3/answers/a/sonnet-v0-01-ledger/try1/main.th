@@ -1,0 +1,35 @@
+bal:{str:int}={}
+for i,ln in stdin.split("\n").enumerate:
+ if ln.trim=="":continue
+ f=ln.split(" ")
+ c=f[0]
+ a=""
+ msg=""
+ need=0
+ if c=="open":need=2
+ elif c=="deposit"||c=="withdraw":need=3
+ elif c=="transfer":need=4
+ if need==0:msg="unknown command '{c}'"
+ elif len(f)!=need:msg="wrong number of fields"
+ elif c!="open":
+  a=f[-1]
+  if !(len(a)>0&&a.isdigit&&len(a)<=18&&int(a)>0):msg="bad amount '{a}'"
+ if msg=="":
+  if c=="open":
+   if f[1] in bal:msg="account {f[1]} exists"
+  else:
+   names=c=="transfer"?[f[1],f[2]]:[f[1]]
+   for nm in names:
+    if msg==""&&nm !in bal:msg="no account {nm}"
+ if msg=="":
+  if c=="open":bal[f[1]]=0
+  else:
+   amt=int(a)
+   if c=="deposit":bal[f[1]]+=amt
+   elif bal[f[1]]<amt:msg="{f[1]} has only {bal[f[1]]}"
+   elif c=="withdraw":bal[f[1]]-=amt
+   else:
+    bal[f[1]]-=amt
+    bal[f[2]]+=amt
+ if msg!="":print("line {i+1}: {msg}")
+for k in bal.keys.sort:print(k,bal[k])

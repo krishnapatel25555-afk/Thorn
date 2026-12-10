@@ -263,3 +263,168 @@ Token counts per tokenizer (o200k, cl100k, llama3, qwen, deepseek, mistral, star
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
 | untyped fields | 17 | 17 | 17 | 17 | 17 | 17 | 21 | **17.57** |
 | typed fields | 21 | 21 | 21 | 21 | 21 | 21 | 25 | **21.57** |
+
+## Phase 3: pass a parse failure up to the caller
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| postfix ? | 18 | 18 | 18 | 18 | 18 | 19 | 25 | **19.14** |
+| prefix try | 18 | 18 | 18 | 18 | 18 | 19 | 25 | **19.14** |
+| python (implicit exceptions) | 20 | 20 | 20 | 20 | 20 | 20 | 25 | **20.71** |
+| rust ? | 48 | 48 | 48 | 50 | 50 | 52 | 57 | **50.43** |
+| go | 81 | 81 | 81 | 81 | 88 | 86 | 103 | **85.86** |
+
+## Phase 3: use 0 when a number does not parse
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| elvis ?: | 7 | 7 | 7 | 7 | 7 | 7 | 9 | **7.29** |
+| coalesce ?? | 7 | 7 | 7 | 7 | 7 | 7 | 9 | **7.29** |
+| zig catch | 8 | 8 | 8 | 8 | 8 | 8 | 10 | **8.29** |
+| method or | 8 | 8 | 8 | 8 | 8 | 8 | 11 | **8.43** |
+| rust unwrap_or | 11 | 11 | 11 | 11 | 11 | 11 | 14 | **11.43** |
+| python try/except | 18 | 17 | 17 | 17 | 17 | 18 | 19 | **17.57** |
+
+## Phase 3: skip lines that do not parse
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| elvis continue | 16 | 16 | 16 | 16 | 16 | 16 | 19 | **16.43** |
+| coalesce continue (v1) | 16 | 16 | 16 | 16 | 16 | 16 | 19 | **16.43** |
+| zig catch continue | 16 | 16 | 16 | 16 | 16 | 16 | 19 | **16.43** |
+| python try/except | 27 | 26 | 26 | 26 | 26 | 27 | 26 | **26.29** |
+| rust let-else | 27 | 27 | 27 | 28 | 28 | 28 | 32 | **28.14** |
+
+## Phase 3: fail with a message
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| err() call | 11 | 11 | 11 | 11 | 11 | 11 | 12 | **11.14** |
+| fail keyword | 11 | 11 | 11 | 11 | 11 | 11 | 12 | **11.14** |
+| raise keyword | 11 | 11 | 11 | 11 | 11 | 11 | 12 | **11.14** |
+| throw keyword | 11 | 11 | 11 | 11 | 11 | 11 | 12 | **11.14** |
+| return Err | 11 | 11 | 11 | 11 | 12 | 12 | 13 | **11.57** |
+| Err(..)? expression | 12 | 12 | 12 | 12 | 12 | 12 | 13 | **12.14** |
+
+## Phase 3: replace a failure with a message that names the input
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| elvis return Err | 13 | 13 | 13 | 13 | 13 | 13 | 16 | **13.43** |
+| coalesce return Err (v1) | 13 | 13 | 13 | 13 | 13 | 13 | 16 | **13.43** |
+| elvis Err(..)? | 13 | 13 | 13 | 13 | 14 | 14 | 16 | **13.71** |
+| rust anyhow context | 21 | 21 | 21 | 22 | 23 | 23 | 25 | **22.29** |
+| rust map_err | 22 | 22 | 22 | 23 | 24 | 24 | 26 | **23.29** |
+| python raise from | 28 | 26 | 26 | 26 | 27 | 29 | 29 | **27.29** |
+
+## Phase 3: inspect a failure
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| match Ok/Err | 20 | 20 | 20 | 20 | 20 | 20 | 27 | **21.0** |
+| match ok/err | 20 | 20 | 20 | 20 | 20 | 20 | 27 | **21.0** |
+| python try/except | 22 | 21 | 21 | 21 | 21 | 23 | 26 | **22.14** |
+| rust match | 29 | 29 | 29 | 29 | 30 | 31 | 34 | **30.14** |
+
+## Phase 3: annotate a function that returns an int or a str error
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| int!str | 8 | 8 | 8 | 8 | 9 | 9 | 11 | **8.71** |
+| str!int (zig order) | 8 | 8 | 8 | 8 | 9 | 9 | 11 | **8.71** |
+| Result[int,str] | 9 | 9 | 9 | 9 | 11 | 11 | 13 | **10.14** |
+| rust | 15 | 15 | 15 | 16 | 15 | 16 | 19 | **15.86** |
+
+## Phase 3: change the caller's list through a helper (definition and call)
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| & parameter, method call | 14 | 14 | 14 | 14 | 14 | 14 | 20 | **14.86** |
+| & parameter, & argument | 15 | 15 | 15 | 15 | 15 | 15 | 20 | **15.71** |
+| mut parameter, plain call | 15 | 15 | 15 | 15 | 16 | 16 | 21 | **16.14** |
+| inout parameter, & argument | 16 | 16 | 16 | 16 | 16 | 16 | 21 | **16.71** |
+| v0 concatenate and reassign | 16 | 15 | 15 | 15 | 18 | 18 | 21 | **16.86** |
+| python (reference semantics) | 18 | 18 | 18 | 18 | 19 | 19 | 23 | **19.0** |
+| v0 return and reassign | 19 | 18 | 18 | 18 | 20 | 20 | 25 | **19.71** |
+| swift inout | 29 | 28 | 28 | 28 | 29 | 29 | 34 | **29.29** |
+| rust &mut | 30 | 30 | 30 | 32 | 31 | 33 | 39 | **32.14** |
+
+## Phase 3: move a particle stored in a list
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| & parameter, method call | 18 | 18 | 18 | 18 | 19 | 18 | 25 | **19.14** |
+| & parameter | 19 | 19 | 19 | 19 | 19 | 19 | 25 | **19.86** |
+| v0 reassign element | 23 | 23 | 23 | 23 | 23 | 23 | 32 | **24.29** |
+
+## Phase 3: one 32-bit FNV-1a step with wrapping multiplication
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| wrapping by default (u32 wraps) | 8 | 8 | 8 | 8 | 8 | 8 | 8 | **8.0** |
+| *% operator (zig) | 9 | 9 | 9 | 9 | 9 | 9 | 9 | **9.0** |
+| &* operator (swift) | 9 | 9 | 9 | 9 | 9 | 9 | 9 | **9.0** |
+| c unsigned | 10 | 10 | 10 | 10 | 10 | 10 | 11 | **10.14** |
+| method wmul | 10 | 10 | 10 | 10 | 10 | 10 | 12 | **10.29** |
+| v0 mask | 12 | 11 | 11 | 11 | 13 | 14 | 12 | **12.0** |
+| rust wrapping_mul | 12 | 12 | 12 | 12 | 13 | 13 | 14 | **12.57** |
+| python mask | 16 | 15 | 15 | 15 | 16 | 17 | 15 | **15.57** |
+| v0 modulo | 13 | 13 | 13 | 19 | 14 | 20 | 20 | **16.0** |
+
+## Phase 3: fixed-width number type names in an annotation
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| byte int32 uint64 float32 | 16 | 16 | 16 | 19 | 17 | 20 | 25 | **18.43** |
+| u8 i32 u64 f32 | 15 | 17 | 17 | 20 | 17 | 21 | 26 | **19.0** |
+| rust | 23 | 23 | 23 | 26 | 23 | 26 | 28 | **24.57** |
+
+## Phase 3: import a module and call one of its functions
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| use, unqualified | 9 | 9 | 9 | 9 | 9 | 9 | 12 | **9.43** |
+| use, qualified | 10 | 10 | 10 | 10 | 11 | 10 | 14 | **10.71** |
+| python import | 11 | 11 | 11 | 11 | 12 | 11 | 14 | **11.57** |
+| python from-import | 12 | 12 | 12 | 12 | 12 | 12 | 14 | **12.29** |
+| rust use | 13 | 13 | 13 | 13 | 13 | 13 | 16 | **13.43** |
+| go import | 13 | 13 | 13 | 13 | 13 | 13 | 16 | **13.43** |
+
+## Phase 3: annotate an empty list of int-to-int functions
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| int->int | 7 | 7 | 7 | 7 | 7 | 7 | 8 | **7.14** |
+| (int)->int | 8 | 8 | 8 | 8 | 8 | 8 | 9 | **8.14** |
+| fn(int)->int | 8 | 8 | 8 | 8 | 8 | 8 | 10 | **8.29** |
+| fn(int):int | 8 | 8 | 8 | 8 | 8 | 8 | 10 | **8.29** |
+| python Callable | 12 | 12 | 12 | 12 | 13 | 12 | 13 | **12.29** |
+| typescript | 14 | 14 | 14 | 14 | 14 | 14 | 15 | **14.14** |
+| rust Box<dyn Fn> | 21 | 20 | 20 | 22 | 24 | 25 | 26 | **22.57** |
+
+## Phase 3: pick an operation by name and apply it
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| python operator module | 27 | 26 | 26 | 26 | 29 | 29 | 33 | **28.0** |
+| v0 match on the name | 30 | 30 | 30 | 30 | 30 | 30 | 41 | **31.57** |
+| rust match | 34 | 34 | 34 | 34 | 38 | 37 | 37 | **35.43** |
+| v1 map of lambdas | 37 | 37 | 37 | 37 | 40 | 38 | 44 | **38.57** |
+| python dict of lambdas | 45 | 44 | 44 | 44 | 46 | 46 | 48 | **45.29** |
+
+## Phase 3: a record that holds a callback, and calling it
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| field call b.on(x) | 12 | 12 | 12 | 12 | 15 | 15 | 21 | **14.14** |
+| parenthesized (b.on)(x) | 13 | 13 | 13 | 13 | 16 | 16 | 22 | **15.14** |
+| python dataclass | 25 | 26 | 26 | 26 | 29 | 29 | 30 | **27.29** |
+| rust struct | 27 | 26 | 26 | 26 | 30 | 29 | 34 | **28.29** |
+
+## Phase 3: a helper that other files cannot use
+
+| variant | o200k | cl100k | llama3 | qwen | deepseek | mistral | starcoder2 | mean |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| pub on the others (none here) | 7 | 7 | 7 | 7 | 7 | 7 | 10 | **7.43** |
+| _ prefix | 7 | 7 | 7 | 7 | 8 | 8 | 11 | **7.86** |
+| priv keyword | 8 | 8 | 8 | 8 | 8 | 8 | 11 | **8.43** |

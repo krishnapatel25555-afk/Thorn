@@ -1,0 +1,5 @@
+# panic: function_value_panic.th:3: runtime error: division by zero
+# a runtime error inside a function value reports where the function is written
+fs=[{10//_},{_+1}]
+print(fs[1](1))
+print(fs[0](0))

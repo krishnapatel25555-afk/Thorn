@@ -1,0 +1,23 @@
+# `match` with `Ok`/`Err` arms catches bad data, as `?` and `??` do. Each catches the failure of
+# the operation it follows, not of those inside it, so a nested lookup gets its own fallback.
+m={"a":1}
+for s in ["5","x"]:
+ match int(s):
+  Ok(v):print(v)
+  Err(e):print("bad:",e)
+match m["q"]:
+ Ok(v):print(v)
+ Err(e):print("missing:",e)
+big=300
+match u8(big):
+ Ok(b):print(b)
+ Err(_):print("too big")
+xs=[1]
+r=match xs[3]:
+ Ok(x):x
+ Err(_):-1
+match read("/nonexistent/thorn/file"):
+ Ok(t):print(len(t))
+ Err(_):print("no file")
+ys={"a":[1,2]}
+print(r,(ys["b"]??[])[0]??0,(ys["a"]??[])[1]??0)

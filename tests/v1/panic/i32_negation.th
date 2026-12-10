@@ -1,0 +1,4 @@
+# panic: i32 overflow in negation
+x:i32=-2147483647
+x-=1
+print(-x)

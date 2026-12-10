@@ -1,0 +1,5 @@
+# error: `.norm` could call the `norm` of this file or of module `mods.geo`, which defines `Pt`
+use mods.geo
+norm(v)=v
+p=geo.Pt(3.0,4.0)
+print(p.norm)

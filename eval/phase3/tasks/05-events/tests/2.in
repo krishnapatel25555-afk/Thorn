@@ -1,0 +1,24 @@
+count
+emit a x
+on a len
+on b len
+on a print
+on a len
+emit a hello
+emit b x
+off a
+off a
+emit a q
+count
+on a repeat 1
+on a prefix a
+on a upper
+emit a b
+on c prefix [
+on c repeat 2
+emit c ]
+off b
+count
+emit b zz
+on b upper
+emit b mixedCase9

@@ -1,6 +1,6 @@
 # Working on Thorn
 
-This is the handoff file for anyone who works on Thorn, AI agent or person. It covers what the project is for, what exists, how we work and what to do next. Read all of it before changing anything. Then read [spec/thorn.md](spec/thorn.md), the whole language in about 2,800 tokens, and [docs/decisions/](docs/decisions), which records why the language is the way it is.
+This is the handoff file for anyone who works on Thorn, AI agent or person. It covers what the project is for, what exists, how we work and what to do next. Read all of it before changing anything. Then read [spec/thorn.md](spec/thorn.md), the whole language in about 3,800 tokens, and [docs/decisions/](docs/decisions), which records why the language is the way it is.
 
 **Keep this file true.** When you finish a roadmap item, change a rule or learn something the next person needs, update this file in the same pull request. Tick the item's box and link the evidence. At phase closeout, reconcile the roadmap, report, and tracking issue; record deferred work separately and clear stale claim labels.
 
@@ -10,13 +10,13 @@ This is the handoff file for anyone who works on Thorn, AI agent or person. It c
 |---|---|---|
 | 1. First working Thorn | Compiler, benchmark corpus, token and speed evidence | **Done**, merged 2026-12-09 |
 | 2. Can models write Thorn? | Measure tokens per correct finished task on held-out work | **Done in the revised Sol-only scope**, [report](bench/report/agent-eval.md) |
-| 3. Semantics v1 | Memory model, types, errors and modules for the whole roadmap | Next, not started; maintainer approval required |
+| 3. Semantics v1 | Memory model, types, errors and modules for the whole roadmap | **Done behind `--v1`**, [decisions](docs/decisions/phase-3.md), [reviewed](docs/decisions/phase-3.md#review); a partial max-effort review left [open bugs](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) |
 | 4. Compiler v1 | Optimizing middle end, backend choice, Rust-level speed | Planned, review checkpoint at the start |
 | 5. Usable | Standard library in Thorn, C interop, build tool, formatter, language server | Planned |
 | 6. AI learnability at scale | The headline claim, measured on realistic multi-file work | Planned, with review checkpoint |
 | 7+. Domains | Servers, web, desktop, real time, GPU, embedded, operating systems; self-hosting | Planned |
 
-**Next phase:** [Phase 3](#phase-3-semantics-v1), starting with modules after maintainer approval. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
+**Next phase:** [Phase 4](#phase-4-compiler-v1-speed), starting with its architecture review. First, as the review rules require, fix the bugs that the [max-effort review](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) left open. Making v1 the default is the owner's call. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
 
 The first plan agreed with the owner had seven phases: 0 Measure, 1 Syntax, 2 Semantics, 3 Compiler v0, 4 Usable, 5 AI test, 6+ Domains. Phase 1 delivered the first two, plus first versions of the semantics and the compiler, so the rest were renumbered as above. The short-task AI test moved forward to establish a baseline before the language grew.
 
@@ -65,7 +65,7 @@ The working model does the building. Hard decisions that are expensive to undo a
 |---|---|---|
 | Syntax choice and token results | End of Phase 1 | Done: [docs/decisions/phase-1.md](docs/decisions/phase-1.md) |
 | AI-learnability results | End of Phase 2; final results in Phase 6 | [Scoped Sol evidence cross-check complete](bench/report/agent-eval.md); broad study pending |
-| Memory model and type system | Phase 3 | Pending |
+| Memory model and type system | Phase 3 | Done, approved after fixes: [docs/decisions/phase-3.md](docs/decisions/phase-3.md#review). A later max-effort review was stopped early: it fixed five bugs and left eight open, and six of its suspicions proved true ([list](docs/decisions/phase-3.md#a-max-effort-review-stopped-early)) |
 | Compiler architecture | Start of Phase 4 | Pending |
 | Any result that looks too good | Any time | As needed |
 
@@ -89,9 +89,9 @@ Give the reviewer the code, data and reproduction commands, **not your conclusio
   - `tests/fail/NAME.th`, with a `# error: message` line
 
   Programs with expected output also run under the debug allocator, which fails with exit code 102 on leaks, double frees and use of freed memory.
-- Generated C has no undefined behavior: arithmetic is checked, indexes are bounds-checked and evaluation order is defined. Runtime errors exit with code 101.
+- Generated C has no undefined behavior: arithmetic is checked, indexes are bounds-checked and evaluation order is defined. Runtime errors exit with code 101. Phase 3 found a use-after-free that broke this rule (fixed in `8e0ff6c`), so after changing how the backend moves or releases values, also run the golden suite under the sanitizers ([commands](#commands)).
 - The compiler has no Cargo dependencies. Adding one needs a decision record.
-- The spec is the price of teaching Thorn to a model, about 2,800 tokens today. A feature must earn its spec tokens.
+- The spec is the price of teaching Thorn to a model: 3,857 tokens for v1 (mean of the pinned tokenizers), up from 2,835 for v0. The version the Phase 3 pilot read was 3,766, and 5,151 with Claude's tokenizer. A feature must earn its spec tokens; [docs/decisions/phase-3.md](docs/decisions/phase-3.md) lists what each v1 feature costs.
 - Compiler errors are part of the language for AI users. Each says what is wrong, where and how to fix it. A Python name gets the Thorn spelling, so `append` points to `push`.
 - On Windows, shell heredocs can mangle backslashes in Rust and C escapes. Edit such files with a file-editing tool instead.
 
@@ -116,6 +116,7 @@ compiler/              the thorn compiler: Rust, no dependencies
   src/main.rs          command line: run, build, check, emit-c
   src/lexer.rs         indentation and string interpolation
   src/parser.rs        recursive descent into the AST (ast.rs)
+  src/modules.rs       v1 modules: loads every file a program uses and merges them into one
   src/check.rs         type inference and monomorphization (check_builtins.rs, types.rs)
   src/tir.rs           typed IR handed to the backend
   src/codegen/         C emission; templates.rs holds the per-type list, map and set code
@@ -123,11 +124,13 @@ compiler/              the thorn compiler: Rust, no dependencies
   src/driver.rs        finds a C compiler (THORN_CC, clang, gcc, cc, Zig) and caches builds
   runtime/thorn_rt.h   C runtime: strings, checked math, panics, debug allocator
   tests/golden.rs      runs everything in tests/ and every benchmark solution
-spec/thorn.md          the language reference: what a model reads to learn Thorn
-tests/                 golden tests: run/, panic/, fail/
+spec/thorn.md          the language reference: what a model reads to learn Thorn (v1; v0 is at 9be90f7)
+tests/                 golden tests: run/, panic/, fail/; the same under tests/v1/ for --v1
 examples/              small example programs
 bench/                 benchmark corpus and tools
   tasks/NN-name/       task.md, tests/*.in and *.out, sol.{py,js,rs,cpp,jelly,th}
+  features/            pairs of programs doing the same work the v0 way and the v1 way
+  compare.py           times another compiler against this one, v0 against v1, and reference-count variants
   run.py               build, check and time solutions; derive outputs by consensus
   measure.py           paired, randomized timing; summarize_timings.py renders it
   tokens/              tokenizer registry, counter, report generator, syntax probe
@@ -136,8 +139,10 @@ bench/                 benchmark corpus and tools
   prepare_large.py     fetches the large fixtures (release phase-1-fixtures-v1) and checks their SHA-256
   jelly_utf8.py        runs the pinned Jelly interpreter with UTF-8 output on every OS
   test_harness.py      tests for the benchmark tools themselves
+eval/                  Phase 2 agent evaluation; eval/phase3/ holds the Phase 3 learnability pilot
 docs/decisions/        decision records
 docs/research/         syntax probe measurements
+docs/migration-v1.md   moving a program from Thorn v0 to v1
 ```
 
 ### The language today (v0)
@@ -149,13 +154,26 @@ docs/research/         syntax probe measurements
 - `int` is 64-bit with checked overflow and `float` is 64-bit. Indexes are bounds-checked. Runtime errors stop the program with exit code 101.
 - A program is one file. It reads stdin, its arguments and files, and prints or writes files.
 
+### Thorn v1, behind `--v1`
+
+Phase 3 added these, each with a [decision record](docs/decisions/phase-3.md):
+
+- Errors as values: `T!E` with `Ok`/`Err`; `x?` passes an error up, and `x??y` falls back (also `??continue`, `??break`, `??return x`). Bad data (a malformed number, a missing key or index, a failed `read`) becomes an `Err(str)` under `?`, `??` or a `match` with `Ok`/`Err` arms, and still panics without them; each catches only the operation it follows. Bugs always panic.
+- `&` parameters change the caller's variable in place (`add(&xs,v)`, called as `add(&ys,1)` or `ys.add(1)`). One call cannot pass the same variable with `&` twice, even through different elements or fields; tuple assignment takes places instead: `xs[i],xs[j]=xs[j],xs[i]`.
+- Fixed-width numbers `i8` `i16` `i32` `u8` `u16` `u32` `u64` `f32`. Overflow is checked; `+% -% *% <<%` wrap.
+- Function types `A->R` and `(A,B)->R`, so different functions can share a list, map, field or variable.
+- Modules: `use geo` loads `geo.th`, `use util.text as t` loads `util/text.th`; names are qualified (`geo.area`), `_` makes a name private, and a module's values are constants.
+
+A v0 program either means the same under `--v1` or fails to compile with the fix in the error. Five kinds of v0 program are refused, and two spellings that no working v0 program uses now mean something ([docs/migration-v1.md](docs/migration-v1.md)). Every v0 golden test, example and benchmark solution gives the same result under `--v1`. Concurrency is designed and measured but not built.
+
 ### How the compiler works
 
-`source → lexer → parser (AST) → checker → typed IR → C → C compiler → native executable`
+`source → lexer → parser (AST) → modules (v1) → checker → typed IR → C → C compiler → native executable`
 
 - The checker runs soft passes, which defer anything not yet known, then a hard pass that reports errors.
 - The C backend specializes every operation for its concrete types. Values are reference counted; temporaries belong to scope frames and are released when their scope ends.
 - `thorn run` caches builds by a hash of the generated C, the options and the C compiler.
+- With `--v1`, the modules pass loads every file the program uses, prefixes each module's names and merges the files, so the checker and backend still see one program. Runtime errors map line numbers back to each file.
 
 ### Phase 1 deliverables
 
@@ -191,22 +209,32 @@ docs/research/         syntax probe measurements
 
 ### Known gaps
 
+- **Open bugs from a partial review.** A max-effort review, stopped early, left eight bugs it found open, and six of its suspicions were confirmed afterwards; most are also on main. Three are blocking: an operand read after a later operand's side effects (a use of freed memory in v1), an overflowing list size, and a stack over-read in float formatting. Another makes `thorn build` write the executable over a source file that has no extension. The review did not reach most of the checker, the front end, the modules pass, the Python tooling or the documents. [phase-3.md](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) lists all of it. Issues [#16](https://github.com/skylarryan212-maker/Thorn/issues/16) to [#21](https://github.com/skylarryan212-maker/Thorn/issues/21) track the work, and a security issue is reported privately.
 - **The main metric is measured only for short tasks, and Thorn lost there.** In the scoped [Phase 2 run](bench/report/agent-eval.md), one OpenAI model (GPT-6.2 Sol) solved all 50 task-language cells. Thorn's final source was 36.5% smaller than Rust's, but Thorn cost 20.7% more native tokens per correct program. Almost all of the gap (27,198 of 27,738 tokens) was input, mostly the 2,801-token guide given with each Thorn task. Other models, repairs and long sessions are unmeasured; see [issue #12](https://github.com/skylarryan212-maker/Thorn/issues/12).
-- **The spec is a fixed cost.** At about 2,800 tokens, it is nearly as large as all 22 Thorn programs together.
+- **The spec is a fixed cost.** At 3,857 tokens for v1 (2,835 for v0), it is larger than all 22 Thorn programs together (3,252).
   - Thorn saves about 100 tokens per program against Python, so the spec pays for itself only when a session reads or writes much more code than one small program.
   - The evaluation must therefore include large and multi-step work.
   - Making models learn Thorn more cheaply is part of the problem.
 - **Risk of overfitting.** Some builtins (`heappush`, `heappop`, `transpose`) were added while solving the measured tasks.
-- **Not measured:** memory use, compile time and Claude's tokenizer, which needs an API key for the token-counting endpoint.
+- **The Phase 3 pilot found the same for v1 against v0.** Claude Haiku 5.5 and Sonnet 5.5 solved seven short tasks written for the v1 features ([report](bench/report/phase3-pilot.md)).
+  - v1 programs were 4.4% (Haiku) and 5.2% (Sonnet) shorter, almost all of it on the one task whose errors pass through every level. Without that task, they were 3.3% longer and 1.3% shorter.
+  - Reading the larger spec raised Sonnet's tokens per correct program by 18.8%. Haiku's rose 19.7%, mostly because it solved one task fewer.
+  - The answers rarely used `&` or fixed-width numbers and never used function types, so the pilot says little about how well models learn those.
+- **Not measured:** memory use and compile time. Claude's tokenizer was measured through Claude Code subagent usage in the [Phase 3 pilot](bench/report/phase3-pilot.md#claudes-tokenizer): Thorn uses 41.8% fewer tokens than Python and 62.0% fewer than Rust.
 - Hosted CI status is visible on pull requests; see [the workflow](.github/workflows/ci.yml).
-- **Missing from the language:**
-  - modules: a program is one file
-  - recoverable errors: there are only panics
-  - number types other than 64-bit `int` and `float`
-  - interfaces and concurrency
+- **Missing from the language** (v1 adds modules, recoverable errors and fixed-width numbers behind `--v1`):
+  - interfaces for generic code
+  - concurrency: designed and measured in [docs/decisions/phase-3-concurrency.md](docs/decisions/phase-3-concurrency.md), not built
   - C interop, unsafe code and raw memory
+  - reference types for shared mutable structures, and closures that keep changing state
   - a standard library beyond the builtins
-- **Performance:** nothing removes reference-counting or copy-on-write work yet (no elision, uniqueness analysis or borrowing). There is no optimizing IR between the typed IR and C.
+- **Known limits of v1.** [docs/decisions/phase-3.md](docs/decisions/phase-3.md#deferred-and-to-which-phase) lists each with the phase that decides it. The main ones:
+  - The `&` rule for top-level variables, type inference across modules and the checking of generic functions all need the whole program. Functions that nothing calls are not checked. Separate compilation must revisit all of this.
+  - Changing a loop variable or a `match` binding changes only a copy, and nothing warns yet.
+  - Deep recursion ends the program with a signal instead of a panic message.
+- **Performance:** read-only parameters are borrowed and `x=f(..x..)` hands the value over, but locals, loop variables and temporaries still count references, and nothing removes copy-on-write checks (no elision or uniqueness analysis). There is no optimizing IR between the typed IR and C. Two v1 features cost time ([phase3-runtime.md](bench/report/phase3-runtime.md)):
+  - Calls through function values cannot be inlined: 1.42 times as long as a branch on independent calls.
+  - Results passed up through real calls take 1.20 times as long as v0's sentinel values. Half of that is a stack-protector check, which zeroing the result temporaries brings in.
 
 ## Roadmap
 
@@ -223,9 +251,18 @@ The original repeated multi-model plan (frontier API plus two local models) was 
 
 ### Phase 3: Semantics v1
 
+**Status:** Done behind `--v1`. [docs/decisions/phase-3.md](docs/decisions/phase-3.md) summarizes the decisions, their costs and what was deferred to which phase. Two reviews by Fable 5.2, of the design and of the evidence, approved it after fixes, which were made before merging.
+
+- [x] Decision records: [errors](docs/decisions/phase-3-errors.md), [memory](docs/decisions/phase-3-memory.md), [types](docs/decisions/phase-3-types.md), [modules](docs/decisions/phase-3-modules.md), [concurrency](docs/decisions/phase-3-concurrency.md) (designed and measured, not built)
+- [x] Spec v1 in [spec/thorn.md](spec/thorn.md): 3,857 tokens; every v1 example in it runs in `tests/v1/run/spec_examples.th`
+- [x] Prototypes behind `--v1`, with golden tests in `tests/v1/`; every v0 test also runs under `--v1`
+- [x] Migration path: [docs/migration-v1.md](docs/migration-v1.md)
+- [x] Measurements: the [syntax probe](docs/research/syntax-probe.md), [run-time cost](bench/report/phase3-runtime.md) and a [learnability pilot](bench/report/phase3-pilot.md) with Claude Haiku and Sonnet instead of the Phase 2 harness, which needs paid APIs
+- [x] Review checkpoint before spec v1 is merged: both reviews approve after fixes ([verdicts and fixes](docs/decisions/phase-3.md#review)). A max-effort review that followed was stopped early: it fixed five bugs, left eight open, raised six suspicions that proved true, and did not reach large parts of the branch ([what it covered](docs/decisions/phase-3.md#a-max-effort-review-stopped-early)).
+
 **Goal.** Decide the memory model, type system, error handling and module system that the whole roadmap can rest on, including operating systems, embedded and GPU code, without losing v0's density or safety. Write one decision record per topic in `docs/decisions/`. Each lists the alternatives, the prototypes and the measurements: token cost through the Phase 2 harness, runtime cost through the benchmarks.
 
-Open questions:
+Open questions, as the phase began (answered or deferred in the records):
 
 - **Memory.** Keep "values never alias" as the default. Then decide:
   - How does code change a value in place without returning it? One option is `inout` parameters, as in Swift or Hylo.
@@ -259,6 +296,7 @@ Hold the **review checkpoint** before spec v1 is merged.
   - an optimizing middle-level IR between the typed IR and the backends (control-flow graph, SSA)
   - which backends: C stays for portability; evaluate LLVM and Cranelift, which would add dependencies
   - fast debug builds, incremental and parallel compilation, and programs of several files
+  - separate compilation, which must settle what Phase 3 left whole-program ([deferred](docs/decisions/phase-3.md#deferred-and-to-which-phase))
 - [ ] **Measure more.**
   - Add peak memory and compile time to `bench/measure.py`.
   - Add matched-algorithm variants where solutions differ, such as 11-spiral.
@@ -268,6 +306,7 @@ Hold the **review checkpoint** before spec v1 is merged.
   - uniqueness inference to drop copy-on-write checks
   - bounds-check elimination and inlining
   - unboxed records and tuples, string views or a character type, faster hash maps
+  - zeroing only the temporaries that need it, without taking their address (Phase 3's `results_deep`)
 
   Phase 1 suspects: character-by-character string work (05, 09), word splitting and maps (13, 15), and the heap of tuples in Dijkstra (20).
 - [ ] **Report** speed, memory and compile time against the Phase 1 numbers, on one idle machine.
@@ -310,6 +349,7 @@ Each domain gets one flagship program and one measurement, roughly in this order
 - **Closer to Jelly's density:** tacit (point-free) chains, implicit arguments beyond `_`, vectorized arithmetic on lists, short aliases for common builtins. Adopt only what the Phase 2 harness shows models use correctly.
 - **Numeric code**, where n-body loses to minified Python: vector or array arithmetic, shorter field access.
 - **Claude's token counts**, from the token-counting API once a key is available.
+- **A smaller spec to read:** a core spec, plus sections a model reads only when a task needs them. Most tasks use one or two v1 features ([Phase 3](docs/decisions/phase-3.md#the-main-open-risk-the-spec)).
 - **One canonical, token-minimal layout** enforced by a formatter, so models and tools agree.
 
 ## Commands
@@ -317,7 +357,10 @@ Each domain gets one flagship program and one measurement, roughly in this order
 ```sh
 cargo build --release
 cargo run --release -- run examples/squares.th     # also: build, check, emit-c
+cargo run --release -- run --v1 prog.th            # Thorn v1
 cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test --workspace
+THORN_CC="gcc -fsanitize=address,undefined -fno-sanitize-recover=all" ASAN_OPTIONS=detect_leaks=0 \
+  cargo test --release --test golden               # the golden suite under ASan and UBSan; clang takes the same flags
 
 # Benchmarks, in a Python virtual environment:
 python -m pip install -r bench/requirements.txt
@@ -327,6 +370,9 @@ python bench/test_harness.py
 python bench/tokens/report.py --check              # the token report still matches the sources
 python bench/run.py check -l jelly --large         # slow; exits nonzero when a fixture times out
 python bench/measure.py --rounds 7 --output bench/.work/local-timings.json   # idle machine only
+python bench/compare.py --baseline OTHER/target/release/thorn   # another compiler, and v0 against v1
+python bench/compare.py --rc-variants              # plain, atomic and Lean-style reference counts
+python eval/phase3/summarize.py                    # the Phase 3 pilot's tables
 ```
 
 Thorn needs a C compiler: `clang` or `gcc` on PATH, or `python -m ziglang cc` from the benchmark requirements. `THORN_CC` picks one explicitly, and `THORN_CACHE` moves the build cache.

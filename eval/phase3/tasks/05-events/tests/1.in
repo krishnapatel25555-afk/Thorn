@@ -1,0 +1,11 @@
+on click print
+on click upper
+on key prefix >>
+emit click hello
+emit key abc
+on key repeat 3
+emit key ab
+count
+off click
+emit click x
+count

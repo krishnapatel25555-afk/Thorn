@@ -1,0 +1,6 @@
+# A module with a private helper.
+LIMIT=5
+LOG=[1]
+TABLE={"a":[1]}
+_secret()=42
+open()=_secret()

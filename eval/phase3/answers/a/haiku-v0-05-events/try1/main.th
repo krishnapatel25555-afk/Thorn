@@ -1,0 +1,24 @@
+# event handlers
+hs:{str:[[str]]}={}
+for line in stdin.lines:
+ p=line.split(" ")
+ c=p[0]
+ if c=="on":
+  a=len(p)>3?p[3]:""
+  hs[p[1]].push([p[2],a])
+ elif c=="emit":
+  e=p[1]
+  x=p[2]
+  if len(hs.get(e,[]))==0:print("no handlers for {e}")
+  for h in hs.get(e,[]):
+   k=h[0]
+   if k=="print":print("{e}:",x)
+   elif k=="upper":print(x.upper)
+   elif k=="len":print(len(x))
+   elif k=="prefix":print(h[1]+x)
+   else:print(x*int(h[1]))
+ elif c=="off":hs[p[1]]=[]
+ elif c=="count":
+  t=0
+  for v in hs.values:t+=len(v)
+  print(t)

@@ -1,0 +1,6 @@
+5
+bad: invalid number for int(): 'x'
+missing: key not found: 'q'
+too big
+no file
+-1 0 2

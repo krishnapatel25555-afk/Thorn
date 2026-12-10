@@ -1,0 +1,4 @@
+# error: field `label` of `B` holds str, not a function
+type B(label,on)
+b=B("x",{_+1})
+print(b.label(1))

@@ -1,0 +1,836 @@
+[
+ {
+  "trial": "sonnet-v1-07-expressions",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-07-expressions.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10425,
+    "read_call_out": 89,
+    "out": 2534,
+    "thinking": 1598,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-04-ipv4",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-04-ipv4.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9248,
+    "read_call_out": 175,
+    "out": 5909,
+    "thinking": 5365,
+    "files": [
+     "main.th"
+    ],
+    "base": 47289
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-05-events",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-05-events.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9081,
+    "read_call_out": 87,
+    "out": 1158,
+    "thinking": 645,
+    "files": [
+     "main.th"
+    ],
+    "base": 47278
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-05-events",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-05-events.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9168,
+    "read_call_out": 151,
+    "out": 3173,
+    "thinking": 2656,
+    "files": [
+     "main.th"
+    ],
+    "base": 47283
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-04-ipv4",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-04-ipv4.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10564,
+    "read_call_out": 161,
+    "out": 5295,
+    "thinking": 4733,
+    "files": [
+     "main.th"
+    ],
+    "base": 47289
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-07-expressions",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-07-expressions.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9095,
+    "read_call_out": 89,
+    "out": 4753,
+    "thinking": 3555,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-03-checksums",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-03-checksums.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10454,
+    "read_call_out": 160,
+    "out": 2744,
+    "thinking": 2274,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v1-05-events",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-05-events.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10411,
+    "read_call_out": 87,
+    "out": 1195,
+    "thinking": 702,
+    "files": [
+     "main.th"
+    ],
+    "base": 47278
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-01-ledger",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-01-ledger.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10684,
+    "read_call_out": 127,
+    "out": 773,
+    "thinking": 233,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   },
+   {
+    "tools": [
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 2,
+    "read": null,
+    "read_call_out": null,
+    "out": 4927,
+    "thinking": 4291,
+    "files": [
+     "main.th"
+    ],
+    "repair_in": 190
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-07-expressions",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-07-expressions.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10491,
+    "read_call_out": 132,
+    "out": 10985,
+    "thinking": 9935,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v1-06-stats-module",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-06-stats-module.md"
+     },
+     {
+      "name": "Write",
+      "path": "stats.th"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10351,
+    "read_call_out": 90,
+    "out": 1191,
+    "thinking": 610,
+    "files": [
+     "main.th",
+     "stats.th"
+    ],
+    "base": 47299
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-03-checksums",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-03-checksums.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9113,
+    "read_call_out": 149,
+    "out": 3380,
+    "thinking": 2911,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-07-expressions",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-07-expressions.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9176,
+    "read_call_out": 147,
+    "out": 1386,
+    "thinking": 57,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   },
+   {
+    "tools": [
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 2,
+    "read": null,
+    "read_call_out": null,
+    "out": 1622,
+    "thinking": 410,
+    "files": [
+     "main.th"
+    ],
+    "repair_in": 200
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-06-stats-module",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-06-stats-module.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9021,
+    "read_call_out": 90,
+    "out": 970,
+    "thinking": 486,
+    "files": [
+     "main.th"
+    ],
+    "base": 47299
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-02-rpn",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-02-rpn.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9287,
+    "read_call_out": 150,
+    "out": 5757,
+    "thinking": 5019,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v1-02-rpn",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-02-rpn.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10533,
+    "read_call_out": 89,
+    "out": 1550,
+    "thinking": 896,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v1-01-ledger",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-01-ledger.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10623,
+    "read_call_out": 89,
+    "out": 1696,
+    "thinking": 1009,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-03-checksums",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-03-checksums.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9030,
+    "read_call_out": 89,
+    "out": 1037,
+    "thinking": 626,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-04-ipv4",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-04-ipv4.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9140,
+    "read_call_out": 90,
+    "out": 1767,
+    "thinking": 1171,
+    "files": [
+     "main.th"
+    ],
+    "base": 47284
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-01-ledger",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-01-ledger.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9389,
+    "read_call_out": 162,
+    "out": 8052,
+    "thinking": 7291,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v1-04-ipv4",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-04-ipv4.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10470,
+    "read_call_out": 90,
+    "out": 1409,
+    "thinking": 824,
+    "files": [
+     "main.th"
+    ],
+    "base": 47284
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-05-events",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-05-events.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10480,
+    "read_call_out": 133,
+    "out": 515,
+    "thinking": 45,
+    "files": [
+     "main.th"
+    ],
+    "base": 47283
+   },
+   {
+    "tools": [
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 2,
+    "read": null,
+    "read_call_out": null,
+    "out": 2517,
+    "thinking": 2106,
+    "files": [
+     "main.th"
+    ],
+    "repair_in": 185
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v1-03-checksums",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-03-checksums.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10360,
+    "read_call_out": 89,
+    "out": 1194,
+    "thinking": 763,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-06-stats-module",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-06-stats-module.md"
+     },
+     {
+      "name": "Write",
+      "path": "stats.th"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10468,
+    "read_call_out": 184,
+    "out": 3847,
+    "thinking": 3213,
+    "files": [
+     "main.th",
+     "stats.th"
+    ],
+    "base": 47304
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v1-02-rpn",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v1-02-rpn.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 10594,
+    "read_call_out": 127,
+    "out": 5227,
+    "thinking": 4515,
+    "files": [
+     "main.th"
+    ],
+    "base": 47287
+   },
+   {
+    "tools": [
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 2,
+    "read": null,
+    "read_call_out": null,
+    "out": 810,
+    "thinking": 180,
+    "files": [
+     "main.th"
+    ],
+    "repair_in": 205
+   }
+  ]
+ },
+ {
+  "trial": "haiku-v0-06-stats-module",
+  "model_id": "claude-haiku-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-06-stats-module.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9104,
+    "read_call_out": 150,
+    "out": 3538,
+    "thinking": 3063,
+    "files": [
+     "main.th"
+    ],
+    "base": 47304
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-01-ledger",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-01-ledger.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9293,
+    "read_call_out": 89,
+    "out": 2013,
+    "thinking": 1259,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ },
+ {
+  "trial": "sonnet-v0-02-rpn",
+  "model_id": "claude-sonnet-5-5",
+  "tries": [
+   {
+    "tools": [
+     {
+      "name": "Read",
+      "path": "v0-02-rpn.md"
+     },
+     {
+      "name": "Write",
+      "path": "main.th"
+     }
+    ],
+    "calls": 3,
+    "read": 9203,
+    "read_call_out": 89,
+    "out": 1592,
+    "thinking": 922,
+    "files": [
+     "main.th"
+    ],
+    "base": 47282
+   }
+  ]
+ }
+]

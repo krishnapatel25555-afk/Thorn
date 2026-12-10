@@ -1,0 +1,3 @@
+# error: plain `+` `-` `*`, which already stop the program on overflow
+a:u8=200
+print(a.checked_add(1))

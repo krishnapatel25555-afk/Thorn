@@ -1,0 +1,22 @@
+# checksums: FNV-1a 32, Adler-32 and CRC-32 of each line
+fnv(s)=
+ h=2166136261
+ for c in s:
+  h=((h^ord(c))*16777619)%4294967296
+ h
+adler(s)=
+ a=1
+ b=0
+ for c in s:
+  a=(a+ord(c))%65521
+  b=(b+a)%65521
+ b*65536+a
+crc(s)=
+ c=4294967295
+ for x in s:
+  c=c^ord(x)
+  for k in range(8):
+   if c%2==1:c=(c>>1)^3988292384
+   else:c=c>>1
+ c^4294967295
+for l in stdin.lines:print("{fnv(l):08x} {adler(l):08x} {crc(l):08x}")

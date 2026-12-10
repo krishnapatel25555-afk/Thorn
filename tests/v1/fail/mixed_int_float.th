@@ -1,0 +1,4 @@
+# error: `+` mixes i32 and f32, and neither type holds every value of the other
+a:i32=1
+f:f32=1.0
+print(a+f)

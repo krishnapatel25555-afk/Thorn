@@ -121,3 +121,19 @@ fn check_json_distinguishes_parse_and_read_errors() {
         r#""code":"THORN_READ","path":"missing.th","span":null,"message":"cannot read source:"#
     ));
 }
+
+#[test]
+fn v0_errors_point_to_v1_when_the_program_is_v1() {
+    let scratch = Scratch::new();
+    scratch.write("v1.th", "n=int(\"4\")??0\nprint(n)\n");
+    scratch.write("bad.th", "print(nothing)\n");
+    let hint = "compile it with `--v1`";
+    let v0 = scratch.check(&["v1.th"]);
+    assert!(!v0.status.success());
+    assert!(String::from_utf8(v0.stderr).unwrap().contains(hint));
+    let v1 = scratch.check(&["--v1", "v1.th"]);
+    assert!(v1.status.success() && v1.stderr.is_empty());
+    // a program that v1 rejects too gets no hint
+    let bad = scratch.check(&["bad.th"]);
+    assert!(!String::from_utf8(bad.stderr).unwrap().contains(hint));
+}

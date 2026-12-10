@@ -1,0 +1,6 @@
+# Choosing an operation at run time, in independent calls: v1 indexes a list of function values.
+n=int(stdin.trim)
+fs:[int->int]=[{_+1},{_*2%1000003},{_+7}]
+s=0
+for i in range(n):s+=fs[i%3](i)
+print(s)

@@ -1,0 +1,48 @@
+# Fixed-width numbers: i8 i16 i32 i64(int) u8 u16 u32 u64 f32 f64(float).
+b:u8=200
+print(b,b+55,b//3,b%7,b>>2,b&0x0f,b|1,b^0xff)
+c:i8=-100
+print(c,c-28,-c,c//7,c%7,abs(c))
+# a literal takes the type it meets, and must fit in it
+w:u64=0xcbf29ce484222325
+for ch in "abc":w=(w^u64(ord(ch)))*%0x100000001b3
+print(w,"{w:x}")
+big:u64=18446744073709551615
+print(big,big//2,big%10,"{big:,}")
+# mixing types widens to the type that holds both; `/` on integers gives a float
+x:i32=7
+y=x*3+1
+n:int=1000000
+print(y,y/2,float(y)/4,n+u8(5),x+n,int(x)*n)
+f:f32=0.1
+print(f,f*3,f+0.2,float(f)+0.2,sqrt(f),f32(1)/3)
+t=0
+t+=f
+print(t,[f,1.5],[x,1])
+# containers of small numbers
+xs:[u8]=[1,2,255]
+print(xs,sum(xs[:2]),max(xs),xs.sort,xs.map{int(_)+1},xs[u8(1)])
+m={u16(1):"one"}
+m[u16(2)]="two"
+print(m,u16(2) in m)
+# wrapping operators keep the low bits
+print(i8(127)+%i8(1),u8(0)-%u8(1),u16(300)*%u16(300),u32(1)<<%31,u8(3)<<%7)
+# conversions: checked, and errors as values under ?? and ?
+print(u8("42"),i16("-300"),u64("18446744073709551615"),u8("ff",16),f32("2.5"))
+v=300
+neg=-1
+fl=200.0
+print(u8(v)??0,u8(neg)??1,i8(fl)??2,u8("x")??3,int(big)??4,u32(4.9),i8(-128.9))
+parse(s)=
+ p=u16(s)?
+ p>0?p:Err("port 0")
+print(parse("8080"),parse("70000"),parse("0"))
+print(1<<40,u64(1)<<63,b<<0)
+match b:
+ 200:print("two hundred")
+ _:print("other")
+print(min(b,u8(3)),max(c,i8(5)),"{b:08b}","{c:+d}","{f:.3f}")
+# a narrower value passes where a wider type is declared
+wide(n:int)=n*1000
+half(x:float)=x/2
+print(wide(b),half(x),[wide(c)])

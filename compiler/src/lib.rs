@@ -8,25 +8,56 @@ pub mod diag;
 pub mod driver;
 pub mod format;
 pub mod lexer;
+pub mod modules;
 pub mod parser;
 pub mod tir;
 pub mod types;
 
 use diag::{Diag, DiagnosticCode, Source};
 
-/// Parse and type-check without committing to an error presentation.
-pub fn check_source_diagnostic(src: &Source) -> Result<tir::TProgram, (DiagnosticCode, Diag)> {
-    let ast = parser::parse(&src.text).map_err(|d| (DiagnosticCode::Parse, d))?;
-    check::check(&ast).map_err(|d| (DiagnosticCode::Type, d))
+/// Language options chosen on the command line.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// Enable Thorn v1 (`--v1`): errors as values, `&` parameters, fixed-width numbers, wrapping
+    /// operators, modules and function values. v1 accepts v0 programs; the few exceptions are in
+    /// docs/migration-v1.md.
+    pub v1: bool,
+}
+
+/// Parse and type-check without committing to an error presentation. Under `--v1` this loads the
+/// modules the program uses into `src`, so render a diagnostic with the same `src`.
+pub fn check_source_diagnostic(
+    src: &mut Source,
+    opts: Options,
+) -> Result<tir::TProgram, (DiagnosticCode, Diag)> {
+    let result = modules::load(src, opts.v1)
+        .and_then(|ast| check::check(&ast, opts).map_err(|d| (DiagnosticCode::Type, d)));
+    match result {
+        Err((code, d)) if !opts.v1 && is_v1_program(src) => {
+            let path = &src.main().path;
+            let help = format!(
+                "this program is Thorn v1: compile it with `--v1`, e.g. `thorn run --v1 {path}`"
+            );
+            Err((code, d.help(help)))
+        }
+        r => r,
+    }
+}
+
+/// Whether a program that v0 rejects is a valid v1 program (checked on a copy of its main file).
+fn is_v1_program(src: &Source) -> bool {
+    let main = src.main();
+    let mut copy = Source::new(main.path.clone(), main.text.clone());
+    modules::load(&mut copy, true).is_ok_and(|ast| check::check(&ast, Options { v1: true }).is_ok())
 }
 
 /// Parse and type-check a program, returning the rendered diagnostic on failure.
-pub fn check_source(src: &Source) -> Result<tir::TProgram, String> {
-    check_source_diagnostic(src).map_err(|(_, d)| src.render(&d))
+pub fn check_source(src: &mut Source, opts: Options) -> Result<tir::TProgram, String> {
+    check_source_diagnostic(src, opts).map_err(|(_, d)| src.render(&d))
 }
 
 /// Compile a program to a self-contained C translation unit.
-pub fn compile_to_c(src: &Source) -> Result<String, String> {
-    let program = check_source(src)?;
+pub fn compile_to_c(src: &mut Source, opts: Options) -> Result<String, String> {
+    let program = check_source(src, opts)?;
     Ok(codegen::generate(program, src))
 }

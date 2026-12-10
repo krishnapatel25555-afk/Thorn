@@ -1,0 +1,3 @@
+# error: this literal is too large for f32 (the largest is 3.4028235e38)
+x:f32=1e40
+print(x)

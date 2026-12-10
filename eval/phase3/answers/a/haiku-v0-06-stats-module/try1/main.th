@@ -1,0 +1,17 @@
+# statistics: n, mean, median and mode per line
+type Summary(n,mean,median,mode)
+mean(xs)=sum(xs)/len(xs)
+median(xs)=
+ s=xs.sort
+ n=len(s)
+ h=n//2
+ n%2?float(s[h]):(s[h-1]+s[h])/2
+mode(xs)=
+ c=xs.freq
+ m=c.values.max
+ c.keys.filter{c[_]==m}.min
+summary(xs)=Summary(len(xs),mean(xs),median(xs),mode(xs))
+for l in stdin.lines:
+ if l:
+  s=summary(l.split.map{int(_)})
+  print("n={s.n} mean={s.mean:.2f} median={s.median:.2f} mode={s.mode}")

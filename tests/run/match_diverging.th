@@ -1,0 +1,18 @@
+# A match arm that leaves the loop must leave the value an earlier iteration stored alone.
+g(k)=[1,2,3]
+h(k)="v"+k
+v=[0]
+for k in ["a","b","a","c","a"]:
+ v=match k:
+  "c":break
+  "b":continue
+  _:g(k)
+v[0]=99
+f(ks)=
+ r=""
+ for k in ks:
+  r=match k:
+   "a":h(k)
+   _:return r
+ r
+print(v,f(["a","a","x"]),f(["a"]))

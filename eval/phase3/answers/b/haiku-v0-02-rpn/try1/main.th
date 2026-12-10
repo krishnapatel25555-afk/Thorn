@@ -1,0 +1,41 @@
+# RPN calculator
+isnum(t)=
+ d=t[0]=="-"?t[1:]:t
+ len(d)>0&&d.isdigit
+
+rpn(line)=
+ st=[]
+ for t in line.split:
+  if t in ["+","-","*","/","%","max","min"]:
+   if len(st)<2:return "error: stack underflow"
+   b=st.pop
+   a=st.pop
+   if (t=="/"||t=="%")&&b==0:return "error: division by zero"
+   if t=="+":st.push(a+b)
+   elif t=="-":st.push(a-b)
+   elif t=="*":st.push(a*b)
+   elif t=="/":st.push(a//b)
+   elif t=="%":st.push(a%b)
+   elif t=="max":st.push(max(a,b))
+   else:st.push(min(a,b))
+  elif t=="neg":
+   if len(st)<1:return "error: stack underflow"
+   a=st.pop
+   st.push(-a)
+  elif t=="dup":
+   if len(st)<1:return "error: stack underflow"
+   st.push(st[-1])
+  elif t=="swap":
+   if len(st)<2:return "error: stack underflow"
+   a=st.pop
+   b=st.pop
+   st.push(a)
+   st.push(b)
+  elif isnum(t):st.push(int(t))
+  else:return "error: unknown token '{t}'"
+ n=len(st)
+ if n==1:return str(st[0])
+ "error: {n} values left"
+
+for line in stdin.lines:
+ if line.trim:print(rpn(line))

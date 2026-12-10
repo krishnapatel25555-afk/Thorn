@@ -1900,5 +1900,1121 @@
         "mean": 17.57
       }
     ]
+  },
+  {
+    "id": "p3-propagate",
+    "title": "Phase 3: pass a parse failure up to the caller",
+    "variants": [
+      {
+        "label": "postfix ?",
+        "code": "pt(l)=\n a,b=l.split\n (int(a)?,int(b)?)\n",
+        "o200k": 18,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 18,
+        "mistral": 19,
+        "starcoder2": 25,
+        "mean": 19.14
+      },
+      {
+        "label": "prefix try",
+        "code": "pt(l)=\n a,b=l.split\n (try int(a),try int(b))\n",
+        "o200k": 18,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 18,
+        "mistral": 19,
+        "starcoder2": 25,
+        "mean": 19.14
+      },
+      {
+        "label": "python (implicit exceptions)",
+        "code": "def pt(l):\n    a, b = l.split()\n    return int(a), int(b)\n",
+        "o200k": 20,
+        "cl100k": 20,
+        "llama3": 20,
+        "qwen": 20,
+        "deepseek": 20,
+        "mistral": 20,
+        "starcoder2": 25,
+        "mean": 20.71
+      },
+      {
+        "label": "rust ?",
+        "code": "fn pt(l: &str) -> Result<(i64, i64), ParseIntError> {\n    let (a, b) = l.split_once(' ').unwrap();\n    Ok((a.parse()?, b.parse()?))\n}\n",
+        "o200k": 48,
+        "cl100k": 48,
+        "llama3": 48,
+        "qwen": 50,
+        "deepseek": 50,
+        "mistral": 52,
+        "starcoder2": 57,
+        "mean": 50.43
+      },
+      {
+        "label": "go",
+        "code": "func pt(l string) (int, int, error) {\n\tf := strings.Fields(l)\n\ta, err := strconv.Atoi(f[0])\n\tif err != nil {\n\t\treturn 0, 0, err\n\t}\n\tb, err := strconv.Atoi(f[1])\n\tif err != nil {\n\t\treturn 0, 0, err\n\t}\n\treturn a, b, nil\n}\n",
+        "o200k": 81,
+        "cl100k": 81,
+        "llama3": 81,
+        "qwen": 81,
+        "deepseek": 88,
+        "mistral": 86,
+        "starcoder2": 103,
+        "mean": 85.86
+      }
+    ]
+  },
+  {
+    "id": "p3-fallback",
+    "title": "Phase 3: use 0 when a number does not parse",
+    "variants": [
+      {
+        "label": "elvis ?:",
+        "code": "n=int(s)?:0\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 9,
+        "mean": 7.29
+      },
+      {
+        "label": "coalesce ??",
+        "code": "n=int(s)??0\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 9,
+        "mean": 7.29
+      },
+      {
+        "label": "zig catch",
+        "code": "n=int(s) catch 0\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 10,
+        "mean": 8.29
+      },
+      {
+        "label": "method or",
+        "code": "n=int(s).or(0)\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 11,
+        "mean": 8.43
+      },
+      {
+        "label": "rust unwrap_or",
+        "code": "let n = s.parse().unwrap_or(0);\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 14,
+        "mean": 11.43
+      },
+      {
+        "label": "python try/except",
+        "code": "try:\n    n = int(s)\nexcept ValueError:\n    n = 0\n",
+        "o200k": 18,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 17,
+        "deepseek": 17,
+        "mistral": 18,
+        "starcoder2": 19,
+        "mean": 17.57
+      }
+    ]
+  },
+  {
+    "id": "p3-skip",
+    "title": "Phase 3: skip lines that do not parse",
+    "variants": [
+      {
+        "label": "elvis continue",
+        "code": "for l in ls:\n n=int(l)?:continue\n t+=n\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 19,
+        "mean": 16.43
+      },
+      {
+        "label": "coalesce continue (v1)",
+        "code": "for l in ls:\n n=int(l)??continue\n t+=n\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 19,
+        "mean": 16.43
+      },
+      {
+        "label": "zig catch continue",
+        "code": "for l in ls:\n n=int(l) catch continue\n t+=n\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 19,
+        "mean": 16.43
+      },
+      {
+        "label": "rust let-else",
+        "code": "for l in ls {\n    let Ok(n) = l.parse::<i64>() else { continue };\n    t += n;\n}\n",
+        "o200k": 27,
+        "cl100k": 27,
+        "llama3": 27,
+        "qwen": 28,
+        "deepseek": 28,
+        "mistral": 28,
+        "starcoder2": 32,
+        "mean": 28.14
+      },
+      {
+        "label": "python try/except",
+        "code": "for l in ls:\n    try:\n        n = int(l)\n    except ValueError:\n        continue\n    t += n\n",
+        "o200k": 27,
+        "cl100k": 26,
+        "llama3": 26,
+        "qwen": 26,
+        "deepseek": 26,
+        "mistral": 27,
+        "starcoder2": 26,
+        "mean": 26.29
+      }
+    ]
+  },
+  {
+    "id": "p3-raise",
+    "title": "Phase 3: fail with a message",
+    "variants": [
+      {
+        "label": "return Err",
+        "code": "if b==0:return Err(\"division by zero\")\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 13,
+        "mean": 11.57
+      },
+      {
+        "label": "Err(..)? expression",
+        "code": "if b==0:Err(\"division by zero\")?\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 13,
+        "mean": 12.14
+      },
+      {
+        "label": "err() call",
+        "code": "if b==0:err(\"division by zero\")\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 11.14
+      },
+      {
+        "label": "fail keyword",
+        "code": "if b==0:fail \"division by zero\"\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 11.14
+      },
+      {
+        "label": "raise keyword",
+        "code": "if b==0:raise \"division by zero\"\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 11.14
+      },
+      {
+        "label": "throw keyword",
+        "code": "if b==0:throw \"division by zero\"\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 12,
+        "mean": 11.14
+      }
+    ]
+  },
+  {
+    "id": "p3-context",
+    "title": "Phase 3: replace a failure with a message that names the input",
+    "variants": [
+      {
+        "label": "elvis return Err",
+        "code": "n=int(s)?:return Err(\"bad number {s}\")\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 16,
+        "mean": 13.43
+      },
+      {
+        "label": "coalesce return Err (v1)",
+        "code": "n=int(s)??return Err(\"bad number {s}\")\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 16,
+        "mean": 13.43
+      },
+      {
+        "label": "elvis Err(..)?",
+        "code": "n=int(s)?:Err(\"bad number {s}\")?\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 14,
+        "mistral": 14,
+        "starcoder2": 16,
+        "mean": 13.71
+      },
+      {
+        "label": "rust map_err",
+        "code": "let n: i64 = s.parse().map_err(|_| format!(\"bad number {s}\"))?;\n",
+        "o200k": 22,
+        "cl100k": 22,
+        "llama3": 22,
+        "qwen": 23,
+        "deepseek": 24,
+        "mistral": 24,
+        "starcoder2": 26,
+        "mean": 23.29
+      },
+      {
+        "label": "rust anyhow context",
+        "code": "let n: i64 = s.parse().with_context(|| format!(\"bad number {s}\"))?;\n",
+        "o200k": 21,
+        "cl100k": 21,
+        "llama3": 21,
+        "qwen": 22,
+        "deepseek": 23,
+        "mistral": 23,
+        "starcoder2": 25,
+        "mean": 22.29
+      },
+      {
+        "label": "python raise from",
+        "code": "try:\n    n = int(s)\nexcept ValueError as e:\n    raise ValueError(f\"bad number {s}\") from e\n",
+        "o200k": 28,
+        "cl100k": 26,
+        "llama3": 26,
+        "qwen": 26,
+        "deepseek": 27,
+        "mistral": 29,
+        "starcoder2": 29,
+        "mean": 27.29
+      }
+    ]
+  },
+  {
+    "id": "p3-handle",
+    "title": "Phase 3: inspect a failure",
+    "variants": [
+      {
+        "label": "match Ok/Err",
+        "code": "match pt(l):\n Ok(p):print(p)\n Err(e):print(\"bad: {e}\")\n",
+        "o200k": 20,
+        "cl100k": 20,
+        "llama3": 20,
+        "qwen": 20,
+        "deepseek": 20,
+        "mistral": 20,
+        "starcoder2": 27,
+        "mean": 21.0
+      },
+      {
+        "label": "match ok/err",
+        "code": "match pt(l):\n ok(p):print(p)\n err(e):print(\"bad: {e}\")\n",
+        "o200k": 20,
+        "cl100k": 20,
+        "llama3": 20,
+        "qwen": 20,
+        "deepseek": 20,
+        "mistral": 20,
+        "starcoder2": 27,
+        "mean": 21.0
+      },
+      {
+        "label": "python try/except",
+        "code": "try:\n    print(pt(l))\nexcept ValueError as e:\n    print(f\"bad: {e}\")\n",
+        "o200k": 22,
+        "cl100k": 21,
+        "llama3": 21,
+        "qwen": 21,
+        "deepseek": 21,
+        "mistral": 23,
+        "starcoder2": 26,
+        "mean": 22.14
+      },
+      {
+        "label": "rust match",
+        "code": "match pt(l) {\n    Ok(p) => println!(\"{:?}\", p),\n    Err(e) => println!(\"bad: {}\", e),\n}\n",
+        "o200k": 29,
+        "cl100k": 29,
+        "llama3": 29,
+        "qwen": 29,
+        "deepseek": 30,
+        "mistral": 31,
+        "starcoder2": 34,
+        "mean": 30.14
+      }
+    ]
+  },
+  {
+    "id": "p3-resulttype",
+    "title": "Phase 3: annotate a function that returns an int or a str error",
+    "variants": [
+      {
+        "label": "int!str",
+        "code": "parse(s:str):int!str=\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 11,
+        "mean": 8.71
+      },
+      {
+        "label": "Result[int,str]",
+        "code": "parse(s:str):Result[int,str]=\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 11,
+        "mistral": 11,
+        "starcoder2": 13,
+        "mean": 10.14
+      },
+      {
+        "label": "str!int (zig order)",
+        "code": "parse(s:str):str!int=\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 11,
+        "mean": 8.71
+      },
+      {
+        "label": "rust",
+        "code": "fn parse(s: &str) -> Result<i64, String> {\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 16,
+        "deepseek": 15,
+        "mistral": 16,
+        "starcoder2": 19,
+        "mean": 15.86
+      }
+    ]
+  },
+  {
+    "id": "p3-inplace",
+    "title": "Phase 3: change the caller's list through a helper (definition and call)",
+    "variants": [
+      {
+        "label": "v0 return and reassign",
+        "code": "add(xs,v)=\n xs.push(v)\n xs\nys=add(ys,1)\n",
+        "o200k": 19,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 20,
+        "mistral": 20,
+        "starcoder2": 25,
+        "mean": 19.71
+      },
+      {
+        "label": "v0 concatenate and reassign",
+        "code": "add(xs,v)=xs+[v]\nys=add(ys,1)\n",
+        "o200k": 16,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 18,
+        "mistral": 18,
+        "starcoder2": 21,
+        "mean": 16.86
+      },
+      {
+        "label": "& parameter, & argument",
+        "code": "add(&xs,v)=xs.push(v)\nadd(&ys,1)\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 20,
+        "mean": 15.71
+      },
+      {
+        "label": "& parameter, method call",
+        "code": "add(&xs,v)=xs.push(v)\nys.add(1)\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 14,
+        "mistral": 14,
+        "starcoder2": 20,
+        "mean": 14.86
+      },
+      {
+        "label": "mut parameter, plain call",
+        "code": "add(mut xs,v)=xs.push(v)\nadd(ys,1)\n",
+        "o200k": 15,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 21,
+        "mean": 16.14
+      },
+      {
+        "label": "inout parameter, & argument",
+        "code": "add(inout xs,v)=xs.push(v)\nadd(&ys,1)\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 16,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 21,
+        "mean": 16.71
+      },
+      {
+        "label": "python (reference semantics)",
+        "code": "def add(xs, v):\n    xs.append(v)\nadd(ys, 1)\n",
+        "o200k": 18,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 19,
+        "mistral": 19,
+        "starcoder2": 23,
+        "mean": 19.0
+      },
+      {
+        "label": "rust &mut",
+        "code": "fn add(xs: &mut Vec<i64>, v: i64) {\n    xs.push(v);\n}\nadd(&mut ys, 1);\n",
+        "o200k": 30,
+        "cl100k": 30,
+        "llama3": 30,
+        "qwen": 32,
+        "deepseek": 31,
+        "mistral": 33,
+        "starcoder2": 39,
+        "mean": 32.14
+      },
+      {
+        "label": "swift inout",
+        "code": "func add(_ xs: inout [Int], _ v: Int) {\n    xs.append(v)\n}\nadd(&ys, 1)\n",
+        "o200k": 29,
+        "cl100k": 28,
+        "llama3": 28,
+        "qwen": 28,
+        "deepseek": 29,
+        "mistral": 29,
+        "starcoder2": 34,
+        "mean": 29.29
+      }
+    ]
+  },
+  {
+    "id": "p3-inplace-record",
+    "title": "Phase 3: move a particle stored in a list",
+    "variants": [
+      {
+        "label": "v0 reassign element",
+        "code": "mv(p,t)=\n p.x+=p.u*t\n p\nb[i]=mv(b[i],dt)\n",
+        "o200k": 23,
+        "cl100k": 23,
+        "llama3": 23,
+        "qwen": 23,
+        "deepseek": 23,
+        "mistral": 23,
+        "starcoder2": 32,
+        "mean": 24.29
+      },
+      {
+        "label": "& parameter",
+        "code": "mv(&p,t)=p.x+=p.u*t\nmv(&b[i],dt)\n",
+        "o200k": 19,
+        "cl100k": 19,
+        "llama3": 19,
+        "qwen": 19,
+        "deepseek": 19,
+        "mistral": 19,
+        "starcoder2": 25,
+        "mean": 19.86
+      },
+      {
+        "label": "& parameter, method call",
+        "code": "mv(&p,t)=p.x+=p.u*t\nb[i].mv(dt)\n",
+        "o200k": 18,
+        "cl100k": 18,
+        "llama3": 18,
+        "qwen": 18,
+        "deepseek": 19,
+        "mistral": 18,
+        "starcoder2": 25,
+        "mean": 19.14
+      }
+    ]
+  },
+  {
+    "id": "p3-wrap",
+    "title": "Phase 3: one 32-bit FNV-1a step with wrapping multiplication",
+    "variants": [
+      {
+        "label": "*% operator (zig)",
+        "code": "h=(h^b)*%p\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 9,
+        "mean": 9.0
+      },
+      {
+        "label": "&* operator (swift)",
+        "code": "h=(h^b)&*p\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 9,
+        "mean": 9.0
+      },
+      {
+        "label": "method wmul",
+        "code": "h=(h^b).wmul(p)\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 12,
+        "mean": 10.29
+      },
+      {
+        "label": "wrapping by default (u32 wraps)",
+        "code": "h=(h^b)*p\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 8,
+        "mean": 8.0
+      },
+      {
+        "label": "v0 mask",
+        "code": "h=((h^b)*p)&0xFFFFFFFF\n",
+        "o200k": 12,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 13,
+        "mistral": 14,
+        "starcoder2": 12,
+        "mean": 12.0
+      },
+      {
+        "label": "v0 modulo",
+        "code": "h=((h^b)*p)%4294967296\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 19,
+        "deepseek": 14,
+        "mistral": 20,
+        "starcoder2": 20,
+        "mean": 16.0
+      },
+      {
+        "label": "rust wrapping_mul",
+        "code": "h = (h ^ b).wrapping_mul(p);\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 14,
+        "mean": 12.57
+      },
+      {
+        "label": "python mask",
+        "code": "h = ((h ^ b) * p) & 0xFFFFFFFF\n",
+        "o200k": 16,
+        "cl100k": 15,
+        "llama3": 15,
+        "qwen": 15,
+        "deepseek": 16,
+        "mistral": 17,
+        "starcoder2": 15,
+        "mean": 15.57
+      },
+      {
+        "label": "c unsigned",
+        "code": "h = (h ^ b) * p;\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 10,
+        "mistral": 10,
+        "starcoder2": 11,
+        "mean": 10.14
+      }
+    ]
+  },
+  {
+    "id": "p3-numtypes",
+    "title": "Phase 3: fixed-width number type names in an annotation",
+    "variants": [
+      {
+        "label": "u8 i32 u64 f32",
+        "code": "f(a:u8,b:i32,c:u64,d:f32)=\n",
+        "o200k": 15,
+        "cl100k": 17,
+        "llama3": 17,
+        "qwen": 20,
+        "deepseek": 17,
+        "mistral": 21,
+        "starcoder2": 26,
+        "mean": 19.0
+      },
+      {
+        "label": "byte int32 uint64 float32",
+        "code": "f(a:byte,b:int32,c:uint64,d:float32)=\n",
+        "o200k": 16,
+        "cl100k": 16,
+        "llama3": 16,
+        "qwen": 19,
+        "deepseek": 17,
+        "mistral": 20,
+        "starcoder2": 25,
+        "mean": 18.43
+      },
+      {
+        "label": "rust",
+        "code": "fn f(a: u8, b: i32, c: u64, d: f32) {\n",
+        "o200k": 23,
+        "cl100k": 23,
+        "llama3": 23,
+        "qwen": 26,
+        "deepseek": 23,
+        "mistral": 26,
+        "starcoder2": 28,
+        "mean": 24.57
+      }
+    ]
+  },
+  {
+    "id": "p3-import",
+    "title": "Phase 3: import a module and call one of its functions",
+    "variants": [
+      {
+        "label": "use, unqualified",
+        "code": "use geo\nd=dist(a,b)\n",
+        "o200k": 9,
+        "cl100k": 9,
+        "llama3": 9,
+        "qwen": 9,
+        "deepseek": 9,
+        "mistral": 9,
+        "starcoder2": 12,
+        "mean": 9.43
+      },
+      {
+        "label": "use, qualified",
+        "code": "use geo\nd=geo.dist(a,b)\n",
+        "o200k": 10,
+        "cl100k": 10,
+        "llama3": 10,
+        "qwen": 10,
+        "deepseek": 11,
+        "mistral": 10,
+        "starcoder2": 14,
+        "mean": 10.71
+      },
+      {
+        "label": "python import",
+        "code": "import geo\nd = geo.dist(a, b)\n",
+        "o200k": 11,
+        "cl100k": 11,
+        "llama3": 11,
+        "qwen": 11,
+        "deepseek": 12,
+        "mistral": 11,
+        "starcoder2": 14,
+        "mean": 11.57
+      },
+      {
+        "label": "python from-import",
+        "code": "from geo import dist\nd = dist(a, b)\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 12,
+        "mistral": 12,
+        "starcoder2": 14,
+        "mean": 12.29
+      },
+      {
+        "label": "rust use",
+        "code": "use geo::dist;\nlet d = dist(a, b);\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 16,
+        "mean": 13.43
+      },
+      {
+        "label": "go import",
+        "code": "import \"geo\"\nd := geo.Dist(a, b)\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 13,
+        "mistral": 13,
+        "starcoder2": 16,
+        "mean": 13.43
+      }
+    ]
+  },
+  {
+    "id": "p3-fntype",
+    "title": "Phase 3: annotate an empty list of int-to-int functions",
+    "variants": [
+      {
+        "label": "int->int",
+        "code": "fs:[int->int]=[]\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 8,
+        "mean": 7.14
+      },
+      {
+        "label": "(int)->int",
+        "code": "fs:[(int)->int]=[]\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 9,
+        "mean": 8.14
+      },
+      {
+        "label": "fn(int)->int",
+        "code": "fs:[fn(int)->int]=[]\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 10,
+        "mean": 8.29
+      },
+      {
+        "label": "fn(int):int",
+        "code": "fs:[fn(int):int]=[]\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 10,
+        "mean": 8.29
+      },
+      {
+        "label": "python Callable",
+        "code": "fs: list[Callable[[int], int]] = []\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 13,
+        "mistral": 12,
+        "starcoder2": 13,
+        "mean": 12.29
+      },
+      {
+        "label": "typescript",
+        "code": "const fs: ((x: number) => number)[] = [];\n",
+        "o200k": 14,
+        "cl100k": 14,
+        "llama3": 14,
+        "qwen": 14,
+        "deepseek": 14,
+        "mistral": 14,
+        "starcoder2": 15,
+        "mean": 14.14
+      },
+      {
+        "label": "rust Box<dyn Fn>",
+        "code": "let mut fs: Vec<Box<dyn Fn(i64) -> i64>> = Vec::new();\n",
+        "o200k": 21,
+        "cl100k": 20,
+        "llama3": 20,
+        "qwen": 22,
+        "deepseek": 24,
+        "mistral": 25,
+        "starcoder2": 26,
+        "mean": 22.57
+      }
+    ]
+  },
+  {
+    "id": "p3-dispatch",
+    "title": "Phase 3: pick an operation by name and apply it",
+    "variants": [
+      {
+        "label": "v1 map of lambdas",
+        "code": "ops={\"+\":{a,b->a+b},\"-\":{a,b->a-b},\"*\":{a,b->a*b}}\nr=ops[o](a,b)\n",
+        "o200k": 37,
+        "cl100k": 37,
+        "llama3": 37,
+        "qwen": 37,
+        "deepseek": 40,
+        "mistral": 38,
+        "starcoder2": 44,
+        "mean": 38.57
+      },
+      {
+        "label": "v0 match on the name",
+        "code": "ap(o,a,b)=match o:\n \"+\":a+b\n \"-\":a-b\n \"*\":a*b\nr=ap(o,a,b)\n",
+        "o200k": 30,
+        "cl100k": 30,
+        "llama3": 30,
+        "qwen": 30,
+        "deepseek": 30,
+        "mistral": 30,
+        "starcoder2": 41,
+        "mean": 31.57
+      },
+      {
+        "label": "python dict of lambdas",
+        "code": "ops = {\"+\": lambda a, b: a + b, \"-\": lambda a, b: a - b, \"*\": lambda a, b: a * b}\nr = ops[o](a, b)\n",
+        "o200k": 45,
+        "cl100k": 44,
+        "llama3": 44,
+        "qwen": 44,
+        "deepseek": 46,
+        "mistral": 46,
+        "starcoder2": 48,
+        "mean": 45.29
+      },
+      {
+        "label": "python operator module",
+        "code": "ops = {\"+\": operator.add, \"-\": operator.sub, \"*\": operator.mul}\nr = ops[o](a, b)\n",
+        "o200k": 27,
+        "cl100k": 26,
+        "llama3": 26,
+        "qwen": 26,
+        "deepseek": 29,
+        "mistral": 29,
+        "starcoder2": 33,
+        "mean": 28.0
+      },
+      {
+        "label": "rust match",
+        "code": "let r = match o {\n    \"+\" => a + b,\n    \"-\" => a - b,\n    \"*\" => a * b,\n    _ => unreachable!(),\n};\n",
+        "o200k": 34,
+        "cl100k": 34,
+        "llama3": 34,
+        "qwen": 34,
+        "deepseek": 38,
+        "mistral": 37,
+        "starcoder2": 37,
+        "mean": 35.43
+      }
+    ]
+  },
+  {
+    "id": "p3-callback",
+    "title": "Phase 3: a record that holds a callback, and calling it",
+    "variants": [
+      {
+        "label": "field call b.on(x)",
+        "code": "type Btn(label,on:str->())\nb.on(b.label)\n",
+        "o200k": 12,
+        "cl100k": 12,
+        "llama3": 12,
+        "qwen": 12,
+        "deepseek": 15,
+        "mistral": 15,
+        "starcoder2": 21,
+        "mean": 14.14
+      },
+      {
+        "label": "parenthesized (b.on)(x)",
+        "code": "type Btn(label,on:str->())\n(b.on)(b.label)\n",
+        "o200k": 13,
+        "cl100k": 13,
+        "llama3": 13,
+        "qwen": 13,
+        "deepseek": 16,
+        "mistral": 16,
+        "starcoder2": 22,
+        "mean": 15.14
+      },
+      {
+        "label": "python dataclass",
+        "code": "@dataclass\nclass Btn:\n    label: str\n    on: Callable[[str], None]\nb.on(b.label)\n",
+        "o200k": 25,
+        "cl100k": 26,
+        "llama3": 26,
+        "qwen": 26,
+        "deepseek": 29,
+        "mistral": 29,
+        "starcoder2": 30,
+        "mean": 27.29
+      },
+      {
+        "label": "rust struct",
+        "code": "struct Btn {\n    label: String,\n    on: Box<dyn Fn(&str)>,\n}\n(b.on)(&b.label);\n",
+        "o200k": 27,
+        "cl100k": 26,
+        "llama3": 26,
+        "qwen": 26,
+        "deepseek": 30,
+        "mistral": 29,
+        "starcoder2": 34,
+        "mean": 28.29
+      }
+    ]
+  },
+  {
+    "id": "p3-private",
+    "title": "Phase 3: a helper that other files cannot use",
+    "variants": [
+      {
+        "label": "_ prefix",
+        "code": "_nm(v)=v/v.len\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 11,
+        "mean": 7.86
+      },
+      {
+        "label": "priv keyword",
+        "code": "priv nm(v)=v/v.len\n",
+        "o200k": 8,
+        "cl100k": 8,
+        "llama3": 8,
+        "qwen": 8,
+        "deepseek": 8,
+        "mistral": 8,
+        "starcoder2": 11,
+        "mean": 8.43
+      },
+      {
+        "label": "pub on the others (none here)",
+        "code": "nm(v)=v/v.len\n",
+        "o200k": 7,
+        "cl100k": 7,
+        "llama3": 7,
+        "qwen": 7,
+        "deepseek": 7,
+        "mistral": 7,
+        "starcoder2": 10,
+        "mean": 7.43
+      }
+    ]
   }
 ]

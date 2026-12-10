@@ -1,0 +1,33 @@
+num(s:str):int=
+ if s=="":
+  -1
+ elif s.chars.all{_ in "0123456789"}:
+  int(s)??-1
+ else:
+  -1
+dot(n:int)=[n>>24,(n>>16)&255,(n>>8)&255,n&255].map{str(_)}.join(".")
+for line in stdin.lines:
+ i=line.find("/")
+ if i<0:
+  print("error: missing prefix")
+  continue
+ a=line[:i]
+ ptxt=line[i+1:]
+ parts=a.split(".")
+ ok=len(parts)==4
+ if ok:
+  for q in parts:
+   v=num(q)
+   if v<0||v>255:ok=false
+ if !ok:
+  print("error: bad address '{a}'")
+  continue
+ p=num(ptxt)
+ if p<0||p>32:
+  print("error: bad prefix '{ptxt}'")
+  continue
+ ip=0
+ for q in parts:ip=ip*256+num(q)
+ size=1<<(32-p)
+ net=ip//size*size
+ print(dot(net),dot(net+size-1),size)

@@ -1,0 +1,7 @@
+# error: `put` can run `total`, and `total` reads the top-level variable `grid`, so `&grid` would let it see `grid` half-changed
+grid=[0,0,0]
+total()=sum(grid)
+put(&g,i,v)=
+ g[i]=v
+ print(total())
+put(&grid,1,5)

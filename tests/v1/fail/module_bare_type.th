@@ -1,0 +1,4 @@
+# error: `Shape` belongs to module `mods.geo`: write `geo.Shape`
+use mods.geo
+f(s:Shape)=1
+print(f(geo.Dot))

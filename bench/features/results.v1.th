@@ -1,0 +1,9 @@
+# A failure passed up through two calls: v1 returns `int!str` and propagates it with `?`.
+n=int(stdin.trim)
+f(x:int):int!str=x%5==4?Err("bad"):Ok(x*2)
+g(x:int):int!str=
+ v=f(x)?
+ Ok(v+1)
+s=0
+for i in range(n):s+=g(i)??0
+print(s)

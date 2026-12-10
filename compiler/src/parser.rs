@@ -2,25 +2,57 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Result, Span};
-use crate::lexer::{describe, lex, lex_fragment, StrPart, Tok, Token};
+use crate::lexer::{describe, lex_at, lex_fragment, StrPart, Tok, Token};
 
-pub fn parse(src: &str) -> Result<Program> {
-    let tokens = lex(src)?;
-    let mut next_id = 0;
+pub fn parse(src: &str, v1: bool) -> Result<Program> {
+    parse_file(src, 0, &mut 0, v1)
+}
+
+/// Parse one file of a program whose spans start at `base`, numbering nodes from `next_id` so
+/// that node ids stay unique across the program's files.
+pub fn parse_file(src: &str, base: u32, next_id: &mut NodeId, v1: bool) -> Result<Program> {
+    let tokens = lex_at(src, base as usize)?;
     let mut p = Parser {
         src,
+        base: base as usize,
         toks: tokens,
         pos: 0,
-        next_id: &mut next_id,
+        next_id,
+        v1,
     };
     p.program()
 }
 
 struct Parser<'a, 'b> {
     src: &'a str,
+    /// The offset of `src`'s first byte in the program's spans.
+    base: usize,
     toks: Vec<Token>,
     pos: usize,
     next_id: &'b mut NodeId,
+    /// Accept the v1 syntax: `?`, `??`, `&` parameters and arguments, `T!E`, `use`, `+%`.
+    v1: bool,
+}
+
+/// Tokens that can begin an expression. After `x?`, any other token means the `?` passes an
+/// error up; one of these means `?` starts the conditional `c?a:b`.
+fn starts_expr(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::Int(_)
+            | Tok::Float(_)
+            | Tok::Str(_)
+            | Tok::Ident(_)
+            | Tok::True
+            | Tok::False
+            | Tok::LParen
+            | Tok::LBrack
+            | Tok::LBrace
+            | Tok::Minus
+            | Tok::Bang
+            | Tok::If
+            | Tok::Match
+    )
 }
 
 /// Binding power of binary operators (higher binds tighter).
@@ -42,9 +74,13 @@ fn binary_op(t: &Tok) -> Option<(BinOp, u8)> {
         Tok::Amp => (BitAnd, 6),
         Tok::Shl => (Shl, 7),
         Tok::Shr => (Shr, 7),
+        Tok::ShlPct => (WShl, 7),
         Tok::Plus => (Add, 8),
         Tok::Minus => (Sub, 8),
+        Tok::PlusPct => (WAdd, 8),
+        Tok::MinusPct => (WSub, 8),
         Tok::Star => (Mul, 9),
+        Tok::StarPct => (WMul, 9),
         Tok::Slash => (Div, 9),
         Tok::SlashSlash => (FloorDiv, 9),
         Tok::Percent => (Mod, 9),
@@ -110,10 +146,99 @@ impl<'a, 'b> Parser<'a, 'b> {
     }
 
     fn unexpected(&self, what: &str) -> Diag {
-        Diag::new(
+        let d = Diag::new(
             self.span(),
             format!("expected {what}, found {}", describe(self.peek())),
-        )
+        );
+        match self.python_spelling() {
+            // in v0 mode, say that the Thorn form is v1's
+            Some((help, true)) if !self.v1 => {
+                d.help(format!("{help} (Thorn v1: compile with `--v1`)"))
+            }
+            Some((help, _)) => d.help(help),
+            None => d,
+        }
+    }
+
+    /// The Thorn spelling of Python, Rust or other syntax that a parse error ran into: models
+    /// reach for these. The flag marks a spelling that needs Thorn v1.
+    fn python_spelling(&self) -> Option<(&'static str, bool)> {
+        const V1: bool = true;
+        const ANY: bool = false;
+        let word = |t: &Tok, w: &str| matches!(t, Tok::Ident(s) if s == w);
+        let words = |t: &Tok, ws: &[&str]| ws.iter().any(|w| word(t, w));
+        let here = self.peek();
+        let prev = &self.toks[self.pos.saturating_sub(1)].tok;
+        let prev2 = &self.toks[self.pos.saturating_sub(2)].tok;
+        let no_try = "Thorn has no `try` or `catch`: write `f(x)?` to pass an error up, `f(x)??d` to fall back to `d`, or `match f(x):` with `Ok(v)` and `Err(e)` arms";
+        let no_optional = "Thorn has no optional types: a value that can be missing is a result, `int!str`, and `x??d` gives a default";
+        if matches!(prev, Tok::Colon) && word(prev2, "try")
+            || words(prev, &["catch", "except"])
+            || words(here, &["catch", "except"])
+        {
+            Some((no_try, V1))
+        } else if matches!(here, Tok::Ident(_))
+            && words(prev, &["def", "fn", "fun", "func", "function"])
+        {
+            Some(("Thorn defines a function as `f(x)=x*2`, or with its body on the indented lines after `f(x)=`", ANY))
+        } else if matches!(here, Tok::Ident(_))
+            && words(prev, &["let", "var", "val", "const", "auto"])
+        {
+            Some(("Thorn needs no `let`, `var` or `const`: a variable starts when it is first set, `x=1`", ANY))
+        } else if matches!(here, Tok::Question)
+            && matches!(prev, Tok::Ident(_) | Tok::RBrack | Tok::RParen)
+            || matches!(here, Tok::Pipe) && words(self.peek_at(1), &["None", "null", "nil"])
+        {
+            Some((no_optional, V1))
+        } else if matches!(here, Tok::LParen | Tok::LBrack)
+            && words(prev, &["fn", "Fn", "func", "function", "Callable"])
+        {
+            Some(("Thorn writes a function type as `int->int`, or `(int,str)->bool` for two parameters", V1))
+        } else if matches!(here, Tok::Amp) && matches!(prev, Tok::Colon) {
+            Some(("`&` goes before the parameter's name: `f(&xs:[int])`", V1))
+        } else if ["and", "or", "not"]
+            .iter()
+            .any(|w| word(here, w) || word(prev, w))
+        {
+            Some((
+                "Thorn writes `and`, `or` and `not` as `&&`, `||` and `!` (`not in` is `!in`)",
+                ANY,
+            ))
+        } else if matches!(here, Tok::If) {
+            Some(("Thorn writes `a if c else b` as `c?a:b`", ANY))
+        } else if word(prev, "lambda") {
+            Some((
+                "Thorn writes `lambda x: e` as `{x->e}`, or `{_*2}` for one argument",
+                ANY,
+            ))
+        } else if word(prev, "try") {
+            Some(("Thorn passes an error up with `?` after the call, `f(x)?`, or gives a fallback with `f(x)??d`", V1))
+        } else if word(prev, "raise") || word(prev, "throw") {
+            Some(("Thorn returns an error as a value, `return Err(\"...\")`, from a function that returns `T!E`; `panic(msg)` stops the program for a bug", V1))
+        } else if word(here, "as") {
+            Some((
+                "Thorn converts with a call: `int(x)`, `float(x)`, `u8(x)`",
+                ANY,
+            ))
+        } else if word(prev, "mut") {
+            Some(("Thorn writes `&mut x` as `&x`", V1))
+        } else if word(prev, "import") || word(prev, "from") {
+            Some((
+                "Thorn writes `import geo` as `use geo`, then names its things `geo.area`",
+                V1,
+            ))
+        } else if word(prev, "pub") {
+            Some((
+                "a name is public unless it starts with `_`: remove `pub`",
+                V1,
+            ))
+        } else if matches!(here, Tok::Colon) && matches!(self.peek_at(1), Tok::Colon) {
+            Some(("Thorn writes `geo::area` as `geo.area`", V1))
+        } else if matches!(here, Tok::Lt) && matches!(prev, Tok::Ident(_)) {
+            Some(("Thorn writes types without `<...>`: `int!str` for a result, `[int]` for a list, `{str:int}` for a map", ANY))
+        } else {
+            None
+        }
     }
 
     fn ident(&mut self, what: &str) -> Result<(String, Span)> {
@@ -142,6 +267,11 @@ impl<'a, 'b> Parser<'a, 'b> {
         let mut prog = Program::default();
         while self.peek() != &Tok::Eof {
             match self.peek() {
+                Tok::Ident(w)
+                    if w == "use" && self.v1 && matches!(self.peek_at(1), Tok::Ident(_)) =>
+                {
+                    prog.uses.push(self.use_line()?);
+                }
                 Tok::Type => prog.types.push(self.type_def()?),
                 Tok::Ident(_) if self.is_fn_def() => prog.fns.push(self.fn_def()?),
                 Tok::Indent => return Err(Diag::new(self.span(), "unexpected indentation")),
@@ -149,6 +279,27 @@ impl<'a, 'b> Parser<'a, 'b> {
             }
         }
         Ok(prog)
+    }
+
+    /// `use name`, `use dir.name` or `use dir.name as alias`: import the module in `name.th`
+    /// (or `dir/name.th`).
+    fn use_line(&mut self) -> Result<Use> {
+        let lo = self.bump().span;
+        let (mut path, _) = self.ident("a module name after `use`")?;
+        let mut alias = path.clone();
+        while self.eat(&Tok::Dot) {
+            let (seg, _) = self.ident("a module name after `.`")?;
+            path.push('.');
+            path.push_str(&seg);
+            alias = seg;
+        }
+        if matches!(self.peek(), Tok::Ident(w) if w == "as") {
+            self.bump();
+            alias = self.ident("a name after `as`")?.0;
+        }
+        let span = lo.to(self.prev_span());
+        self.end_of_line()?;
+        Ok(Use { path, alias, span })
     }
 
     /// `name(...)=` or `name(...):T=` starts a function definition.
@@ -183,6 +334,7 @@ impl<'a, 'b> Parser<'a, 'b> {
         self.expect(&Tok::LParen, "`(`")?;
         let mut params = Vec::new();
         while self.peek() != &Tok::RParen {
+            let inout = self.v1 && self.eat(&Tok::Amp);
             let (pname, pspan) = self.ident("parameter name")?;
             let ty = if self.eat(&Tok::Colon) {
                 Some(self.type_expr()?)
@@ -193,6 +345,7 @@ impl<'a, 'b> Parser<'a, 'b> {
                 name: pname,
                 ty,
                 span: pspan,
+                inout,
             });
             if !self.eat(&Tok::Comma) {
                 break;
@@ -215,14 +368,34 @@ impl<'a, 'b> Parser<'a, 'b> {
                     kind: StmtKind::Expr(e),
                 }],
             }
-        } else {
-            let e = self.expr_or_tuple()?;
-            self.end_of_line()?;
+        } else if self.v1 && matches!(self.peek(), Tok::For | Tok::While | Tok::Return) {
+            // v1: a one-line body may be any statement a line can hold, `show(xs)=for x in xs:print(x)`
             Block {
-                stmts: vec![Stmt {
+                stmts: self.stmt_line()?,
+            }
+        } else {
+            let start = self.pos;
+            let e = self.expr_or_tuple()?;
+            if self.v1 && assign_op(self.peek()).is_some() {
+                // v1: a one-line body may also be a statement, `inc(&n)=n+=1`
+                self.pos = start;
+                let mut stmts = vec![self.simple_stmt()?];
+                while self.eat(&Tok::Semi) && self.peek() != &Tok::Newline {
+                    stmts.push(self.simple_stmt()?);
+                }
+                self.end_of_line()?;
+                Block { stmts }
+            } else {
+                let mut stmts = vec![Stmt {
                     span: e.span,
                     kind: StmtKind::Expr(e),
-                }],
+                }];
+                // v1: `;` separates statements here too, `f(x)=print(x);x+1`
+                while self.v1 && self.eat(&Tok::Semi) && self.peek() != &Tok::Newline {
+                    stmts.push(self.simple_stmt()?);
+                }
+                self.end_of_line()?;
+                Block { stmts }
             }
         };
         Ok(FnDef {
@@ -297,9 +470,30 @@ impl<'a, 'b> Parser<'a, 'b> {
     }
 
     fn type_expr(&mut self) -> Result<TypeExpr> {
+        let mut t = self.type_atom()?;
+        if self.v1 && self.eat(&Tok::Bang) {
+            let e = self.type_atom()?;
+            t = TypeExpr::Result(Box::new(t), Box::new(e));
+        }
+        // v1: `int->str`, a function of one parameter (`(a,b)->r` is parsed in `type_atom`)
+        if self.v1 && self.eat(&Tok::Arrow) {
+            let ret = self.type_expr()?;
+            return Ok(TypeExpr::Fn(vec![t], Box::new(ret)));
+        }
+        Ok(t)
+    }
+
+    fn type_atom(&mut self) -> Result<TypeExpr> {
         match self.peek().clone() {
-            Tok::Ident(name) => {
-                let span = self.bump().span;
+            Tok::Ident(mut name) => {
+                let mut span = self.bump().span;
+                // v1: `geo.Circle`, a type from a module this file uses
+                if self.v1 && self.peek() == &Tok::Dot && matches!(self.peek_at(1), Tok::Ident(_)) {
+                    self.bump();
+                    let (t, s) = self.ident("a type name after `.`")?;
+                    name = format!("{name}.{t}");
+                    span = span.to(s);
+                }
                 Ok(TypeExpr::Named(name, span))
             }
             Tok::LBrack => {
@@ -323,13 +517,24 @@ impl<'a, 'b> Parser<'a, 'b> {
             Tok::LParen => {
                 self.bump();
                 let mut items = Vec::new();
+                let mut comma = false;
                 while self.peek() != &Tok::RParen {
                     items.push(self.type_expr()?);
-                    if !self.eat(&Tok::Comma) {
+                    comma = self.eat(&Tok::Comma);
+                    if !comma {
                         break;
                     }
                 }
                 self.expect(&Tok::RParen, "`)`")?;
+                if self.v1 && self.eat(&Tok::Arrow) {
+                    // `(a,b)->r`, `()->r`: a function type
+                    let ret = self.type_expr()?;
+                    return Ok(TypeExpr::Fn(items, Box::new(ret)));
+                }
+                if self.v1 && items.len() == 1 && !comma {
+                    // `(int->int)!str`: parentheses group
+                    return Ok(items.pop().expect("one item"));
+                }
                 Ok(TypeExpr::Tuple(items))
             }
             _ => Err(self.unexpected("a type")),
@@ -527,11 +732,11 @@ impl<'a, 'b> Parser<'a, 'b> {
             ));
         }
         if self.peek() == &Tok::Comma {
-            // `a,b=...`
-            let mut targets = vec![self.name_of(&target)?];
+            // `a,b=...`; v1 also assigns places together, `xs[i],xs[j]=xs[j],xs[i]`
+            let mut targets = vec![self.many_target(target)?];
             while self.eat(&Tok::Comma) {
                 let e = self.expr()?;
-                targets.push(self.name_of(&e)?);
+                targets.push(self.many_target(e)?);
             }
             self.expect(&Tok::Assign, "`=` after the assignment targets")?;
             let (value, compound) = self.rhs()?;
@@ -569,13 +774,16 @@ impl<'a, 'b> Parser<'a, 'b> {
         ))
     }
 
-    fn name_of(&self, e: &Expr) -> Result<(String, Span)> {
+    /// One target of `a,b=...`: a name, or in v1 also a place.
+    fn many_target(&self, e: Expr) -> Result<Expr> {
         match &e.kind {
-            ExprKind::Name(n) => Ok((n.clone(), e.span)),
+            ExprKind::Name(_) => Ok(e),
+            _ if self.v1 => check_place(&e).map(|_| e),
             _ => Err(Diag::new(
                 e.span,
                 "only plain names can be assigned together (`a,b=...`)",
-            )),
+            )
+            .help("assign the elements one at a time, swapping through a name: `t=xs[i]`, `xs[i]=xs[j]`, `xs[j]=t`")),
         }
     }
 
@@ -705,7 +913,19 @@ impl<'a, 'b> Parser<'a, 'b> {
                 if name == "_" {
                     return Ok(Pattern::Wild(span));
                 }
-                if name.starts_with(|c: char| c.is_ascii_uppercase()) {
+                // v1: a variant named through its module, `geo.Circle(r)`
+                let name = match (self.v1, self.peek(), self.peek_at(1)) {
+                    (true, Tok::Dot, Tok::Ident(v))
+                        if v.starts_with(|c: char| c.is_ascii_uppercase()) =>
+                    {
+                        let v = v.clone();
+                        self.bump();
+                        self.bump();
+                        format!("{name}.{v}")
+                    }
+                    _ => name,
+                };
+                if name.starts_with(|c: char| c.is_ascii_uppercase()) || name.contains('.') {
                     let mut subs = Vec::new();
                     if self.eat(&Tok::LParen) {
                         while self.peek() != &Tok::RParen {
@@ -754,6 +974,11 @@ impl<'a, 'b> Parser<'a, 'b> {
         let cond = self.binary(1)?;
         if self.eat(&Tok::Question) {
             let a = self.expr()?;
+            if self.v1 && self.peek() != &Tok::Colon {
+                return Err(self.unexpected("`:` in `c?a:b`").help(
+                    "to pass an error up, nothing that starts a value may follow `?`: write `(f(x)?)-1` or `(xs?)[0]`",
+                ));
+            }
             self.expect(&Tok::Colon, "`:` in `c?a:b`")?;
             let b = self.expr()?;
             let span = cond.span.to(b.span);
@@ -796,14 +1021,14 @@ impl<'a, 'b> Parser<'a, 'b> {
         let span = lo.to(operand.span);
         // fold negative numeric literals
         Ok(match (op, &operand.kind) {
-            (UnOp::Neg, ExprKind::Int(n)) => self.mk(span, ExprKind::Int(n.wrapping_neg())),
+            (UnOp::Neg, ExprKind::Int(n)) => self.mk(span, ExprKind::Int(-n)),
             (UnOp::Neg, ExprKind::Float(f)) => self.mk(span, ExprKind::Float(-f)),
             _ => self.mk(span, ExprKind::Unary(op, Box::new(operand))),
         })
     }
 
     fn power(&mut self) -> Result<Expr> {
-        let base = self.postfix()?;
+        let base = self.coalesce()?;
         if self.eat(&Tok::StarStar) {
             let exp = self.unary()?;
             let span = base.span.to(exp.span);
@@ -815,11 +1040,70 @@ impl<'a, 'b> Parser<'a, 'b> {
         Ok(base)
     }
 
+    /// `x??fallback` (v1), binding tighter than every binary operator: `a+m[k]??0`.
+    fn coalesce(&mut self) -> Result<Expr> {
+        let value = self.postfix()?;
+        if !(self.v1 && self.peek() == &Tok::QuestionQuestion) {
+            return Ok(value);
+        }
+        self.bump();
+        let lo = self.span();
+        let kind = match self.peek() {
+            Tok::Break => {
+                self.bump();
+                StmtKind::Break
+            }
+            Tok::Continue => {
+                self.bump();
+                StmtKind::Continue
+            }
+            Tok::Return => {
+                self.bump();
+                let v = if matches!(
+                    self.peek(),
+                    Tok::Newline
+                        | Tok::Semi
+                        | Tok::Eof
+                        | Tok::Dedent
+                        | Tok::RParen
+                        | Tok::RBrack
+                        | Tok::RBrace
+                        | Tok::Comma
+                ) {
+                    None
+                } else {
+                    Some(self.expr()?)
+                };
+                StmtKind::Return(v)
+            }
+            _ => StmtKind::Expr(self.unary()?),
+        };
+        let fallback = Block {
+            stmts: vec![Stmt {
+                span: lo.to(self.prev_span()),
+                kind,
+            }],
+        };
+        let span = value.span.to(self.prev_span());
+        Ok(self.mk(span, ExprKind::OrElse(Box::new(value), Box::new(fallback))))
+    }
+
+    /// One call argument; `&place` (v1) marks an argument the callee changes.
+    fn arg(&mut self) -> Result<Expr> {
+        if self.v1 && self.peek() == &Tok::Amp {
+            let lo = self.bump().span;
+            let place = self.expr()?;
+            let span = lo.to(place.span);
+            return Ok(self.mk(span, ExprKind::Ref(Box::new(place))));
+        }
+        self.expr()
+    }
+
     fn args(&mut self) -> Result<Vec<Expr>> {
         self.expect(&Tok::LParen, "`(`")?;
         let mut args = Vec::new();
         while self.peek() != &Tok::RParen {
-            args.push(self.expr()?);
+            args.push(self.arg()?);
             if !self.eat(&Tok::Comma) {
                 break;
             }
@@ -911,6 +1195,12 @@ impl<'a, 'b> Parser<'a, 'b> {
                         },
                     );
                 }
+                // `x?` passes an error up, unless a value follows and `?` starts `c?a:b`
+                Tok::Question if self.v1 && !starts_expr(self.peek_at(1)) => {
+                    self.bump();
+                    let span = e.span.to(self.prev_span());
+                    e = self.mk(span, ExprKind::Try(Box::new(e)));
+                }
                 _ => return Ok(e),
             }
         }
@@ -939,12 +1229,14 @@ impl<'a, 'b> Parser<'a, 'b> {
                     match part {
                         StrPart::Lit(s) => pieces.push(StrPiece::Lit(s)),
                         StrPart::Expr { lo, hi, spec } => {
-                            let toks = lex_fragment(&self.src[lo..hi], lo)?;
+                            let toks = lex_fragment(&self.src[lo - self.base..hi - self.base], lo)?;
                             let mut sub = Parser {
                                 src: self.src,
+                                base: self.base,
                                 toks,
                                 pos: 0,
                                 next_id: self.next_id,
+                                v1: self.v1,
                             };
                             let e = sub.expr()?;
                             if sub.peek() != &Tok::Eof {
@@ -966,6 +1258,10 @@ impl<'a, 'b> Parser<'a, 'b> {
             Tok::LParen => {
                 self.bump();
                 if self.peek() == &Tok::RParen {
+                    if self.v1 {
+                        self.bump();
+                        return Ok(self.mk(span.to(self.prev_span()), ExprKind::Unit));
+                    }
                     return Err(Diag::new(span, "empty parentheses are not a value"));
                 }
                 let first = self.expr()?;
@@ -1085,12 +1381,24 @@ mod tests {
     use super::*;
 
     fn main_expr(src: &str) -> ExprKind {
-        let prog = parse(src).unwrap();
+        let prog = parse(src, false).unwrap();
         match &prog.main.stmts[0].kind {
             StmtKind::Expr(e) => e.kind.clone(),
             StmtKind::Assign { value, .. } => value.kind.clone(),
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn foreign_spellings_say_when_they_need_v1() {
+        let help = |src: &str, v1: bool| parse(src, v1).unwrap_err().help.unwrap_or_default();
+        let v1_note = "(Thorn v1: compile with `--v1`)";
+        assert!(help("try:\n print(1)\n", false).ends_with(v1_note));
+        assert!(help("import geo\n", false).ends_with(v1_note));
+        assert!(!help("try:\n print(1)\n", true).contains("--v1"));
+        assert!(help("def f(x):\n return x\n", false).starts_with("Thorn defines a function"));
+        assert!(!help("def f(x):\n return x\n", false).contains("--v1"));
+        assert!(!help("x=1 if y else 2\n", false).contains("--v1"));
     }
 
     #[test]
@@ -1152,7 +1460,7 @@ mod tests {
 
     #[test]
     fn functions_types_and_blocks() {
-        let prog = parse("type P(x,y:float)\ntype S=A(n)|B\nf(a,b)=a+b\ng(n):int=\n if n>0:\n  1\n else:0\nprint(f(1,2))\n").unwrap();
+        let prog = parse("type P(x,y:float)\ntype S=A(n)|B\nf(a,b)=a+b\ng(n):int=\n if n>0:\n  1\n else:0\nprint(f(1,2))\n", false).unwrap();
         assert_eq!(prog.types.len(), 2);
         assert_eq!(prog.fns.len(), 2);
         assert_eq!(prog.fns[1].body.stmts.len(), 1);
@@ -1161,7 +1469,7 @@ mod tests {
 
     #[test]
     fn one_line_suites_and_destructuring() {
-        let prog = parse("while b:a,b=b,a%b\nif x:y=1;z=2\n").unwrap();
+        let prog = parse("while b:a,b=b,a%b\nif x:y=1;z=2\n", false).unwrap();
         let StmtKind::While { body, .. } = &prog.main.stmts[0].kind else {
             panic!()
         };
@@ -1179,7 +1487,7 @@ mod tests {
     #[test]
     fn match_arms() {
         let src = "r=match s:\n Circle(r):r*r\n Rect(w,_)|Sq(w):\n  w\n _:0\n";
-        let prog = parse(src).unwrap();
+        let prog = parse(src, false).unwrap();
         let StmtKind::Assign { value, .. } = &prog.main.stmts[0].kind else {
             panic!()
         };
@@ -1192,8 +1500,8 @@ mod tests {
 
     #[test]
     fn errors_are_reported() {
-        assert!(parse("x=(1+\n").is_err());
-        assert!(parse("1<2<3\n").is_err());
-        assert!(parse("f(x)+1=2\n").is_err());
+        assert!(parse("x=(1+\n", false).is_err());
+        assert!(parse("1<2<3\n", false).is_err());
+        assert!(parse("f(x)+1=2\n", false).is_err());
     }
 }

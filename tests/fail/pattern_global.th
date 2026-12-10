@@ -1,0 +1,7 @@
+# error: pattern variable `x` is also read by a function; rename one of them
+x=0
+show()=print(x)
+match (1,2):
+ (x,y):print(x,y)
+x=9
+show()

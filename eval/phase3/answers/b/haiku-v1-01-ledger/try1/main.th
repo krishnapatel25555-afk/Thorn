@@ -1,0 +1,25 @@
+accts:{str:int}={}
+n=0
+for ln in stdin.lines:
+ n+=1
+ f=ln.split
+ if len(f)==0:continue
+ c=f[0]
+ z=len(f)
+ a=int(f[z-1])??0
+ e=""
+ if c !in ["open","deposit","withdraw","transfer"]:e="unknown command '{c}'"
+ elif z!=(c=="open"?2:c=="transfer"?4:3):e="wrong number of fields"
+ elif c!="open"&&a<=0:e="bad amount '{f[z-1]}'"
+ elif c=="open"&&f[1] in accts:e="account {f[1]} exists"
+ elif c!="open"&&f[1] !in accts:e="no account {f[1]}"
+ elif c=="transfer"&&f[2] !in accts:e="no account {f[2]}"
+ elif (c=="withdraw"||c=="transfer")&&accts[f[1]]<a:e="{f[1]} has only {accts[f[1]]}"
+ if e!="":print("line {n}: {e}")
+ elif c=="open":accts[f[1]]=0
+ elif c=="deposit":accts[f[1]]+=a
+ elif c=="withdraw":accts[f[1]]-=a
+ else:
+  accts[f[1]]-=a
+  accts[f[2]]+=a
+for q in accts.keys.sort:print(q,accts[q])

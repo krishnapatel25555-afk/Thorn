@@ -1,0 +1,3 @@
+# error: the lambda must return a condition, not bool!str
+xs=["2","1"]
+print(xs.filter{int(_)?>1})

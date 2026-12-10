@@ -1,0 +1,2 @@
+# error: Thorn writes this as `Ok(v)` in a function that returns a result
+x=Some(1)

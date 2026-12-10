@@ -1,0 +1,26 @@
+# A pattern can store into the variable that is being matched: the names after it still bind
+# parts of the value that was matched.
+type T=Node(left:T,v:int,right:T)|Leaf
+sumleft(t)=
+ s=0
+ while true:
+  match t:
+   Node(t,v,_):s+=v
+   Leaf:break
+ s
+print(sumleft(Node(Node(Leaf,1,Leaf),2,Leaf)))
+t=Node(Node(Leaf,1,Leaf),2,Leaf)
+match t:
+ Node(t,v,_):print(v,t)
+ Leaf:print("leaf")
+depth(t)=match t:
+ Node(t,_,_):1+depth(t)
+ Leaf:0
+print(depth(Node(Node(Node(Leaf,1,Leaf),2,Leaf),3,Leaf)))
+# the matched value is a part of the variable
+type P(name:str,items:[P])
+f(p)=
+ match p.items:
+  [p,q]:p.name+q.name
+  _:"none"
+print(f(P("top{1}",[P("bb{2}",[]),P("cc{3}",[])])))

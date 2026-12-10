@@ -1,0 +1,3 @@
+# error: `bump` ends by changing `x`, its own copy, so the change is lost
+bump(x)=x=x+1
+bump(1)

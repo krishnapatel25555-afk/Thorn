@@ -1,0 +1,4 @@
+# panic: invalid number for u8(): 'x'
+# A parse error names the type asked for.
+s="x"
+print(u8(s))

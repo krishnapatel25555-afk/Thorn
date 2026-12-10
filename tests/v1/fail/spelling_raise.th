@@ -1,0 +1,3 @@
+# error: Thorn returns an error as a value, `return Err("...")`
+f(x)=
+ raise ValueError("bad")

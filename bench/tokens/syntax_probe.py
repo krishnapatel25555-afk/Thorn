@@ -193,6 +193,129 @@ EXPERIMENTS: list[tuple[str, str, list[tuple[str, str]]]] = [
         ("typed fields", "type Point(x:float,y:float)\np=Point(1.0,2.0)\n"),
         ("untyped fields", "type Point(x,y)\np=Point(1.0,2.0)\n"),
     ]),
+    # Phase 3 (semantics v1): candidate spellings for errors, in-place parameters, fixed-width
+    # arithmetic and modules. Each variant has the same meaning; baselines from other languages
+    # show what models already know.
+    ("p3-propagate", "Phase 3: pass a parse failure up to the caller", [
+        ("postfix ?", "pt(l)=\n a,b=l.split\n (int(a)?,int(b)?)\n"),
+        ("prefix try", "pt(l)=\n a,b=l.split\n (try int(a),try int(b))\n"),
+        ("python (implicit exceptions)", "def pt(l):\n    a, b = l.split()\n    return int(a), int(b)\n"),
+        ("rust ?", "fn pt(l: &str) -> Result<(i64, i64), ParseIntError> {\n    let (a, b) = l.split_once(' ').unwrap();\n"
+         "    Ok((a.parse()?, b.parse()?))\n}\n"),
+        ("go", "func pt(l string) (int, int, error) {\n\tf := strings.Fields(l)\n\ta, err := strconv.Atoi(f[0])\n"
+         "\tif err != nil {\n\t\treturn 0, 0, err\n\t}\n\tb, err := strconv.Atoi(f[1])\n\tif err != nil {\n\t\treturn 0, 0, err\n\t}\n"
+         "\treturn a, b, nil\n}\n"),
+    ]),
+    ("p3-fallback", "Phase 3: use 0 when a number does not parse", [
+        ("elvis ?:", "n=int(s)?:0\n"),
+        ("coalesce ??", "n=int(s)??0\n"),
+        ("zig catch", "n=int(s) catch 0\n"),
+        ("method or", "n=int(s).or(0)\n"),
+        ("rust unwrap_or", "let n = s.parse().unwrap_or(0);\n"),
+        ("python try/except", "try:\n    n = int(s)\nexcept ValueError:\n    n = 0\n"),
+    ]),
+    ("p3-skip", "Phase 3: skip lines that do not parse", [
+        ("elvis continue", "for l in ls:\n n=int(l)?:continue\n t+=n\n"),
+        ("coalesce continue (v1)", "for l in ls:\n n=int(l)??continue\n t+=n\n"),
+        ("zig catch continue", "for l in ls:\n n=int(l) catch continue\n t+=n\n"),
+        ("rust let-else", "for l in ls {\n    let Ok(n) = l.parse::<i64>() else { continue };\n    t += n;\n}\n"),
+        ("python try/except", "for l in ls:\n    try:\n        n = int(l)\n    except ValueError:\n        continue\n    t += n\n"),
+    ]),
+    ("p3-raise", "Phase 3: fail with a message", [
+        ("return Err", "if b==0:return Err(\"division by zero\")\n"),
+        ("Err(..)? expression", "if b==0:Err(\"division by zero\")?\n"),
+        ("err() call", "if b==0:err(\"division by zero\")\n"),
+        ("fail keyword", "if b==0:fail \"division by zero\"\n"),
+        ("raise keyword", "if b==0:raise \"division by zero\"\n"),
+        ("throw keyword", "if b==0:throw \"division by zero\"\n"),
+    ]),
+    ("p3-context", "Phase 3: replace a failure with a message that names the input", [
+        ("elvis return Err", "n=int(s)?:return Err(\"bad number {s}\")\n"),
+        ("coalesce return Err (v1)", "n=int(s)??return Err(\"bad number {s}\")\n"),
+        ("elvis Err(..)?", "n=int(s)?:Err(\"bad number {s}\")?\n"),
+        ("rust map_err", "let n: i64 = s.parse().map_err(|_| format!(\"bad number {s}\"))?;\n"),
+        ("rust anyhow context", "let n: i64 = s.parse().with_context(|| format!(\"bad number {s}\"))?;\n"),
+        ("python raise from", "try:\n    n = int(s)\nexcept ValueError as e:\n    raise ValueError(f\"bad number {s}\") from e\n"),
+    ]),
+    ("p3-handle", "Phase 3: inspect a failure", [
+        ("match Ok/Err", "match pt(l):\n Ok(p):print(p)\n Err(e):print(\"bad: {e}\")\n"),
+        ("match ok/err", "match pt(l):\n ok(p):print(p)\n err(e):print(\"bad: {e}\")\n"),
+        ("python try/except", "try:\n    print(pt(l))\nexcept ValueError as e:\n    print(f\"bad: {e}\")\n"),
+        ("rust match", "match pt(l) {\n    Ok(p) => println!(\"{:?}\", p),\n    Err(e) => println!(\"bad: {}\", e),\n}\n"),
+    ]),
+    ("p3-resulttype", "Phase 3: annotate a function that returns an int or a str error", [
+        ("int!str", "parse(s:str):int!str=\n"),
+        ("Result[int,str]", "parse(s:str):Result[int,str]=\n"),
+        ("str!int (zig order)", "parse(s:str):str!int=\n"),
+        ("rust", "fn parse(s: &str) -> Result<i64, String> {\n"),
+    ]),
+    ("p3-inplace", "Phase 3: change the caller's list through a helper (definition and call)", [
+        ("v0 return and reassign", "add(xs,v)=\n xs.push(v)\n xs\nys=add(ys,1)\n"),
+        ("v0 concatenate and reassign", "add(xs,v)=xs+[v]\nys=add(ys,1)\n"),
+        ("& parameter, & argument", "add(&xs,v)=xs.push(v)\nadd(&ys,1)\n"),
+        ("& parameter, method call", "add(&xs,v)=xs.push(v)\nys.add(1)\n"),
+        ("mut parameter, plain call", "add(mut xs,v)=xs.push(v)\nadd(ys,1)\n"),
+        ("inout parameter, & argument", "add(inout xs,v)=xs.push(v)\nadd(&ys,1)\n"),
+        ("python (reference semantics)", "def add(xs, v):\n    xs.append(v)\nadd(ys, 1)\n"),
+        ("rust &mut", "fn add(xs: &mut Vec<i64>, v: i64) {\n    xs.push(v);\n}\nadd(&mut ys, 1);\n"),
+        ("swift inout", "func add(_ xs: inout [Int], _ v: Int) {\n    xs.append(v)\n}\nadd(&ys, 1)\n"),
+    ]),
+    ("p3-inplace-record", "Phase 3: move a particle stored in a list", [
+        ("v0 reassign element", "mv(p,t)=\n p.x+=p.u*t\n p\nb[i]=mv(b[i],dt)\n"),
+        ("& parameter", "mv(&p,t)=p.x+=p.u*t\nmv(&b[i],dt)\n"),
+        ("& parameter, method call", "mv(&p,t)=p.x+=p.u*t\nb[i].mv(dt)\n"),
+    ]),
+    ("p3-wrap", "Phase 3: one 32-bit FNV-1a step with wrapping multiplication", [
+        ("*% operator (zig)", "h=(h^b)*%p\n"),
+        ("&* operator (swift)", "h=(h^b)&*p\n"),
+        ("method wmul", "h=(h^b).wmul(p)\n"),
+        ("wrapping by default (u32 wraps)", "h=(h^b)*p\n"),
+        ("v0 mask", "h=((h^b)*p)&0xFFFFFFFF\n"),
+        ("v0 modulo", "h=((h^b)*p)%4294967296\n"),
+        ("rust wrapping_mul", "h = (h ^ b).wrapping_mul(p);\n"),
+        ("python mask", "h = ((h ^ b) * p) & 0xFFFFFFFF\n"),
+        ("c unsigned", "h = (h ^ b) * p;\n"),
+    ]),
+    ("p3-numtypes", "Phase 3: fixed-width number type names in an annotation", [
+        ("u8 i32 u64 f32", "f(a:u8,b:i32,c:u64,d:f32)=\n"),
+        ("byte int32 uint64 float32", "f(a:byte,b:int32,c:uint64,d:float32)=\n"),
+        ("rust", "fn f(a: u8, b: i32, c: u64, d: f32) {\n"),
+    ]),
+    ("p3-import", "Phase 3: import a module and call one of its functions", [
+        ("use, unqualified", "use geo\nd=dist(a,b)\n"),
+        ("use, qualified", "use geo\nd=geo.dist(a,b)\n"),
+        ("python import", "import geo\nd = geo.dist(a, b)\n"),
+        ("python from-import", "from geo import dist\nd = dist(a, b)\n"),
+        ("rust use", "use geo::dist;\nlet d = dist(a, b);\n"),
+        ("go import", "import \"geo\"\nd := geo.Dist(a, b)\n"),
+    ]),
+    ("p3-fntype", "Phase 3: annotate an empty list of int-to-int functions", [
+        ("int->int", "fs:[int->int]=[]\n"),
+        ("(int)->int", "fs:[(int)->int]=[]\n"),
+        ("fn(int)->int", "fs:[fn(int)->int]=[]\n"),
+        ("fn(int):int", "fs:[fn(int):int]=[]\n"),
+        ("python Callable", "fs: list[Callable[[int], int]] = []\n"),
+        ("typescript", "const fs: ((x: number) => number)[] = [];\n"),
+        ("rust Box<dyn Fn>", "let mut fs: Vec<Box<dyn Fn(i64) -> i64>> = Vec::new();\n"),
+    ]),
+    ("p3-dispatch", "Phase 3: pick an operation by name and apply it", [
+        ("v1 map of lambdas", "ops={\"+\":{a,b->a+b},\"-\":{a,b->a-b},\"*\":{a,b->a*b}}\nr=ops[o](a,b)\n"),
+        ("v0 match on the name", "ap(o,a,b)=match o:\n \"+\":a+b\n \"-\":a-b\n \"*\":a*b\nr=ap(o,a,b)\n"),
+        ("python dict of lambdas", "ops = {\"+\": lambda a, b: a + b, \"-\": lambda a, b: a - b, \"*\": lambda a, b: a * b}\nr = ops[o](a, b)\n"),
+        ("python operator module", "ops = {\"+\": operator.add, \"-\": operator.sub, \"*\": operator.mul}\nr = ops[o](a, b)\n"),
+        ("rust match", "let r = match o {\n    \"+\" => a + b,\n    \"-\" => a - b,\n    \"*\" => a * b,\n    _ => unreachable!(),\n};\n"),
+    ]),
+    ("p3-callback", "Phase 3: a record that holds a callback, and calling it", [
+        ("field call b.on(x)", "type Btn(label,on:str->())\nb.on(b.label)\n"),
+        ("parenthesized (b.on)(x)", "type Btn(label,on:str->())\n(b.on)(b.label)\n"),
+        ("python dataclass", "@dataclass\nclass Btn:\n    label: str\n    on: Callable[[str], None]\nb.on(b.label)\n"),
+        ("rust struct", "struct Btn {\n    label: String,\n    on: Box<dyn Fn(&str)>,\n}\n(b.on)(&b.label);\n"),
+    ]),
+    ("p3-private", "Phase 3: a helper that other files cannot use", [
+        ("_ prefix", "_nm(v)=v/v.len\n"),
+        ("priv keyword", "priv nm(v)=v/v.len\n"),
+        ("pub on the others (none here)", "nm(v)=v/v.len\n"),
+    ]),
 ]
 
 

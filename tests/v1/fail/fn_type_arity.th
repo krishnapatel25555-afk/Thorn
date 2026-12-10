@@ -1,0 +1,2 @@
+# error: the annotated value: this function takes 2 arguments, but it is used as int->int, which takes 1 argument
+f:int->int={a,b->a+b}

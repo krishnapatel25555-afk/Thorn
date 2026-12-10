@@ -1,0 +1,30 @@
+hs={}
+total=0
+for ln in stdin.lines:
+ if ln=="":continue
+ f=ln.split(" ")
+ c=f[0]
+ if c=="on":
+  e=f[1]
+  k=f[2]
+  a=len(f)>3?f[3]:""
+  hs[e].push((k,a))
+  total+=1
+ elif c=="emit":
+  e=f[1]
+  p=f[2:].join(" ")
+  l=hs.get(e,[])
+  if len(l)==0:print("no handlers for "+e)
+  for k,a in l:
+   if k=="print":print(e+": "+p)
+   elif k=="upper":print(p.upper)
+   elif k=="len":print(len(p))
+   elif k=="prefix":print(a+p)
+   elif k=="repeat":print(p*int(a))
+ elif c=="off":
+  e=f[1]
+  if e in hs:
+   total-=len(hs[e])
+   hs.pop(e)
+ elif c=="count":
+  print(total)

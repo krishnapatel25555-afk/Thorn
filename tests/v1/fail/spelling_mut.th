@@ -1,0 +1,4 @@
+# error: Thorn writes `&mut x` as `&x`
+add(&xs,v)=xs.push(v)
+ys=[]
+add(&mut ys,1)

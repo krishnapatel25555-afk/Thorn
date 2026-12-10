@@ -9,3 +9,15 @@ Run `python bench/prepare_large.py` before repeating the full checks or timings.
 The decision to use a different machine for timing was intentional: the Windows computer was running unrelated jobs. The Linux results do not establish a Windows speedup, nor do they measure the effect of any single optimization versus an older version of Thorn.
 
 New benchmark runs compile native programs in private temporary directories, without reusing the runner's or Thorn's previous build artifacts. Compilation happens before warmups and is not counted in the measured times.
+
+# Phase 3 evidence
+
+1. [Run-time cost](phase3-runtime.md): the 22 benchmark programs compiled by main and by this
+   compiler, in v0 and v1 mode, and six pairs of programs that do the same work the v0 way and the
+   v1 way. Raw rounds: [phase3-compare.json](phase3-compare.json) and, for the two run-time costs
+   that were found and removed, [phase3-compare-fixes.json](phase3-compare-fixes.json).
+2. [Learnability pilot](phase3-pilot.md): Claude Haiku 5.5 and Sonnet 5.5 writing seven v1 tasks
+   from spec v0 and spec v1, with Claude-native token counts for the specs and the benchmark corpus.
+   Protocol, tools and every answer: [eval/phase3](../../eval/phase3/README.md).
+3. Spec size and the token cost of each syntax choice: [docs/research/syntax-probe.md](../../docs/research/syntax-probe.md)
+   (sections headed "Phase 3").

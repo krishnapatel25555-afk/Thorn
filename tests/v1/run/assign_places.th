@@ -1,0 +1,20 @@
+# Several places assigned together: the value is computed first, then each target in order.
+type P(x,y)
+xs=[1,2,3]
+xs[0],xs[2]=xs[2],xs[0]
+m={"a":[1,2],"b":[3,4]}
+m["a"][0],m["b"][1]=m["b"][1],m["a"][0]
+p=P(1,2)
+p.x,p.y=p.y,p.x
+i=0
+ys=[0,0,0]
+i,ys[i]=2,9
+sw(&v,i,j)=v[i],v[j]=v[j],v[i]
+zs=["a","b","c"]
+sw(&zs,0,1)
+zs.sw(1,2)
+n,w=xs[0],"w"
+qs=[[1],[2]]
+qs[0],qs[1]=qs[1],qs[0]
+qs[0].push(5)
+print(xs,m,p,i,ys,zs,n,w,qs)

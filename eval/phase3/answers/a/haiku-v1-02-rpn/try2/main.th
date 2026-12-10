@@ -1,0 +1,40 @@
+# RPN calculator
+run(ts):int!str=
+ st:[int]=[]
+ for t in ts:
+  if t in ["+","-","*","/","%","max","min"]:
+   if len(st)<2:return Err("stack underflow")
+   b=st.pop
+   a=st.pop
+   if b==0&&(t=="/"||t=="%"):return Err("division by zero")
+   if t=="+":r=a+b
+   elif t=="-":r=a-b
+   elif t=="*":r=a*b
+   elif t=="/":r=a//b
+   elif t=="%":r=a%b
+   elif t=="max":r=max(a,b)
+   else:r=min(a,b)
+   st.push(r)
+  elif t=="neg":
+   if len(st)<1:return Err("stack underflow")
+   v=st.pop
+   st.push(-v)
+  elif t=="dup":
+   if len(st)<1:return Err("stack underflow")
+   st.push(st[-1])
+  elif t=="swap":
+   if len(st)<2:return Err("stack underflow")
+   x=st[-1]
+   st[-1]=st[-2]
+   st[-2]=x
+  else:
+   n=int(t)??return Err("unknown token '{t}'")
+   st.push(n)
+ if len(st)!=1:return Err("{len(st)} values left")
+ st[0]
+for line in stdin.lines:
+ ts=line.split
+ if len(ts)==0:continue
+ match run(ts):
+  Ok(v):print(v)
+  Err(e):print("error: {e}")

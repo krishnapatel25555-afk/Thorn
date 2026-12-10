@@ -1,0 +1,37 @@
+# RPN calculator: one line per expression
+ev(line)=
+ st=[]
+ for t in line.split:
+  d=t[0]=="-"?t[1:]:t
+  if d.len>0 && d.isdigit:
+   st.push(int(t))
+  elif t=="dup":
+   if st.len<1:return "error: stack underflow"
+   st.push(st[-1])
+  elif t=="swap":
+   if st.len<2:return "error: stack underflow"
+   a=st.pop
+   b=st.pop
+   st.push(a)
+   st.push(b)
+  elif t=="neg":
+   if st.len<1:return "error: stack underflow"
+   a=st.pop
+   st.push(-a)
+  elif t in ["+","-","*","/","%","max","min"]:
+   if st.len<2:return "error: stack underflow"
+   b=st.pop
+   a=st.pop
+   if t=="+":st.push(a+b)
+   elif t=="-":st.push(a-b)
+   elif t=="*":st.push(a*b)
+   elif t=="/" || t=="%":
+    if b==0:return "error: division by zero"
+    st.push(a//b if t=="/" else a%b)
+   elif t=="max":st.push(max(a,b))
+   else:st.push(min(a,b))
+  else:return "error: unknown token '{t}'"
+ if st.len!=1:return "error: {st.len} values left"
+ str(st[0])
+for line in stdin.lines:
+ if line.trim:print(ev(line))

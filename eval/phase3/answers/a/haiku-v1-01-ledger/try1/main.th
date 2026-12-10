@@ -1,0 +1,12 @@
+# ledger: whole-number account balances
+bal={}
+lines=stdin.lines
+for i,l in enumerate(lines,1)
+ f=l.split
+ if len(f)==0:continue
+ c=f[0]
+ ok=true
+ if c=="open":
+  n=f[1]
+  bal[n]=0
+ else:print("line",i,"unknown")

@@ -1,0 +1,6 @@
+# error: `run` can run `show` through a function value, and `show` reads the top-level variable `log`, so `&log` would let it see `log` half-changed
+log=[1]
+show()=len(log)
+run(&xs,f:()->int)=
+ xs.push(f())
+run(&log,show)

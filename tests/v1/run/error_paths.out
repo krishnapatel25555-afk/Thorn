@@ -1,0 +1,14 @@
+Err('index 3 out of range (length 3)') Ok('aabbghccd')
+Err('index 7 out of range (length 3)')
+Err('index 5 out of range (length 3)')
+Ok(['abcdd', 'efghh']) Err('index 3 out of range (length 2)')
+Ok({'x': [0], 'f': [1, 2]}) Err('index 5 out of range (length 3)')
+Err('index 9 out of range (length 4)')
+Ok(1) Err('index 2 out of range (length 2)')
+Err(Short(n=0)) Ok([1, 1]) Err(Words(ws=['a', 'b', 'c']))
+Ok('x!') Err('no')
+Err('index 9 out of range (length 2)')
+kept none cdz
+106
+Rec(v=Ok(1), name='a') 1
+Rec(v=Err('no'), name='b') -1

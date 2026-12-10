@@ -1,0 +1,3 @@
+# error: Thorn writes a function type as `int->int`
+apply(g:fn(int)->int,x)=g(x)
+print(apply({_+1},2))

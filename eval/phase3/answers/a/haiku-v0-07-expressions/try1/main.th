@@ -1,0 +1,89 @@
+# expression evaluator: + - * / with parentheses, floor division
+type Tok(k,v,p)
+
+class_err(msg)=panic(msg)
+
+lex(s)=
+ out=[]
+ i=0
+ while i<len(s):
+  c=s[i]
+  if c==" ":i+=1;continue
+  if c.isdigit():
+   j=i
+   while j<len(s) and s[j].isdigit():j+=1
+   out.push(Tok("n",int(s[i:j]),i+1))
+   i=j
+   continue
+  if c in "+-*/()":
+   out.push(Tok(c,c,i+1))
+   i+=1
+   continue
+  return ("bad",c,i+1)
+ out.push(Tok("end","",len(s)+1))
+ ("ok",out)
+
+fdiv(a,b)=
+ if b==0:return ("err","division by zero")
+ ("ok",a//b)
+
+pk(ts,i)=ts[i]
+
+# each parse function returns (value, next index) or raises via an error tuple
+expr(ts,i)=
+ r=term(ts,i)
+ if r[0]=="err":return r
+ v,i=r[1],r[2]
+ while ts[i].k in ["+","-"]:
+  op=ts[i].k
+  r=term(ts,i+1)
+  if r[0]=="err":return r
+  if op=="+":v=v+r[1]
+  else:v=v-r[1]
+  i=r[2]
+ ("ok",v,i)
+
+term(ts,i)=
+ r=factor(ts,i)
+ if r[0]=="err":return r
+ v,i=r[1],r[2]
+ while ts[i].k in ["*","/"]:
+  op=ts[i].k
+  r=factor(ts,i+1)
+  if r[0]=="err":return r
+  if op=="*":v=v*r[1]
+  else:
+   q=fdiv(v,r[1])
+   if q[0]=="err":return q
+   v=q[1]
+  i=r[2]
+ ("ok",v,i)
+
+factor(ts,i)=
+ t=ts[i]
+ if t.k=="n":return ("ok",t.v,i+1)
+ if t.k=="-":
+  r=factor(ts,i+1)
+  if r[0]=="err":return r
+  return ("ok",-r[1],r[2])
+ if t.k=="(":
+  r=expr(ts,i+1)
+  if r[0]=="err":return r
+  if ts[r[2]].k==")":return ("ok",r[1],r[2]+1)
+  if ts[r[2]].k=="end":return ("err","unexpected end")
+  return ("err","unexpected '{ts[r[2]].v}' at {ts[r[2]].p}")
+ if t.k=="end":return ("err","unexpected end")
+ ("err","unexpected '{t.v}' at {t.p}")
+
+run(line)=
+ lx=lex(line)
+ if lx[0]=="bad":return "error: unexpected '{lx[1]}' at {lx[2]}"
+ ts=lx[1]
+ r=expr(ts,0)
+ if r[0]=="err":return "error: {r[1]}"
+ if ts[r[2]].k!="end":return "error: unexpected '{ts[r[2]].v}' at {ts[r[2]].p}"
+ str(r[1])
+
+for line in stdin.lines:
+ if line.trim()=="":continue
+ print(run(line))

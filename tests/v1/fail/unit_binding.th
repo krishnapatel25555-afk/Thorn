@@ -1,0 +1,4 @@
+# error: `c` would hold no value: this part of the value is `()`
+match write("out.txt","x"):
+ Ok(c):print("written")
+ Err(e):print(e)

@@ -1,0 +1,25 @@
+hs:{str:[(str,str)]}={}
+for line in stdin.lines:
+ f=line.split(" ")
+ c=f[0]
+ if c=="on":
+  k=f[2]
+  a=len(f)>3?f[3]:""
+  hs[f[1]].push((k,a))
+ elif c=="emit":
+  e=f[1]
+  p=len(f)>2?f[2]:""
+  if e in hs && len(hs[e])>0:
+   for h in hs[e]:
+    k,a=h
+    match k:
+     "print":print("{e}: {p}")
+     "upper":print(p.upper)
+     "len":print(len(p))
+     "prefix":print(a+p)
+     _:print(p*int(a))
+  else:print("no handlers for {e}")
+ elif c=="off":
+  hs[f[1]]=[]
+ else:
+  print(hs.values.sum{len(_)})

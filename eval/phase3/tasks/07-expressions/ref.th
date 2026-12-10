@@ -1,0 +1,48 @@
+at(s,&i)=
+ while i<s.len&&s[i]==" ":i+=1
+ i<s.len?s[i]:""
+msg(s,i)=i<s.len?"unexpected '{s[i]}' at {i+1}":"unexpected end"
+factor(s,&i)=
+ c=at(s,&i)
+ if c!=""&&c.isdigit:
+  j=i
+  while i<s.len&&s[i].isdigit:i+=1
+  return int(s[j:i])
+ if c=="-":
+  i+=1
+  return -factor(s,&i)?
+ if c=="(":
+  i+=1
+  v=expr(s,&i)?
+  if at(s,&i)!=")":return Err(msg(s,i))
+  i+=1
+  return v
+ Err(msg(s,i))
+term(s,&i)=
+ v=factor(s,&i)?
+ c=at(s,&i)
+ while c=="*"||c=="/":
+  i+=1
+  r=factor(s,&i)?
+  if c=="*":v*=r
+  elif r==0:return Err("division by zero")
+  else:v//=r
+  c=at(s,&i)
+ v
+expr(s,&i)=
+ v=term(s,&i)?
+ c=at(s,&i)
+ while c=="+"||c=="-":
+  i+=1
+  r=term(s,&i)?
+  v=c=="+"?v+r:v-r
+  c=at(s,&i)
+ v
+calc(s)=
+ i=0
+ v=expr(s,&i)?
+ at(s,&i)==""?v:Err(msg(s,i))
+for l in stdin.lines:
+ match calc(l):
+  Ok(v):print(v)
+  Err(e):print("error: {e}")

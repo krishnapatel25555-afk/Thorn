@@ -1,0 +1,64 @@
+ex(t:[int],i:int):[int]=
+ r=tm(t,i)
+ while r[2]==0&&r[1]<len(t)&&(t[r[1]]==-43||t[r[1]]==-45):
+  q=tm(t,r[1]+1)
+  if q[2]!=0:return q
+  if t[r[1]]==-43:r=[r[0]+q[0],q[1],0]
+  else:r=[r[0]-q[0],q[1],0]
+ r
+tm(t:[int],i:int):[int]=
+ r=fa(t,i)
+ while r[2]==0&&r[1]<len(t)&&(t[r[1]]==-42||t[r[1]]==-47):
+  q=fa(t,r[1]+1)
+  if q[2]!=0:return q
+  if t[r[1]]==-42:r=[r[0]*q[0],q[1],0]
+  elif q[0]==0:return [0,0,-2]
+  else:r=[r[0]//q[0],q[1],0]
+ r
+fa(t:[int],i:int):[int]=
+ if i>=len(t):return [0,0,-1]
+ c=t[i]
+ if c>=0:return [c,i+1,0]
+ if c==-45:
+  r=fa(t,i+1)
+  if r[2]!=0:return r
+  return [-r[0],r[1],0]
+ if c==-40:
+  r=ex(t,i+1)
+  if r[2]!=0:return r
+  if r[1]>=len(t):return [0,0,-1]
+  if t[r[1]]!=-41:return [0,0,r[1]+1]
+  return [r[0],r[1]+1,0]
+ [0,0,i+1]
+for ln in stdin.lines:
+ cs=ln.chars
+ tk:[int]=[]
+ tx:[str]=[]
+ ps:[int]=[]
+ ix=0
+ while ix<len(cs):
+  ch=cs[ix]
+  if ch.isdigit:
+   j0=ix
+   while j0<len(cs)&&cs[j0].isdigit:j0+=1
+   dg=cs[ix:j0].join("")
+   tk.push(int(dg))
+   tx.push(dg)
+   ps.push(ix+1)
+   ix=j0
+  elif ch.isspace:ix+=1
+  else:
+   tk.push(-ord(ch))
+   tx.push(ch)
+   ps.push(ix+1)
+   ix+=1
+ r0=ex(tk,0)
+ if r0[2]==0&&r0[1]<len(tk):r0=[0,0,r0[1]+1]
+ if r0[2]==0:print(r0[0])
+ elif r0[2]==-1:print("error: unexpected end")
+ elif r0[2]==-2:print("error: division by zero")
+ else:
+  k0=r0[2]-1
+  c1=tx[k0][:1]
+  p1=ps[k0]
+  print("error: unexpected '{c1}' at {p1}")

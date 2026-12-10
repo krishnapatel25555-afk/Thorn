@@ -1,0 +1,3 @@
+# error: `_secret` is private to module `priv`
+use mods.priv
+print(priv._secret())

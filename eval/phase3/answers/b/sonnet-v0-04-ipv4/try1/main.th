@@ -1,0 +1,34 @@
+num(s,hi)=
+ if len(s)==0:return -1
+ v=0
+ for c in s:
+  if c<"0"||c>"9":return -1
+  v=min(v*10+ord(c)-48,1000)
+ v>hi?-1:v
+fmt(x)="{(x>>24)&255}.{(x>>16)&255}.{(x>>8)&255}.{x&255}"
+for line in stdin.lines:
+ i=line.find("/")
+ if i<0:
+  print("error: missing prefix")
+  continue
+ a=line[:i]
+ p=line[i+1:]
+ ps=a.split(".")
+ ok=len(ps)==4
+ ip=0
+ if ok:
+  for q in ps:
+   n=num(q,255)
+   if n<0:ok=false
+   else:ip=ip*256+n
+ if !ok:
+  print("error: bad address '{a}'")
+  continue
+ pn=num(p,32)
+ if pn<0:
+  print("error: bad prefix '{p}'")
+  continue
+ h=32-pn
+ net=(ip>>h)<<h
+ bc=net+(1<<h)-1
+ print("{fmt(net)} {fmt(bc)} {1<<h}")

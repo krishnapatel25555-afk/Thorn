@@ -1,0 +1,10 @@
+14
+14
+-4
+-1
+error: stack underflow
+error: division by zero
+error: unknown token 'foo'
+error: 2 values left
+10
+-5

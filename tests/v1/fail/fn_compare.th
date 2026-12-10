@@ -1,0 +1,4 @@
+# error: int->int values cannot be compared
+f:int->int={_+1}
+g:int->int={_*2}
+print(f==g)

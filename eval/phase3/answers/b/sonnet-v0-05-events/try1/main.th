@@ -1,0 +1,27 @@
+h:{str:[(str,str)]}={}
+for line in stdin.lines:
+ p=line.split
+ if len(p)==0:continue
+ c=p[0]
+ if c=="on":
+  a=len(p)>3?p[3]:""
+  h[p[1]].push((p[2],a))
+ elif c=="emit":
+  e=p[1]
+  pl=p[2]
+  hs=h.get(e,[])
+  if len(hs)==0:
+   print("no handlers for {e}")
+  else:
+   for t in hs:
+    k=t[0]
+    a=t[1]
+    if k=="print":print("{e}: {pl}")
+    elif k=="upper":print(pl.upper)
+    elif k=="len":print(len(pl))
+    elif k=="prefix":print(a+pl)
+    else:print(pl*int(a))
+ elif c=="off":
+  h[p[1]]=[]
+ else:
+  print(h.values.fold(0){a,x->a+len(x)})

@@ -1,0 +1,5 @@
+# error: `f` changes its `&x` parameter as float, so the variable passed must be float too, not int
+f(&x:float)=
+ x+=1.0
+b=1
+f(&b)

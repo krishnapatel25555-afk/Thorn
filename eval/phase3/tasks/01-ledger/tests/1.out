@@ -1,0 +1,9 @@
+line 4: bob has only 0
+line 6: no account carol
+line 7: account alice exists
+line 8: bad amount 'abc'
+line 9: unknown command 'pay'
+line 10: wrong number of fields
+line 11: alice has only 70
+alice 70
+bob 30

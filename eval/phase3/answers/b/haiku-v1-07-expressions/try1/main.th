@@ -1,0 +1,60 @@
+# expression evaluator
+skip(s,&i)=
+ while i<len(s)&&s[i]==" ":i+=1
+fail(s:str,i:int):int!str=i>=len(s)?Err("unexpected end"):Err("unexpected '{s[i]}' at {i+1}")
+factor(s,&i):int!str=
+ skip(s,&i)
+ if i>=len(s):return fail(s,i)
+ c=s[i]
+ if c=="-":
+  i+=1
+  v=factor(s,&i)?
+  return -v
+ if c>="0"&&c<="9":
+  n=0
+  while i<len(s)&&s[i]>="0"&&s[i]<="9":
+   n=n*10+ord(s[i])-48
+   i+=1
+  return n
+ if c=="(":
+  i+=1
+  v=expr(s,&i)?
+  skip(s,&i)
+  if i>=len(s)||s[i]!=")":return fail(s,i)
+  i+=1
+  return v
+ fail(s,i)
+term(s,&i):int!str=
+ v=factor(s,&i)?
+ skip(s,&i)
+ while i<len(s)&&(s[i]=="*"||s[i]=="/"):
+  op=s[i]
+  i+=1
+  w=factor(s,&i)?
+  if op=="*":v=v*w
+  else:
+   if w==0:return Err("division by zero")
+   v=v//w
+  skip(s,&i)
+ v
+expr(s,&i):int!str=
+ v=term(s,&i)?
+ skip(s,&i)
+ while i<len(s)&&(s[i]=="+"||s[i]=="-"):
+  op=s[i]
+  i+=1
+  w=term(s,&i)?
+  if op=="+":v+=w
+  else:v-=w
+  skip(s,&i)
+ v
+run(s:str):int!str=
+ i=0
+ v=expr(s,&i)?
+ skip(s,&i)
+ if i<len(s):return fail(s,i)
+ v
+for s in stdin.lines:
+ match run(s):
+  Ok(v):print(v)
+  Err(e):print("error: {e}")

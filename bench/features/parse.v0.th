@@ -1,0 +1,8 @@
+# Parse a number, or use a default for bad data: the v0 idiom checks first.
+n=int(stdin.trim)
+ws=[]
+for i in range(1000):ws.push(i%7==0?"x{i}":str(i))
+s=0
+for r in range(n):
+ for w in ws:s+=w.isdigit?int(w):0
+print(s)

@@ -1,0 +1,15 @@
+# Shapes and points. Names starting with _ are private to this module.
+type Shape=Circle(r:float)|Rect(w:float,h:float)|Dot
+type Pt(x:float,y:float)
+ORIGIN=Pt(0.0,0.0)
+area(s:Shape)=match s:
+ Circle(r):_sq(r)*3.0
+ Rect(w,h):w*h
+ Dot:0.0
+_sq(x)=x*x
+norm(p:Pt)=sqrt(_sq(p.x)+_sq(p.y))
+scale(&p:Pt,k:float)=
+ p.x*=k
+ p.y*=k
+total(xs)=sum(xs){_.area}
+biggest(xs)=xs.sort{-area(_)}[0]

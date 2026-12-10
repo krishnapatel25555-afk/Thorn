@@ -1,0 +1,8 @@
+# 32-bit FNV-1a hashing: v0 keeps the hash in 32 bits with a mask, in checked 64-bit arithmetic.
+n=int(stdin.trim)
+bs=[]
+for i in range(100000):bs.push(i*7919%251)
+h=2166136261
+for r in range(n):
+ for b in bs:h=((h^b)*16777619)&0xFFFFFFFF
+print(h)

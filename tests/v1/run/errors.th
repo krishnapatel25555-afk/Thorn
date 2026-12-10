@@ -1,0 +1,73 @@
+# Errors as values: `T!E`, `Ok`, `Err`, `x?` passes an error up, `x??y` falls back.
+pair(s)=
+ p=s.split(",")
+ len(p)!=2?Err("want a,b, got '{s}'"):(int(p[0])?,int(p[1])?)
+total(lines)=
+ t=0
+ for l in lines:
+  a,b=pair(l)?
+  t+=a*b
+ t
+print(total(["1,2","3,4"]))
+r=total(["1,2","x,4"])
+print(r)
+match r:
+ Ok(v):print("ok",v)
+ Err(e):print("err",e)
+match total(["2,3"]):
+ Ok:print("any ok")
+ Err:print("any err")
+# fallbacks
+print(int("12")??0,int(" -7 ")??0,int("zz")??-1,float("2.5")??0,float("x")??0.5)
+xs=[10,20,30]
+print(xs[1]??0,xs[-1]??0,xs[5]??0,xs[-4]??0)
+m={"a":1}
+print(m["a"]??0,m["b"]??7)
+s="héllo"
+print(s[1]??"?",s[9]??"?")
+for w in ["5","no","7"]:
+ n=int(w)??continue
+ print("got",n)
+i=0
+while true:
+ v=xs[i]??break
+ print("item",v)
+ i+=1
+safe(d,i)=d==0?Err("zero"):i//d
+print(safe(0,5),safe(2,5))
+print(read("/nonexistent/thorn/x")??"none")
+# context, explicit types, plain values lift to Ok
+port(s)=
+ n=int(s)??return Err("bad port '{s}'")
+ n<1||n>65535?Err("port {n} out of range"):n
+print(port("80"),port("http"),port("70000"))
+half(n):int!str=n%2==1?Err("odd"):n//2
+print(half(4),half(5))
+check(n):()!str=
+ if n<0:return Err("negative")
+print(check(1),check(-1))
+# results are values: compare, store, print
+print(pair("1,2")==Ok((1,2)),pair("1")==Ok((1,2)))
+rs=["1","x","3"].map{int(_)?}
+print(rs)
+print(rs.filter{_!=Ok(1)})
+good=[]
+for x in rs:
+ match x:
+  Ok(v):good.push(v)
+  Err(e):print("skip:",e)
+print(good)
+# recursion
+down(n)=n<0?Err("below zero"):n==0?0:down(n-2)?+1
+print(down(6),down(5))
+# a string success value passes through `?` without copying problems
+greet(names)=
+ out=""
+ for n in names:
+  out+="hi "+(names[n.len()]?)+";"
+ out
+print(greet(["ab","c","de"]),greet(["a"]))
+# a function declared to return no value may end by storing what it checks
+valid(s):()!str=
+ n=int(s)?
+print(valid("4"),valid("x"))

@@ -1,0 +1,7 @@
+# exit: 1
+# stderr: error: Missing(key='b')
+type E=Missing(key)
+get(m,k)=k in m?m[k]:Err(Missing(k))
+m={"a":1}
+print(get(m,"a")?)
+print(get(m,"b")?)

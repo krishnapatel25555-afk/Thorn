@@ -1,0 +1,3 @@
+# panic: invalid number for int(): 'x'
+# Without `?` or `??`, bad data is still a runtime error.
+print(int("x"))

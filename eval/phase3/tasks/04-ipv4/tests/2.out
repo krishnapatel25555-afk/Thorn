@@ -1,0 +1,18 @@
+0.0.0.0 255.255.255.255 4294967296
+0.0.0.0 255.255.255.255 4294967296
+203.0.113.200 203.0.113.201 2
+203.0.113.200 203.0.113.203 4
+error: bad address '1.2.3'
+error: bad address '1.2.3.4.5'
+error: bad address 'a.b.c.d'
+error: bad prefix ''
+error: bad prefix 'x'
+error: bad prefix '24/3'
+error: bad address ''
+0.0.0.0 127.255.255.255 2147483648
+128.0.0.0 255.255.255.255 2147483648
+9.240.0.0 9.255.255.255 1048576
+error: bad address '1..3.4'
+1.2.0.0 1.2.255.255 65536
+error: bad address '256.0.0.0'
+error: bad address '1.2.3.1000'

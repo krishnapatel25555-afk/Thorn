@@ -1,0 +1,31 @@
+run(&b:{str:int},f:[str]):str=
+ c=f[0]
+ if !(c in ["open","deposit","withdraw","transfer"]):return "unknown command '{c}'"
+ need=c=="open"?2:(c=="transfer"?4:3)
+ if len(f)!=need:return "wrong number of fields"
+ if c=="open":
+  if f[1] in b:return "account {f[1]} exists"
+  b[f[1]]=0
+  return ""
+ s=f[len(f)-1]
+ a=0
+ if isdigit(s):a=int(s)??0
+ if a<=0:return "bad amount '{s}'"
+ names=c=="transfer"?[f[1],f[2]]:[f[1]]
+ for n in names:
+  if !(n in b):return "no account {n}"
+ src=f[1]
+ if c!="deposit"&&b[src]<a:return "{src} has only {b[src]}"
+ if c=="deposit":b[src]+=a
+ elif c=="withdraw":b[src]-=a
+ else:
+  b[src]-=a
+  b[f[2]]+=a
+ ""
+
+bal:{str:int}={}
+for i,line in stdin.lines.enumerate:
+ if line.trim=="":continue
+ msg=run(&bal,line.split(" "))
+ if msg!="":print("line {i+1}: {msg}")
+for n in bal.keys.sort:print("{n} {bal[n]}")

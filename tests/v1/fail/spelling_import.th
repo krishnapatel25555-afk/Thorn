@@ -1,0 +1,2 @@
+# error: Thorn writes `import geo` as `use geo`
+import geo

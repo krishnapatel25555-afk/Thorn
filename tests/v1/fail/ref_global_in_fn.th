@@ -1,0 +1,5 @@
+# error: cannot change the top-level variable `log` inside a function
+log=[]
+add(&xs,v)=xs.push(v)
+note(s)=add(&log,s)
+note("x")

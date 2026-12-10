@@ -1,0 +1,25 @@
+open zed
+open amy
+
+deposit zed 0
+deposit zed -5
+deposit zed 12x
+deposit zed 3.5
+deposit zed 05
+transfer zed amy 2
+transfer zed nobody 1
+transfer ghost zed 1
+transfer ghost nobody 1
+withdraw amy 3
+withdraw amy 2
+open
+open bo b
+OPEN carl
+open Carl
+deposit Carl 7
+transfer amy Carl 0
+transfer amy Carl x
+withdraw zed 4
+deposit amy 1 2
+
+open amy

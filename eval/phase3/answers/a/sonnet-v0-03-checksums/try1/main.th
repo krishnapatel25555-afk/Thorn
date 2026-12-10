@@ -1,0 +1,14 @@
+for line in stdin.lines:
+ h=2166136261;a=1;b=0;c=0xFFFFFFFF
+ for ch in line:
+  v=ord(ch)
+  h=((h^v)*16777619)%4294967296
+  a=(a+v)%65521
+  b=(b+a)%65521
+  c=c^v
+  for k in range(8):
+   if (c&1)==1:c=(c>>1)^0xEDB88320
+   else:c=c>>1
+ r=b*65536+a
+ d=c^0xFFFFFFFF
+ print("{h:08x} {r:08x} {d:08x}")

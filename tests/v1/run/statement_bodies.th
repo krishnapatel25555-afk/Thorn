@@ -1,0 +1,9 @@
+# A one-line body may be any statement a line can hold, and `;` separates several.
+inc(x)=return x+1
+show(xs)=for x in xs:print(x)
+down(n)=while n>0:print(n);n-=1
+print(inc(1))
+show([2,3])
+down(2)
+twice(x)=print(x);x*2
+print(twice(4))

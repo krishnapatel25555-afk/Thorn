@@ -1,0 +1,75 @@
+# expression evaluator: + - * / with parentheses, floor division
+tokens(s:str)=
+ ts:[(str,int)]=[]
+ i=0
+ n=len(s)
+ while i<n:
+  c=s[i]
+  if c==" ":i+=1
+  elif c.isdigit:
+   j=i
+   while j<n&&s[j].isdigit:j+=1
+   ts.push((s[i:j],i+1))
+   i=j
+  else:
+   ts.push((c,i+1))
+   i+=1
+ ts
+
+peek(ts,p)=p<len(ts)?ts[p][0]:""
+
+problem(ts,p):str=
+ if p>=len(ts):return "unexpected end"
+ t=ts[p]
+ "unexpected '{t[0][0]}' at {t[1]}"
+
+bad(ts,p):int!str=Err(problem(ts,p))
+
+expr(ts,&p):int!str=
+ v=term(ts,&p)?
+ while p<len(ts)&&(peek(ts,p)=="+"||peek(ts,p)=="-"):
+  op=peek(ts,p)
+  p+=1
+  r=term(ts,&p)?
+  v=(op=="+"?v+r:v-r)
+ v
+
+term(ts,&p):int!str=
+ v=factor(ts,&p)?
+ while p<len(ts)&&(peek(ts,p)=="*"||peek(ts,p)=="/"):
+  op=peek(ts,p)
+  p+=1
+  r=factor(ts,&p)?
+  if op=="/"&&r==0:return Err("division by zero")
+  v=(op=="*"?v*r:v//r)
+ v
+
+factor(ts,&p):int!str=
+ if p>=len(ts):return Err("unexpected end")
+ t=ts[p][0]
+ if t[0].isdigit:
+  p+=1
+  return int(t)
+ if t=="-":
+  p+=1
+  v=factor(ts,&p)?
+  return -v
+ if t=="(":
+  p+=1
+  v=expr(ts,&p)?
+  if peek(ts,p)!=")":return bad(ts,p)
+  p+=1
+  return v
+ bad(ts,p)
+
+solve(s:str):str=
+ ts=tokens(s)
+ p=0
+ r=expr(ts,&p)
+ match r:
+  Ok(v):
+   if p<len(ts):return "error: {problem(ts,p)}"
+   "{v}"
+  Err(e):"error: {e}"
+
+for l in stdin.lines:print(solve(l))

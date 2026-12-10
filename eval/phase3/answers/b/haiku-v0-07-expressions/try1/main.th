@@ -1,0 +1,64 @@
+# expression evaluator: + - * / with parentheses, floor division
+lex(s)=
+ ts=[]
+ i=0
+ n=len(s)
+ while i<n:
+  c=s[i]
+  if c==" ":i+=1
+  elif c.isdigit:
+   j=i
+   while j<n&&s[j].isdigit:j+=1
+   ts.push(("n",s[i:j],i+1))
+   i=j
+  else:
+   ts.push(("o",c,i+1))
+   i+=1
+ ts.push(("e","",n+1))
+ ts
+
+uerr(t)=t[0]=="e"?"unexpected end":"unexpected '{t[1][0]}' at {t[2]}"
+
+factor(ts,p)=
+ t=ts[p]
+ if t[0]=="n":return ("",int(t[1]),p+1)
+ if t[0]=="o"&&t[1]=="-":
+  e,v,q=factor(ts,p+1)
+  return (e,-v,q)
+ if t[0]=="o"&&t[1]=="(":
+  e,v,q=expr(ts,p+1)
+  if e!="":return (e,v,q)
+  if ts[q][0]=="o"&&ts[q][1]==")":return ("",v,q+1)
+  return (uerr(ts[q]),0,q)
+ return (uerr(t),0,p)
+
+term(ts,p)=
+ e,v,q=factor(ts,p)
+ if e!="":return (e,v,q)
+ while ts[q][0]=="o"&&(ts[q][1]=="*"||ts[q][1]=="/"):
+  op=ts[q][1]
+  e,w,q=factor(ts,q+1)
+  if e!="":return (e,w,q)
+  if op=="*":v=v*w
+  else:
+   if w==0:return ("division by zero",0,q)
+   v=v//w
+ return ("",v,q)
+
+expr(ts,p)=
+ e,v,q=term(ts,p)
+ if e!="":return (e,v,q)
+ while ts[q][0]=="o"&&(ts[q][1]=="+"||ts[q][1]=="-"):
+  op=ts[q][1]
+  e,w,q=term(ts,q+1)
+  if e!="":return (e,w,q)
+  if op=="+":v=v+w
+  else:v=v-w
+ return ("",v,q)
+
+for line in stdin.lines:
+ ts=lex(line)
+ e,v,q=expr(ts,0)
+ if e==""&&ts[q][0]!="e":e=uerr(ts[q])
+ if e=="":print(v)
+ else:print("error: "+e)

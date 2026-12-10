@@ -1,0 +1,44 @@
+# A `??continue`, `??break` or `??return` that runs after an earlier success must leave the value
+# that success stored alone: strings, lists, maps, records and tuples, in every position.
+type P(name,tags)
+m={"a":[1,2,3],"c":[4]}
+names={"a":"alice"+str(1),"c":"carol"}
+ps={"a":P("ann",["x"])}
+v=[0]
+s=""
+for k in ["a","b","c","d"]:
+ v=m[k]??continue
+ s=names[k]??continue
+p=P("none",[])
+for k in ["a","z"]:p=ps[k]??continue
+v[0]=99
+p.tags.push("y")
+print(m,v,s,p,ps)
+firsts=[]
+w=""
+for k in ["a","c","q","a"]:
+ w=names[k]??break
+ firsts.push(w)
+print(w,firsts)
+lastgood(m,ks)=
+ out=[]
+ for k in ks:out=m[k]??return out
+ out
+print(lastgood(m,["a","c","q"]),lastgood(m,["c","a"]),m)
+r=[]
+xs=["p","q"]
+for i in range(4):r.push(xs[i]??continue)
+ts=[]
+for k in ["a","b","c"]:
+ t=(k,names[k]??continue)
+ ts.push(t)
+print(r,ts)
+get(m,k):[int]!str=m[k]?
+got=[]
+for k in ["c","b","a","e"]:
+ g=match k:
+  "a":m[k]??continue
+  _:get(m,k)??continue
+ h=k=="c"?(m[k]??continue):[7]
+ got.push((g,h))
+print(got,m)

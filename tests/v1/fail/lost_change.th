@@ -1,0 +1,5 @@
+# error: `add` changes `xs` but never reads it: `xs` is its own copy, so the change is lost when `add` returns
+add(xs,v)=xs.push(v)
+ys=[]
+add(ys,1)
+print(ys)

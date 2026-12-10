@@ -130,30 +130,33 @@ pub fn render_check_read_error_json(path: &str, message: &str) -> String {
 }
 
 /// A source file with a precomputed line index.
+/// The files of one program: the main file, then the modules it uses (v1).
+///
+/// Each file owns a range of byte offsets, so a `Span` needs no file field: the file of a span is
+/// the one whose range holds it.
 pub struct Source {
+    files: Vec<SourceFile>,
+    /// Where `use` finds modules: the main file's folder.
+    pub dir: std::path::PathBuf,
+}
+
+pub struct SourceFile {
     pub path: String,
     pub text: String,
     line_starts: Vec<usize>,
+    /// The offset of the file's first byte.
+    pub base: u32,
+    /// The program-wide number of the file's first line: runtime errors carry one number and
+    /// the runtime turns it back into a file and line.
+    pub first_line: u32,
 }
 
-impl Source {
-    pub fn new(path: impl Into<String>, text: impl Into<String>) -> Source {
-        let text: String = text.into();
-        let line_starts = std::iter::once(0)
-            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
-            .collect();
-        Source {
-            path: path.into(),
-            text,
-            line_starts,
-        }
-    }
-
-    /// 1-based line and code-point column of a byte offset.
+impl SourceFile {
+    /// 1-based line and code-point column of a byte offset into this file's text.
     ///
     /// Pin offsets after EOF to EOF and offsets inside a character to its first byte.
-    pub fn line_col(&self, pos: u32) -> (usize, usize) {
-        let mut pos = (pos as usize).min(self.text.len());
+    fn line_col(&self, pos: usize) -> (usize, usize) {
+        let mut pos = pos.min(self.text.len());
         while !self.text.is_char_boundary(pos) {
             pos -= 1;
         }
@@ -162,7 +165,7 @@ impl Source {
         (line + 1, col)
     }
 
-    pub fn line_text(&self, line: usize) -> &str {
+    fn line_text(&self, line: usize) -> &str {
         let start = self.line_starts[line - 1];
         let end = self
             .line_starts
@@ -170,6 +173,71 @@ impl Source {
             .copied()
             .unwrap_or(self.text.len());
         self.text[start..end].trim_end_matches(['\n', '\r'])
+    }
+}
+
+impl Source {
+    pub fn new(path: impl Into<String>, text: impl Into<String>) -> Source {
+        let path = path.into();
+        let dir = std::path::Path::new(&path)
+            .parent()
+            .map(|p| p.to_path_buf())
+            .unwrap_or_default();
+        let mut src = Source {
+            files: Vec::new(),
+            dir,
+        };
+        src.add(path, text.into());
+        src
+    }
+
+    /// Add a module's file; returns the offset its spans start at.
+    pub fn add(&mut self, path: String, text: String) -> u32 {
+        let (base, first_line) = match self.files.last() {
+            // one byte apart, so a span at the end of a file is still inside it
+            Some(f) => (
+                f.base + f.text.len() as u32 + 1,
+                f.first_line + f.line_starts.len() as u32,
+            ),
+            None => (0, 1),
+        };
+        let line_starts = std::iter::once(0)
+            .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+            .collect();
+        self.files.push(SourceFile {
+            path,
+            text,
+            line_starts,
+            base,
+            first_line,
+        });
+        base
+    }
+
+    pub fn files(&self) -> &[SourceFile] {
+        &self.files
+    }
+
+    /// The main file: the one given to the compiler.
+    pub fn main(&self) -> &SourceFile {
+        &self.files[0]
+    }
+
+    pub fn file_of(&self, pos: u32) -> &SourceFile {
+        let i = self.files.partition_point(|f| f.base <= pos);
+        &self.files[i.saturating_sub(1)]
+    }
+
+    /// 1-based line and code-point column of an offset, in the file that holds it.
+    pub fn line_col(&self, pos: u32) -> (usize, usize) {
+        let f = self.file_of(pos);
+        f.line_col((pos - f.base) as usize)
+    }
+
+    /// The program-wide line number of an offset (see `SourceFile::first_line`).
+    pub fn global_line(&self, pos: u32) -> usize {
+        let f = self.file_of(pos);
+        f.first_line as usize + f.line_col((pos - f.base) as usize).0 - 1
     }
 
     fn span_positions(&self, span: Span) -> (Position, Position) {
@@ -179,7 +247,7 @@ impl Source {
     /// Emit one check response with a half-open source span.
     pub fn render_check_json(&self, d: &Diag, code: DiagnosticCode) -> String {
         check_json(
-            &self.path,
+            &self.file_of(d.span.lo).path,
             code,
             &d.msg,
             d.help.as_deref(),
@@ -189,14 +257,15 @@ impl Source {
 
     pub fn render(&self, d: &Diag) -> String {
         let ((line, col), (end_line, end_col)) = self.span_positions(d.span);
-        let text = self.line_text(line);
+        let file = self.file_of(d.span.lo);
+        let text = file.line_text(line);
         let width = if end_line == line {
             end_col.saturating_sub(col).max(1)
         } else {
             1
         };
         let gutter = line.to_string();
-        let mut out = format!("{}:{}:{}: error: {}\n", self.path, line, col, d.msg);
+        let mut out = format!("{}:{}:{}: error: {}\n", file.path, line, col, d.msg);
         out += &format!("{} | {}\n", gutter, text);
         out += &format!(
             "{} | {}{}\n",

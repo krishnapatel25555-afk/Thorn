@@ -20,19 +20,23 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use thorn::diag::Source;
 use thorn::driver::{build_cached, CCompiler};
+use thorn::Options;
 
 enum Expect {
     /// Expected standard output, with the standard input to give; whether to ignore trailing
     /// whitespace.
     Output(Vec<(Option<PathBuf>, PathBuf)>, bool),
     Panic(String),
-    Exit(i32),
+    /// Exit code, and text that standard error must contain (`# stderr:`).
+    Exit(i32, Option<String>),
     CompileError(String),
 }
 
 struct Case {
     path: PathBuf,
     expect: Expect,
+    /// Compile with `--v1`.
+    v1: bool,
 }
 
 fn root() -> PathBuf {
@@ -51,43 +55,61 @@ fn files(dir: &Path, ext: &str) -> Vec<PathBuf> {
     out
 }
 
-/// The value after `# key:` on the first line of a test file.
+/// The value after `# key:` in the comment lines that open a test file.
 fn header(path: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(path).ok()?;
-    let first = text.lines().next()?;
-    first
-        .strip_prefix(&format!("# {key}:"))
+    text.lines()
+        .take_while(|l| l.starts_with('#'))
+        .find_map(|l| l.strip_prefix(&format!("# {key}:")))
         .map(|v| v.trim().to_string())
 }
 
-fn cases() -> Vec<Case> {
-    let root = root();
-    let mut out = Vec::new();
-    for th in files(&root.join("tests/run"), "th") {
+/// The golden tests in `dir` (`run/`, `panic/` and `fail/`).
+fn dir_cases(dir: &Path, v1: bool, out: &mut Vec<Case>) {
+    for th in files(&dir.join("run"), "th") {
         let input = th.with_extension("in");
         let input = input.exists().then_some(input);
         let expect = Expect::Output(vec![(input, th.with_extension("out"))], false);
-        out.push(Case { path: th, expect });
+        out.push(Case {
+            path: th,
+            expect,
+            v1,
+        });
     }
-    for th in files(&root.join("tests/panic"), "th") {
+    for th in files(&dir.join("panic"), "th") {
         let expect = match (header(&th, "panic"), header(&th, "exit")) {
             (Some(msg), _) => Expect::Panic(msg),
-            (None, Some(code)) => Expect::Exit(code.parse().expect("`# exit:` takes a number")),
+            (None, Some(code)) => Expect::Exit(
+                code.parse().expect("`# exit:` takes a number"),
+                header(&th, "stderr"),
+            ),
             _ => panic!(
                 "{} needs a `# panic:` or `# exit:` first line",
                 th.display()
             ),
         };
-        out.push(Case { path: th, expect });
+        out.push(Case {
+            path: th,
+            expect,
+            v1,
+        });
     }
-    for th in files(&root.join("tests/fail"), "th") {
+    for th in files(&dir.join("fail"), "th") {
         let msg = header(&th, "error")
             .unwrap_or_else(|| panic!("{} needs a `# error:` first line", th.display()));
         out.push(Case {
             path: th,
             expect: Expect::CompileError(msg),
+            v1,
         });
     }
+}
+
+fn cases() -> Vec<Case> {
+    let root = root();
+    let mut out = Vec::new();
+    dir_cases(&root.join("tests"), false, &mut out);
+    dir_cases(&root.join("tests/v1"), true, &mut out);
     let tasks = root.join("bench/tasks");
     let mut task_dirs: Vec<PathBuf> = std::fs::read_dir(&tasks)
         .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
@@ -108,8 +130,25 @@ fn cases() -> Vec<Case> {
         out.push(Case {
             path: sol,
             expect: Expect::Output(pairs, true),
+            v1: false,
         });
     }
+    // Every v0 program must mean the same under `--v1`.
+    let v0: Vec<Case> = out
+        .iter()
+        .filter(|c| !c.v1)
+        .map(|c| Case {
+            path: c.path.clone(),
+            expect: match &c.expect {
+                Expect::Output(p, l) => Expect::Output(p.clone(), *l),
+                Expect::Panic(m) => Expect::Panic(m.clone()),
+                Expect::Exit(n, m) => Expect::Exit(*n, m.clone()),
+                Expect::CompileError(m) => Expect::CompileError(m.clone()),
+            },
+            v1: true,
+        })
+        .collect();
+    out.extend(v0);
     out
 }
 
@@ -206,8 +245,13 @@ fn run_case(case: &Case, cc: &CCompiler) -> Result<(), String> {
         .map_err(|e| format!("cannot read: {e}"))?
         .replace("\r\n", "\n");
     let rel = case.path.strip_prefix(root()).unwrap_or(&case.path);
-    let src = Source::new(rel.display().to_string().replace('\\', "/"), text);
-    let c = thorn::compile_to_c(&src);
+    let mut src = Source::new(rel.display().to_string().replace('\\', "/"), text);
+    src.dir = case
+        .path
+        .parent()
+        .expect("a test file is in a folder")
+        .into();
+    let c = thorn::compile_to_c(&mut src, Options { v1: case.v1 });
     if let Expect::CompileError(want) = &case.expect {
         return match c {
             Ok(_) => Err("compiled, but it should fail to".into()),
@@ -238,10 +282,16 @@ fn run_case(case: &Case, cc: &CCompiler) -> Result<(), String> {
             }
             Ok(())
         }
-        Expect::Exit(code) => {
+        Expect::Exit(code, msg) => {
             let ran = execute(&exe, None)?;
             if ran.code != *code {
                 return Err(format!("expected exit code {code}, got {}", ran.code));
+            }
+            if let Some(msg) = msg.as_ref().filter(|m| !ran.stderr.contains(m.as_str())) {
+                return Err(format!(
+                    "expected {msg:?} on standard error, got {:?}",
+                    ran.stderr
+                ));
             }
             Ok(())
         }
@@ -264,10 +314,11 @@ fn golden() {
                     break;
                 };
                 if let Err(e) = run_case(case, &cc) {
+                    let mode = if case.v1 { " [--v1]" } else { "" };
                     failures
                         .lock()
                         .unwrap()
-                        .push(format!("{}: {e}", case.path.display()));
+                        .push(format!("{}{mode}: {e}", case.path.display()));
                 }
             });
         }

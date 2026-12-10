@@ -1,0 +1,3 @@
+# error: `LIMIT` is a value of module `mods.priv`, and a module's values are constants
+use mods.priv
+priv.LIMIT,y=1,2

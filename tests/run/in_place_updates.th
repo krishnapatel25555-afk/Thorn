@@ -1,0 +1,26 @@
+# A function that changes a parameter gets a reference of its own, and `x=f(x)` and returned
+# calls hand the caller's value over, so these loops change one list in place instead of copying
+# it on every call (each would be quadratic otherwise).
+addv(xs,v)=
+ xs.push(v)
+ xs
+acc=[]
+for i in range(50000):acc=addv(acc,i)
+print(len(acc),acc[0],acc[-1])
+fill(xs,n)=
+ if n==0:return xs
+ xs.push(n)
+ fill(xs,n-1)
+print(len(fill([],20000)))
+build(xs,n)=n==0?xs:build(xs+[n],n-1)
+print(build([],3))
+# the caller's other references still see the old value
+keep=acc
+acc=addv(acc,-1)
+print(len(keep),len(acc))
+twice(xs)=addv(addv(xs,1),2)
+base=[0]
+print(twice(base),base)
+# a lambda that changes its parameter gets its own copy of each element
+rows=[[1],[2]]
+print(rows.map{r->r+[0]},rows)

@@ -1,0 +1,6 @@
+# error: `rename` changes `p` but never reads it
+type P(name)
+rename(p,n)=
+ p.name=n
+q=P("a")
+rename(q,"b")

@@ -1,0 +1,9 @@
+# A helper that changes a list, often enough to time: v1 passes it with `&`.
+n=int(stdin.trim)
+add(&xs,v)=xs.push(v)
+t=0
+for r in range(n):
+ xs=[]
+ for i in range(1000):xs.add(i)
+ t+=xs[r%1000]
+print(t)

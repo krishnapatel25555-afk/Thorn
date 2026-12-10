@@ -1,0 +1,8 @@
+# Parse a number, or use a default for bad data: v1 recovers the failure with `??`.
+n=int(stdin.trim)
+ws=[]
+for i in range(1000):ws.push(i%7==0?"x{i}":str(i))
+s=0
+for r in range(n):
+ for w in ws:s+=int(w)??0
+print(s)

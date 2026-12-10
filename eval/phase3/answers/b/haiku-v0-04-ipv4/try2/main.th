@@ -1,0 +1,16 @@
+# IPv4 networks
+dot(x)="{x>>24}.{(x>>16)&255}.{(x>>8)&255}.{x&255}"
+conv(l)=
+ if "/" !in l:return "error: missing prefix"
+ i=l.find("/")
+ a=l[:i]
+ p=l[i+1:]
+ q=a.split(".")
+ if len(q)!=4||!q.all{_.isdigit()&&len(_)<=3&&int(_)<=255}:return "error: bad address '{a}'"
+ if !p.isdigit()||len(p)>2||int(p)>32:return "error: bad prefix '{p}'"
+ n=(int(q[0])<<24)|(int(q[1])<<16)|(int(q[2])<<8)|int(q[3])
+ h=32-int(p)
+ net=(n>>h)<<h
+ bc=net|((1<<h)-1)
+ return dot(net)+" "+dot(bc)+" "+str(1<<h)
+for l in stdin.lines:print(conv(l))

@@ -1,0 +1,3 @@
+# error: this [int!str] holds results that can be errors, and it is not used
+f(s):int!str=int(s)?
+["1","x"].map{f(_)}

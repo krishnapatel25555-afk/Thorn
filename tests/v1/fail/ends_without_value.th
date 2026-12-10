@@ -1,0 +1,4 @@
+# error: `f` ends without a value, but it returns int!str
+f(n):int!str=
+ if n<0:return Err("negative")
+print(f(1))

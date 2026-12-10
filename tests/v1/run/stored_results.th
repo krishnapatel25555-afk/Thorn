@@ -1,0 +1,33 @@
+# A result stored in a list or map is what `?`, `??` and `match` act on; the index itself still
+# panics when out of range (panic/stored_result_index.th). An element type not known yet keeps
+# the index catchable, so the fallback can decide it.
+r:int!str=Err("stored")
+xs=[r,Ok(7)]
+match xs[0]:
+ Ok(c):print("ok",c)
+ Err(e):print("err",e)
+match (xs[1]):
+ Ok(c):print("ok",c+1)
+ Err(e):print("err",e)
+m={"a":r,"b":Ok(3)}
+match m["a"]:
+ Ok(c):print("ok",c)
+ Err(e):print("err",e)
+print(xs[0]??5,xs[1]??5,m["b"]??0)
+nested=[[r],[Ok(4)]]
+print(nested[1][0]??0,nested[0][0]??0)
+twice(rs)=
+ v=rs[0]?
+ Ok(v*2)
+print(twice(xs)??-1,twice([Ok(21)])??-1)
+ys=[]
+print(ys[0]??0)
+# whether `late[0]` holds a result is known only after the pushes below; the checker waits for it
+late=[]
+if len(late)>0:
+ match late[0]:
+  Ok(c):print(c+1)
+  Err(e):print(e)
+late.push(Ok(1))
+late.push(Err("bad"))
+print(late[0]??9,late[1]??9)

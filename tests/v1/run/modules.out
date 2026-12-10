@@ -1,0 +1,5 @@
+[Circle(r=1.0), Rect(w=2.0, h=3.0), Dot] [3.0, 6.0, 0.0] 9.0 Rect(w=2.0, h=3.0)
+5.0 5.0 true
+Pt(x=6.0, y=8.0) Pt(x=5.0, y=0.0) Pt(x=0.0, y=0.0)
+['circle 1.0', 'rect 2.0', 'dot'] Rect(w=2.0, h=3.0) has area 6.0
+HI! 3 3 1 Pt(x=1.0, y=0.0)

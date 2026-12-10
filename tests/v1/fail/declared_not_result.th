@@ -1,0 +1,3 @@
+# error: `f` uses `?` or returns `Err(...)`, so it returns a result, not int
+f(s):int=int(s)?
+print(f("3"))

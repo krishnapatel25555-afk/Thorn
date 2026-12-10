@@ -1,0 +1,18 @@
+# A pattern can store into the `&` parameter that is being matched.
+type T=Node(left:T,v:int,right:T)|Leaf
+walk(&t)=
+ n=0
+ while true:
+  match t:
+   Node(t,v,_):n+=v
+   Leaf:break
+ n
+r=Node(Node(Node(Leaf,3,Leaf),2,Leaf),1,Leaf)
+print(walk(&r),r)
+# and into the variable a result is read from
+type R(name:str,next:[R]!str)
+step(r)=match r.next:
+ Ok([r,s]):r.name+s.name
+ Ok(_):"short"
+ Err(e):e
+print(step(R("top",Ok([R("a{1}",Ok([])),R("b{2}",Ok([]))]))),step(R("top",Err("bad{3}"))))

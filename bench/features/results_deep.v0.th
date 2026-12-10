@@ -1,0 +1,13 @@
+# A failure passed up through D real calls: v0 returns a sentinel and checks it at each level.
+a=stdin.split
+n=int(a[0])
+d=int(a[1])
+f(x,d)=
+ if d==0:return x%5==4?-1:x*2
+ v=f(x+1,d-1)
+ v<0?-1:v+1
+s=0
+for i in range(n):
+ r=f(i,d)
+ s+=r<0?0:r
+print(s)

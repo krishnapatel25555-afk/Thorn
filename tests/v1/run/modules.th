@@ -1,0 +1,21 @@
+# Modules: `use a.b` loads a/b.th from this folder, and the file's names are `b.x`.
+use mods.util.text as t
+use mods.geo
+shapes=[geo.Circle(1.0),geo.Rect(2.0,3.0),geo.Dot]
+print(shapes,shapes.map{_.area},geo.total(shapes),geo.biggest(shapes))
+# a function of a type's module is its method everywhere
+p=geo.Pt(3.0,4.0)
+print(p.norm,geo.norm(p),p==geo.Pt(3.0,4.0))
+p.scale(2.0)
+q:geo.Pt=geo.ORIGIN
+q.x=5.0
+print(p,q,geo.ORIGIN)
+# a match names the variants of the matched value's type
+kind(s:geo.Shape)=match s:
+ Circle(r):"circle {r}"
+ Rect(w,_):"rect {w}"
+ Dot:"dot"
+print(shapes.map(kind),t.describe(shapes[1]))
+# the main file's names never reach a module: text's `max` is still the builtin
+max(a,b)=a
+print(t.shout("hi"),t.widest(["a","abc"]),t.WORDS,max(1,2),t.UNIT)

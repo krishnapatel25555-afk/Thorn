@@ -20,7 +20,9 @@ cargo run --release -- emit-c examples/squares.th -o squares.c
 cargo run --release -- build examples/squares.th
 ```
 
-The last command creates a standalone executable beside the source (`squares.exe` on Windows). No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler, or `THORN_CACHE` to change the local build-cache location.
+The last command creates a standalone executable beside the source (`squares.exe` on Windows).
+
+The specification describes Thorn v1, which adds errors as values, `&` parameters, fixed-width numbers, function types and modules. Until v1 is the default, compile with `--v1` (`cargo run --release -- run --v1 prog.th`). [Moving a program from v0](docs/migration-v1.md) lists the few v0 programs it rejects and how to fix them. No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler, or `THORN_CACHE` to change the local build-cache location.
 
 For editor or build-tool integration, use:
 
@@ -32,7 +34,7 @@ Source and read errors return exit code 1. Paths and messages are JSON strings;
 available source spans use one-based Unicode code-point positions. Without
 the flag, check retains the human-readable stderr diagnostics.
 
-Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), or the [decisions and Phase 1 review](docs/decisions/phase-1.md).
+Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), the [decisions and Phase 1 review](docs/decisions/phase-1.md), or the [Phase 3 decisions](docs/decisions/phase-3.md) behind v1.
 
 Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) has the goals, the rules, the current status and the roadmap with each next step.
 

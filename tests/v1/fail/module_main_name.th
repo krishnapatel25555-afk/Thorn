@@ -1,0 +1,4 @@
+# error: unknown function `helper`
+use mods.uses_main
+helper()=1
+print(uses_main.f())

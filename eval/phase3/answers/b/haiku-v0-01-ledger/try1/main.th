@@ -1,0 +1,26 @@
+need={"open":2,"deposit":3,"withdraw":3,"transfer":4}
+m={}
+n=0
+for ln in stdin.lines:
+ n+=1
+ f=ln.split
+ if len(f)==0:continue
+ c=f[0]
+ s=f[-1]
+ e=""
+ if c!in need:e="unknown command '{c}'"
+ elif len(f)!=need[c]:e="wrong number of fields"
+ elif c!="open"&&!(s.isdigit&&len(s)<19&&int(s)>0):e="bad amount '{s}'"
+ elif c=="open"&&f[1] in m:e="account {f[1]} exists"
+ elif c!="open"&&f[1]!in m:e="no account {f[1]}"
+ elif c=="transfer"&&f[2]!in m:e="no account {f[2]}"
+ elif c!="deposit"&&c!="open"&&int(s)>m[f[1]]:e="{f[1]} has only {m[f[1]]}"
+ if e=="":
+  if c=="open":m[f[1]]=0
+  elif c=="deposit":m[f[1]]+=int(s)
+  elif c=="withdraw":m[f[1]]-=int(s)
+  else:
+   m[f[1]]-=int(s)
+   m[f[2]]+=int(s)
+ else:print("line {n}: {e}")
+for k in m.keys.sort:print(k,m[k])

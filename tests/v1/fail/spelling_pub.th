@@ -1,0 +1,2 @@
+# error: a name is public unless it starts with `_`: remove `pub`
+pub f(x)=x

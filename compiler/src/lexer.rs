@@ -6,7 +6,8 @@ use crate::diag::{Diag, Result, Span};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
-    Int(i64),
+    /// Up to `u64::MAX`; whether it fits the type it gets is checked with the types.
+    Int(i128),
     Float(f64),
     Str(Vec<StrPart>),
     Ident(String),
@@ -42,6 +43,8 @@ pub enum Tok {
     Dot,
     Arrow,
     Question,
+    /// `??` (v1): fallback when the left side fails.
+    QuestionQuestion,
     Plus,
     Minus,
     Star,
@@ -71,6 +74,11 @@ pub enum Tok {
     Caret,
     Shl,
     Shr,
+    // wrapping arithmetic (v1)
+    PlusPct,
+    MinusPct,
+    StarPct,
+    ShlPct,
 }
 
 /// A piece of a string literal: literal text, or an interpolated expression `{expr:spec}`.
@@ -133,6 +141,11 @@ fn symbol(t: &Tok) -> &'static str {
         Dot => ".",
         Arrow => "->",
         Question => "?",
+        QuestionQuestion => "??",
+        PlusPct => "+%",
+        MinusPct => "-%",
+        StarPct => "*%",
+        ShlPct => "<<%",
         Plus => "+",
         Minus => "-",
         Star => "*",
@@ -207,7 +220,12 @@ struct Lexer<'a> {
 
 /// Tokenize a whole file (with layout tokens).
 pub fn lex(src: &str) -> Result<Vec<Token>> {
-    Lexer::new(src, 0, true).run()
+    lex_at(src, 0)
+}
+
+/// Tokenize a whole file whose spans start at `base`.
+pub fn lex_at(src: &str, base: usize) -> Result<Vec<Token>> {
+    Lexer::new(src, base, true).run()
 }
 
 /// Tokenize an interpolated expression found at byte offset `base` (no layout tokens).
@@ -368,8 +386,10 @@ impl<'a> Lexer<'a> {
                 .chars()
                 .filter(|&c| c != '_')
                 .collect();
-            let value = i64::from_str_radix(&digits, radix)
-                .map_err(|_| self.err(lo, self.pos, "invalid or too large integer literal"))?;
+            let value = i128::from_str_radix(&digits, radix)
+                .ok()
+                .filter(|&v| v <= u64::MAX as i128)
+                .ok_or_else(|| self.err(lo, self.pos, "invalid or too large integer literal"))?;
             self.push(Tok::Int(value), lo);
             return Ok(());
         }
@@ -404,9 +424,11 @@ impl<'a> Lexer<'a> {
                 .map_err(|_| self.err(lo, self.pos, "invalid float literal"))?;
             self.push(Tok::Float(value), lo);
         } else {
-            let value: i64 = text
+            let value: i128 = text
                 .parse()
-                .map_err(|_| self.err(lo, self.pos, "integer literal does not fit in 64 bits"))?;
+                .ok()
+                .filter(|&v: &i128| v <= u64::MAX as i128)
+                .ok_or_else(|| self.err(lo, self.pos, "integer literal does not fit in 64 bits"))?;
             self.push(Tok::Int(value), lo);
         }
         Ok(())
@@ -595,6 +617,7 @@ impl<'a> Lexer<'a> {
         let (c0, c1, c2) = (self.peek(0), self.peek(1), self.peek(2));
         let (tok, len) = match (c0, c1, c2) {
             (b'/', b'/', b'=') => (SlashSlashEq, 3),
+            (b'<', b'<', b'%') => (ShlPct, 3),
             (b'!', b'i', b'n') if !is_ident_char(self.peek(3)) => (NotIn, 3),
             (b'/', b'/', _) => (SlashSlash, 2),
             (b'*', b'*', _) => (StarStar, 2),
@@ -612,6 +635,10 @@ impl<'a> Lexer<'a> {
             (b'>', b'>', _) => (Shr, 2),
             (b'&', b'&', _) => (AndAnd, 2),
             (b'|', b'|', _) => (OrOr, 2),
+            (b'?', b'?', _) => (QuestionQuestion, 2),
+            (b'+', b'%', _) => (PlusPct, 2),
+            (b'-', b'%', _) => (MinusPct, 2),
+            (b'*', b'%', _) => (StarPct, 2),
             (b'(', ..) => (LParen, 1),
             (b')', ..) => (RParen, 1),
             (b'[', ..) => (LBrack, 1),

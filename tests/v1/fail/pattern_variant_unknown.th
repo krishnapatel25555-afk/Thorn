@@ -1,0 +1,6 @@
+# error: module `geo` has no `Square`
+use mods.geo
+kind(s)=match s:
+ geo.Square(r):r
+ _:0.0
+print(kind(geo.Circle(1.0)))

@@ -1,0 +1,4 @@
+# error: `add` changes its argument `xs` in place: pass it with `&`
+add(&xs,v)=xs.push(v)
+ys=[1]
+add(ys,2)

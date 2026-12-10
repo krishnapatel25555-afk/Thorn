@@ -1,0 +1,4 @@
+# panic: shift count -1 is negative
+x:u32=1
+k=0-1
+print(x<<%k)

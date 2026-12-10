@@ -1,0 +1,6 @@
+use stats
+for l in stdin.lines:
+ xs=l.split.map{int(_)}
+ if xs:
+  s=stats.summary(xs)
+  print("n={s.n} mean={s.mean:.2f} median={s.median:.2f} mode={s.mode}")

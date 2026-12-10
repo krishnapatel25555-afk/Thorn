@@ -1,0 +1,60 @@
+skip(s:str,p:int):int=
+ while p<len(s)&&s[p]==" ":p+=1
+ p
+factor(s:str,p:int):(int,int)!str=
+ p=skip(s,p)
+ if p>=len(s):return Err("unexpected end")
+ c=s[p]
+ if c=="-":
+  v,q=factor(s,p+1)?
+  return (-v,q)
+ if c=="(":
+  v,q=expr(s,p+1)?
+  q=skip(s,q)
+  if q>=len(s):return Err("unexpected end")
+  if s[q]!=")":return Err("unexpected '{s[q]}' at {q+1}")
+  return (v,q+1)
+ if c.isdigit:
+  q=p
+  while q<len(s)&&s[q].isdigit:q+=1
+  n=int(s[p:q])?
+  return (n,q)
+ return Err("unexpected '{c}' at {p+1}")
+term(s:str,p:int):(int,int)!str=
+ a,p=factor(s,p)?
+ while true:
+  p=skip(s,p)
+  if p>=len(s):break
+  c=s[p]
+  if c=="*":
+   b,p=factor(s,p+1)?
+   a*=b
+  elif c=="/":
+   b,p=factor(s,p+1)?
+   if b==0:return Err("division by zero")
+   a//=b
+  else:break
+ return (a,p)
+expr(s:str,p:int):(int,int)!str=
+ a,p=term(s,p)?
+ while true:
+  p=skip(s,p)
+  if p>=len(s):break
+  c=s[p]
+  if c=="+":
+   b,p=term(s,p+1)?
+   a+=b
+  elif c=="-":
+   b,p=term(s,p+1)?
+   a-=b
+  else:break
+ return (a,p)
+top(s:str):int!str=
+ v,p=expr(s,0)?
+ p=skip(s,p)
+ if p<len(s):return Err("unexpected '{s[p]}' at {p+1}")
+ return v
+for line in stdin.lines:
+ match top(line):
+  Ok(v):print(v)
+  Err(e):print("error: {e}")

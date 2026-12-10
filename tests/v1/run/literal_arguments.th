@@ -1,0 +1,13 @@
+# A literal argument takes the number type its parameter declares, and must fit in it.
+h(x:u8)=x+%1
+k(y:f32,z:i16)=y*2.0+f32(z)
+print(h(255),k(1.5,-3),h(0))
+# ... also inside lists, tuples and maps written as literals
+hs(xs:[u8])=sum(xs)
+hp(p:(u8,i8))=p
+hm(m:{str:u8})=m["a"]+%250
+print(hs([1,2,255]),hp((200,-5)),hm({"a":7}))
+# ... and in map keys and sets
+hk(m:{u8:int})=m
+hz(s:{u8})=len(s)
+print(hk({1:2,255:3}),hz(set([1,2,255])))

@@ -1,0 +1,5 @@
+# A tiny stack whose pop fails on an empty stack.
+type Stack(items:[int])
+new()=Stack([])
+push(&s:Stack,x)=s.items.push(x)
+pop(&s:Stack)=s.items.pop()

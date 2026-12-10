@@ -1,0 +1,15 @@
+# Appending to a string that is shared makes a copy of it each time. The copy is sized from the
+# string's length, so repeated copies stay small (it once grew the capacity on every copy, until
+# allocation failed).
+s=""
+t=""
+for i in range(20000):
+ t=s
+ s+="x"
+print(len(s),len(t))
+put(s,c)=
+ s+=c
+ s
+out=""
+for i in range(20000):out=put(out,"y")
+print(len(out),out[0])

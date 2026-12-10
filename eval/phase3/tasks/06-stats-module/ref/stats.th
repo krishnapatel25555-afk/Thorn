@@ -1,0 +1,11 @@
+type Summary(n,mean,median,mode)
+mean(xs)=xs.sum/xs.len
+median(xs)=
+ s=xs.sort
+ n=s.len
+ n%2==1?float(s[n//2]):(s[n//2-1]+s[n//2])/2
+mode(xs)=
+ c=xs.freq
+ top=c.values.max
+ c.keys.filter{c[_]==top}.min
+summary(xs)=Summary(xs.len,mean(xs),median(xs),mode(xs))

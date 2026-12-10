@@ -1,0 +1,6 @@
+# error: `add` can run `show`, and `show` reads the top-level variable `log`, so `&log` would let it see `log` half-changed
+log=[1]
+show()=len(log)
+mid()=show()+1
+add(&xs)=xs.push(mid())
+add(&log)

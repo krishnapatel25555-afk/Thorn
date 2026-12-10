@@ -1,0 +1,3 @@
+# error: argument `g` of `apply` must be int->int but got str
+apply(g:int->int,x)=g(x)
+print(apply("s",1))
