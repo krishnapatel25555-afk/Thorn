@@ -1,0 +1,36 @@
+name: Evaluation preflight
+on:
+  pull_request:
+    paths:
+      - eval/**
+      - compiler/**
+      - .github/workflows/eval-preflight.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public-fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      THORN_DISPOSABLE_JUDGE: "1"
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Test protocol with fake model and judge
+        run: |
+          python3 eval/test_eval.py
+          python3 eval/test_pipeline.py
+          python3 eval/test_local_pilot.py
+          command -v openssl
+          python3 eval/test_transport.py
+      - name: Compile the frozen compiler and check public programs in all five languages
+        run: python3 eval/build_judge.py --output "$RUNNER_TEMP/verified-judge.json"
+      - name: Test isolated compile, runtime, output and time limit classification
+        run: python3 eval/test_oci.py "$RUNNER_TEMP/verified-judge.json"
+      - name: Verify 2x execution and compile headroom on 15 vetted public workloads
+        run: python3 eval/headroom.py --image-record "$RUNNER_TEMP/verified-judge.json" --output "$RUNNER_TEMP/headroom.json"

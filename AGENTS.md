@@ -9,7 +9,7 @@ This is the handoff file for anyone who works on Thorn, AI agent or person. It c
 | Phase | Goal | Status |
 |---|---|---|
 | 1. First working Thorn | Compiler, benchmark corpus, token and speed evidence | **Done**, merged 2026-12-09 |
-| 2. Can models write Thorn? | Measure tokens per correct finished task on held-out work | **Next** |
+| 2. Can models write Thorn? | Measure tokens per correct finished task on held-out work | **In progress; [protocol](eval/README.md), no scored results yet** |
 | 3. Semantics v1 | Memory model, types, errors and modules for the whole roadmap | Planned, with review checkpoint |
 | 4. Compiler v1 | Optimizing middle end, backend choice, Rust-level speed | Planned, review checkpoint at the start |
 | 5. Usable | Standard library in Thorn, C interop, build tool, formatter, language server | Planned |
@@ -218,12 +218,12 @@ docs/research/         syntax probe measurements
 
 - [x] **CI.** [GitHub Actions](.github/workflows/ci.yml) on Linux, Windows and macOS that runs `cargo fmt --check`, clippy with `-D warnings` and `cargo test --workspace`. On Linux it also runs `bench/test_harness.py` and `bench/tokens/report.py --check`.
 - [ ] **Freeze the language.** With the owner's OK, tag the version under test, for example `v0.1.0`. Every evaluation result records the version, and changes made during Phase 2 go into a new one.
-- [ ] **Held-out tasks.** Write 30–40 new tasks before any Thorn solution exists.
+- [x] **Held-out tasks.** [30 frozen tasks, three-reference consensus, 20/10 split](eval/README.md#frozen-inputs). The private pack is sealed until the final evaluation.
   - Cover algorithms, text and data processing, numeric code, and small applications such as parsers, state machines and simulations.
   - Include maintenance tasks that change or fix an existing program of a few hundred lines.
   - Use the `bench/tasks` format, with consensus outputs from at least three independent implementations.
   - Split the tasks up front into a development set and a confirmation set. Add no builtins for them.
-- [ ] **Agent harness**, in a new `eval/` directory. For each task, language and model:
+- [x] **Agent harness**, in [`eval/`](eval/README.md), with offline protocol tests and a disposable native judge preflight. Live model enrollment/calibration is separate. For each task, language and model:
   1. Give the model the task, plus the spec for Thorn.
   2. Compile and run its program on the visible example, then return the errors or the output difference.
   3. Repeat up to a fixed number of attempts, the same for every language.

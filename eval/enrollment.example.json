@@ -1,0 +1,74 @@
+{
+  "split": "dev",
+  "language_revision": "5e314468b35cb3e51d96510554c45de4dddf127f",
+  "judge_image": "REPLACE_WITH_VERIFIED_IMAGE_ID",
+  "pricing_as_of": null,
+  "pricing_source": null,
+  "params": {
+    "attempts": 3,
+    "repeats": 3,
+    "max_input": 32768,
+    "max_output": 8192,
+    "seed": 82713
+  },
+  "models": [
+    {
+      "id": "frontier",
+      "kind": "responses",
+      "model": "REPLACE_WITH_AVAILABLE_DATED_SNAPSHOT",
+      "sampling": {
+        "reasoning": {
+          "effort": "low"
+        }
+      },
+      "usd_per_million": {
+        "input": null,
+        "cached_input": null,
+        "output": null
+      },
+      "count_endpoint_usd": null
+    },
+    {
+      "id": "local-a",
+      "kind": "vllm",
+      "model": "REPLACE_WITH_EXACT_SERVED_MODEL_ID_0",
+      "base_url": "http://127.0.0.1:8101/v1",
+      "revision": null,
+      "tokenizer_revision": null,
+      "weight_manifest_sha256": null,
+      "engine_sha256": null,
+      "sampling": {
+        "temperature": 0.4,
+        "top_p": 0.95,
+        "top_k": 40
+      },
+      "usd_per_million": {
+        "input": "0",
+        "cached_input": "0",
+        "output": "0"
+      },
+      "count_endpoint_usd": 0
+    },
+    {
+      "id": "local-b",
+      "kind": "vllm",
+      "model": "REPLACE_WITH_EXACT_SERVED_MODEL_ID_1",
+      "base_url": "http://127.0.0.1:8102/v1",
+      "revision": null,
+      "tokenizer_revision": null,
+      "weight_manifest_sha256": null,
+      "engine_sha256": null,
+      "sampling": {
+        "temperature": 0.4,
+        "top_p": 0.95,
+        "top_k": 40
+      },
+      "usd_per_million": {
+        "input": "0",
+        "cached_input": "0",
+        "output": "0"
+      },
+      "count_endpoint_usd": 0
+    }
+  ]
+}
