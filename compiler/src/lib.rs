@@ -12,12 +12,17 @@ pub mod parser;
 pub mod tir;
 pub mod types;
 
-use diag::Source;
+use diag::{Diag, DiagnosticCode, Source};
+
+/// Parse and type-check without committing to an error presentation.
+pub fn check_source_diagnostic(src: &Source) -> Result<tir::TProgram, (DiagnosticCode, Diag)> {
+    let ast = parser::parse(&src.text).map_err(|d| (DiagnosticCode::Parse, d))?;
+    check::check(&ast).map_err(|d| (DiagnosticCode::Type, d))
+}
 
 /// Parse and type-check a program, returning the rendered diagnostic on failure.
 pub fn check_source(src: &Source) -> Result<tir::TProgram, String> {
-    let ast = parser::parse(&src.text).map_err(|d| src.render(&d))?;
-    check::check(&ast).map_err(|d| src.render(&d))
+    check_source_diagnostic(src).map_err(|(_, d)| src.render(&d))
 }
 
 /// Compile a program to a self-contained C translation unit.

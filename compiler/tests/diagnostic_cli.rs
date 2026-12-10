@@ -1,0 +1,123 @@
+//! CLI contract for dependency-free source checks and JSON diagnostics.
+
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let next = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path =
+                std::env::temp_dir().join(format!("thorn-check-{}-{next}", std::process::id()));
+            match std::fs::create_dir(&path) {
+                Ok(()) => return Self(path),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(err) => panic!("cannot create temporary fixture directory: {err}"),
+            }
+        }
+    }
+
+    fn write(&self, file: &str, input: &str) {
+        std::fs::write(self.0.join(file), input).unwrap();
+    }
+
+    fn check(&self, flags: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_thorn"))
+            .current_dir(&self.0)
+            .env("THORN_CC", self.0.join("no-such-c-compiler"))
+            .env("PATH", &self.0)
+            .arg("check")
+            .args(flags)
+            .output()
+            .unwrap()
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn check_help_and_success_without_a_c_compiler() {
+    let scratch = Scratch::new();
+    scratch.write("ok.th", "print(\"café\")\r\n");
+    let help = scratch.check(&["--help"]);
+    assert!(help.status.success() && help.stderr.is_empty());
+    assert!(String::from_utf8(help.stdout)
+        .unwrap()
+        .contains("--diagnostic-format text|json"));
+
+    for flags in [vec!["ok.th"], vec!["ok.th", "--diagnostic-format", "text"]] {
+        let result = scratch.check(&flags);
+        assert!(result.status.success() && result.stdout.is_empty() && result.stderr.is_empty());
+    }
+
+    for flags in [
+        vec!["--diagnostic-format", "json", "ok.th"],
+        vec!["ok.th", "--diagnostic-format=json"],
+    ] {
+        let result = scratch.check(&flags);
+        assert!(result.status.success() && result.stderr.is_empty());
+        assert_eq!(result.stdout, b"{\"version\":1,\"diagnostics\":[]}\n");
+    }
+
+    let usage = scratch.check(&["ok.th", "--diagnostic-format", "yaml"]);
+    assert_eq!(usage.status.code(), Some(1));
+    assert!(usage.stdout.is_empty());
+    assert!(String::from_utf8(usage.stderr)
+        .unwrap()
+        .contains("unknown diagnostic format"));
+}
+
+#[test]
+fn check_type_error_keeps_text_default_and_offers_a_unicode_span() {
+    let scratch = Scratch::new();
+    let file = "café example.th";
+    scratch.write(file, "# example\r\nprint(\"é\", missing_name)\r\n");
+    let text = scratch.check(&[file]);
+    assert_eq!(text.status.code(), Some(1));
+    assert!(text.stdout.is_empty());
+    let stderr = String::from_utf8(text.stderr).unwrap();
+    assert!(stderr.starts_with("café example.th:2:12: error: unknown name `missing_name`\n"));
+    assert!(stderr.contains("2 | print(\"é\", missing_name)\n"));
+    assert!(stderr.contains("  |            ^^^^^^^^^^^^\n"));
+
+    let json = scratch.check(&[file, "--diagnostic-format", "json"]);
+    assert_eq!(json.status.code(), Some(1));
+    assert!(json.stderr.is_empty());
+    let stdout = String::from_utf8(json.stdout).unwrap();
+    assert!(stdout.starts_with(concat!(
+        r#"{"version":1,"diagnostics":[{"severity":"error","code":"THORN_TYPE","path":"café example.th","#,
+        r#""span":{"start":{"line":2,"column":12},"end":{"line":2,"column":24}},"#,
+        r#""message":"unknown name `missing_name`","help":"#
+    )));
+    assert!(stdout.ends_with("}]}\n"));
+}
+
+#[test]
+fn check_json_distinguishes_parse_and_read_errors() {
+    let scratch = Scratch::new();
+    scratch.write("incomplete.th", "x=)\r\n");
+    let parse = scratch.check(&["--diagnostic-format=json", "incomplete.th"]);
+    assert_eq!(parse.status.code(), Some(1));
+    assert!(parse.stderr.is_empty());
+    let stdout = String::from_utf8(parse.stdout).unwrap();
+    assert!(stdout.contains(concat!(
+        r#""code":"THORN_PARSE","path":"incomplete.th","#,
+        r#""span":{"start":{"line":1,"column":3},"end":{"line":1,"column":4}}"#
+    )));
+
+    let read = scratch.check(&["--diagnostic-format=json", "missing.th"]);
+    assert_eq!(read.status.code(), Some(1));
+    assert!(read.stderr.is_empty());
+    let stdout = String::from_utf8(read.stdout).unwrap();
+    assert!(stdout.contains(
+        r#""code":"THORN_READ","path":"missing.th","span":null,"message":"cannot read source:"#
+    ));
+}

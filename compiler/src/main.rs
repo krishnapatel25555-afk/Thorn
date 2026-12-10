@@ -1,8 +1,9 @@
 //! `thorn` command-line interface.
 
+use std::io;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
-use thorn::diag::Source;
+use thorn::diag::{render_check_read_error_json, Source, CHECK_JSON_SUCCESS};
 use thorn::driver::{build_cached, CCompiler};
 
 const USAGE: &str = "\
@@ -11,7 +12,8 @@ thorn — compiler for the Thorn language
 usage:
   thorn run FILE.th [ARGS...]     compile (cached) and run
   thorn build FILE.th [-o OUT]    compile to an executable
-  thorn check FILE.th             type-check only
+  thorn check [--diagnostic-format text|json] FILE.th
+                                   type-check only
   thorn emit-c FILE.th [-o OUT]   write the generated C
   thorn version
 ";
@@ -30,10 +32,89 @@ fn main() -> ExitCode {
     }
 }
 
-fn load(path: &str) -> Result<Source, String> {
-    let text =
-        std::fs::read_to_string(path).map_err(|e| format!("error: cannot read {path}: {e}"))?;
+fn read_source(path: &str) -> io::Result<Source> {
+    let text = std::fs::read_to_string(path)?;
     Ok(Source::new(path, text.replace("\r\n", "\n")))
+}
+
+fn load(path: &str) -> Result<Source, String> {
+    read_source(path).map_err(|e| format!("error: cannot read {path}: {e}"))
+}
+
+#[derive(Clone, Copy, Default)]
+enum DiagnosticFormat {
+    #[default]
+    Text,
+    Json,
+}
+
+fn check_args(args: &[String]) -> Result<(&str, DiagnosticFormat), String> {
+    let mut parts = args.iter().map(String::as_str);
+    let mut file = None;
+    let mut format = None;
+    while let Some(arg) = parts.next() {
+        let value = if arg == "--" {
+            file = match (file, parts.next(), parts.next()) {
+                (None, Some(path), None) => Some(path),
+                _ => return Err(format!("error: expected one FILE.th\n{USAGE}")),
+            };
+            break;
+        } else if arg == "--diagnostic-format" {
+            parts
+                .next()
+                .ok_or_else(|| format!("error: expected text or json after {arg}\n{USAGE}"))?
+        } else if let Some(value) = arg.strip_prefix("--diagnostic-format=") {
+            value
+        } else if arg.starts_with('-') || file.replace(arg).is_some() {
+            return Err(format!("error: unexpected check argument {arg:?}\n{USAGE}"));
+        } else {
+            continue;
+        };
+        let selected = match value {
+            "text" => DiagnosticFormat::Text,
+            "json" => DiagnosticFormat::Json,
+            _ => {
+                return Err(format!(
+                    "error: unknown diagnostic format {value:?}\n{USAGE}"
+                ))
+            }
+        };
+        if format.replace(selected).is_some() {
+            return Err(format!("error: repeated --diagnostic-format\n{USAGE}"));
+        }
+    }
+    file.map(|path| (path, format.unwrap_or_default()))
+        .ok_or_else(|| format!("error: missing FILE.th\n{USAGE}"))
+}
+
+fn run_check(args: &[String]) -> Result<ExitCode, String> {
+    if matches!(args, [flag] if flag == "--help" || flag == "-h") {
+        print!("{USAGE}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let (path, format) = check_args(args)?;
+    if matches!(format, DiagnosticFormat::Text) {
+        thorn::check_source(&load(path)?)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let src = match read_source(path) {
+        Ok(src) => src,
+        Err(err) => {
+            let message = format!("cannot read source: {err}");
+            println!("{}", render_check_read_error_json(path, &message));
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    match thorn::check_source_diagnostic(&src) {
+        Ok(_) => {
+            println!("{CHECK_JSON_SUCCESS}");
+            Ok(ExitCode::SUCCESS)
+        }
+        Err((code, d)) => {
+            println!("{}", src.render_check_json(&d, code));
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }
 
 fn output_flag(rest: &[String]) -> Result<Option<PathBuf>, String> {
@@ -62,11 +143,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             print!("{USAGE}");
             Ok(ExitCode::SUCCESS)
         }
-        "check" => {
-            let src = load(&file()?)?;
-            thorn::check_source(&src)?;
-            Ok(ExitCode::SUCCESS)
-        }
+        "check" => run_check(&args[1..]),
         "emit-c" => {
             let src = load(&file()?)?;
             let c = thorn::compile_to_c(&src)?;
