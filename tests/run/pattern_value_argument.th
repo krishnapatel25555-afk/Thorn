@@ -1,0 +1,3 @@
+double(n)=2*n
+match (12,13):
+ (reading,_):print(double(reading))

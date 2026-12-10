@@ -1,0 +1,15 @@
+count_word(s)=
+ while int(s)??0:
+  for w in ["0","invalid"]:
+   n=int(w)??continue
+   print(n)
+  break
+count_word("1")
+count_word("invalid")
+shelf=[2,4]
+grow(copy)=
+ copy.push(6)
+ print(shelf,copy)
+ copy
+shelf=grow(shelf)
+print(shelf)

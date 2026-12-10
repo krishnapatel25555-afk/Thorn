@@ -47,6 +47,13 @@ struct Slot {
     hints: HashMap<NodeId, Ty>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoopScope {
+    Outside,
+    Body,
+    WhileCondition,
+}
+
 pub(crate) struct Cx {
     fn_id: FnId,
     is_main: bool,
@@ -57,12 +64,25 @@ pub(crate) struct Cx {
     ret: Ty,
     pub(crate) soft: bool,
     pub(crate) incomplete: bool,
-    loops: u32,
+    loop_scope: LoopScope,
     hints: HashMap<NodeId, Ty>,
     new_hints: Vec<(NodeId, Ty)>,
     /// Success and error types when this function returns a result (v1): it uses `?` or
     /// returns `Err(...)`, and its plain return values are successes.
     fallible: Option<(Ty, Ty)>,
+}
+
+impl Cx {
+    fn with_loop_scope<T>(
+        &mut self,
+        scope: LoopScope,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let previous = std::mem::replace(&mut self.loop_scope, scope);
+        let result = f(self);
+        self.loop_scope = previous;
+        result
+    }
 }
 
 pub(crate) struct Checker<'p> {
@@ -375,7 +395,7 @@ impl<'p> Checker<'p> {
             ret,
             soft,
             incomplete: false,
-            loops: 0,
+            loop_scope: LoopScope::Outside,
             hints,
             new_hints: vec![],
             fallible: None,
@@ -1550,26 +1570,41 @@ impl<'p> Checker<'p> {
                 }
             }
             StmtKind::While { cond, body } => {
-                let c = self.condition(cx, cond)?;
-                cx.loops += 1;
-                let b = self.block(cx, body, false);
-                cx.loops -= 1;
-                out.push(TStmt::While(c, b?));
+                // The generated C evaluates the condition inside the new loop. Do not
+                // accidentally resolve a jump in it to an enclosing Thorn loop instead.
+                let c =
+                    cx.with_loop_scope(LoopScope::WhileCondition, |cx| self.condition(cx, cond))?;
+                let b = cx.with_loop_scope(LoopScope::Body, |cx| self.block(cx, body, false))?;
+                out.push(TStmt::While(c, b));
             }
             StmtKind::For { vars, iter, body } => {
                 let f = self.for_header(cx, vars, iter)?;
-                cx.loops += 1;
-                let b = self.block(cx, body, false);
-                cx.loops -= 1;
+                let b = cx.with_loop_scope(LoopScope::Body, |cx| self.block(cx, body, false));
+                // During inference, an unresolved iterator does not bind its item yet.
+                // Defer body errors in that pass; the resolved pass checks them again.
                 if let Some(f) = f {
                     out.push(TStmt::For(f, b?));
                 }
             }
-            StmtKind::Break | StmtKind::Continue if cx.loops == 0 => {
-                return Err(Diag::new(s.span, "`break`/`continue` outside a loop"));
+            StmtKind::Break | StmtKind::Continue => {
+                match cx.loop_scope {
+                    LoopScope::Outside => {
+                        return Err(Diag::new(s.span, "`break`/`continue` outside a loop"))
+                    }
+                    LoopScope::WhileCondition => return Err(Diag::new(
+                        s.span,
+                        "`break`/`continue` cannot jump from a `while` condition",
+                    )
+                    .help(
+                        "move the test and the jump into the loop body, or use a fallback value",
+                    )),
+                    LoopScope::Body => out.push(if matches!(s.kind, StmtKind::Break) {
+                        TStmt::Break
+                    } else {
+                        TStmt::Continue
+                    }),
+                }
             }
-            StmtKind::Break => out.push(TStmt::Break),
-            StmtKind::Continue => out.push(TStmt::Continue),
             StmtKind::Return(_) if cx.is_main => {
                 return Err(Diag::new(s.span, "`return` outside a function")
                     .help("use `exit(0)` to stop the program"));
@@ -3050,6 +3085,13 @@ impl<'p> Checker<'p> {
                 Diag::new(span, format!("`{n}` is used here before it is set"))
                     .help("statements run in order: set it on an earlier line"),
             );
+        }
+        if !cx.is_main {
+            if let Some(binding) = top_pattern_binding(self.main, full) {
+                return Err(Diag::new(binding, format!(
+                    "top-level pattern variable `{n}` cannot be read directly by a function"
+                )).help(format!("pass `{n}` to the function as an argument, or assign it to a separate top-level variable")));
+            }
         }
         let mut candidates: Vec<&str> = cx.scope.keys().map(|s| s.as_str()).collect();
         candidates.extend(visible(self.fns.keys().copied(), module_of(full)));
@@ -5053,7 +5095,9 @@ fn fn_free_names(f: &FnDef) -> HashSet<String> {
         visit_stmt(s, &mut |e| {
             if let ExprKind::Match { arms, .. } = &e.kind {
                 for a in arms {
-                    pattern_names(&a.pat, &mut bound);
+                    visit_pattern_names(&a.pat, &mut |name, _| {
+                        bound.insert(name.to_owned());
+                    });
                 }
             }
         });
@@ -5099,15 +5143,35 @@ fn fn_free_names(f: &FnDef) -> HashSet<String> {
     out.into_iter().collect()
 }
 
-fn pattern_names(p: &Pattern, out: &mut HashSet<String>) {
+// This is only needed to explain a failed lookup. Keep pattern locals out of the table of
+// global slots: adding them there would change which valid programs the compiler accepts.
+fn top_pattern_binding(block: &ast::Block, name: &str) -> Option<Span> {
+    let mut span = None;
+    visit_block_nolambda(
+        block,
+        &mut |e| {
+            if let ExprKind::Match { arms, .. } = &e.kind {
+                for arm in arms {
+                    visit_pattern_names(&arm.pat, &mut |n, s| {
+                        if n == name && span.is_none() {
+                            span = Some(s);
+                        }
+                    });
+                }
+            }
+        },
+        &mut |_| {},
+    );
+    span
+}
+
+fn visit_pattern_names(p: &Pattern, f: &mut impl FnMut(&str, Span)) {
     match p {
-        Pattern::Bind(n, _) => {
-            out.insert(n.clone());
-        }
+        Pattern::Bind(n, span) => f(n, *span),
         Pattern::Variant(_, subs, _)
         | Pattern::Tuple(subs, _)
         | Pattern::List(subs, _)
-        | Pattern::Or(subs, _) => subs.iter().for_each(|s| pattern_names(s, out)),
+        | Pattern::Or(subs, _) => subs.iter().for_each(|s| visit_pattern_names(s, f)),
         _ => {}
     }
 }

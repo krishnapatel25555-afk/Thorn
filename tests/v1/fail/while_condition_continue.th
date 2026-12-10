@@ -1,0 +1,4 @@
+# error: cannot jump from a `while` condition
+for word in ["0"]:
+ while int(word)??continue:
+  break

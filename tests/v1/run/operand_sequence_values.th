@@ -1,0 +1,40 @@
+change(&x,result)=
+ x=9
+ result
+lo=1
+total=0
+for i in range(lo,change(&lo,4)):total+=i
+print(total,lo)
+lo=1
+print(range(lo,change(&lo,4)).sum,lo)
+lo=1
+print([10,20,30,40][lo:change(&lo,3)],lo)
+scale=4
+scale+=change(&scale,3)
+print(scale)
+serial=0
+labels=["sun"]
+labels+=change(&serial,["moon"])
+caption="start"
+caption+=change(&serial," end")
+print(labels,caption)
+# Every owner remains live: moving only the integer selector makes deferred reads visible.
+words=["10","11"]
+slot=0
+print(int(words[slot],change(&slot,2)),slot)
+slot=0
+print(u8(words[slot],change(&slot,2))??0,slot)
+choices=[[4,5],[7,8]]
+select(&x)=
+ x=1
+ 0
+slot=0
+print(choices[slot][select(&slot)],slot)
+slot=0
+print(choices[slot][select(&slot):1],slot)
+slot=3
+print({slot:change(&slot,4)},slot)
+scale_by(multiplier)={x->x*multiplier}
+funcs=[scale_by(2),scale_by(5)]
+slot=0
+print(funcs[slot](select(&slot)+1),slot)

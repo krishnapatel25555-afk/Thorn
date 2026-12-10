@@ -1,5 +1,7 @@
 //! `thorn` command-line interface.
 
+mod output;
+
 use std::io;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -171,8 +173,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             let mut src = load(&file()?)?;
             let c = thorn::compile_to_c(&mut src, opts)?;
             match output_flag(&args[2..])? {
-                Some(out) => std::fs::write(&out, c)
-                    .map_err(|e| format!("error: cannot write {}: {e}", out.display()))?,
+                Some(out) => output::write_c(&src, &out, &c)?,
                 None => print!("{c}"),
             }
             Ok(ExitCode::SUCCESS)
@@ -181,13 +182,18 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
             let path = file()?;
             let mut src = load(&path)?;
             let c = thorn::compile_to_c(&mut src, opts)?;
-            let cc = CCompiler::find()?;
-            let exe = build_cached(&c, &cc, "-O2")?;
             let out = output_flag(&args[2..])?.unwrap_or_else(|| {
                 PathBuf::from(&path).with_extension(std::env::consts::EXE_EXTENSION)
             });
-            std::fs::copy(&exe, &out)
-                .map_err(|e| format!("error: cannot write {}: {e}", out.display()))?;
+            // Diagnose an obviously colliding default even when no C compiler is installed.
+            if out == std::path::Path::new(&path) {
+                return Err(format!(
+                    "error: output is input {path}; pass -o with a different output path"
+                ));
+            }
+            let cc = CCompiler::find()?;
+            let exe = build_cached(&c, &cc, "-O2")?;
+            output::copy_executable(&src, &out, &exe)?;
             Ok(ExitCode::SUCCESS)
         }
         "run" => {

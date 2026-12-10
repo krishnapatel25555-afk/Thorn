@@ -1,0 +1,4 @@
+# panic: shift count 10000000000000000001 out of range 0..7
+n:u64=10000000000000000001
+x:u8=4
+print(x>>n)

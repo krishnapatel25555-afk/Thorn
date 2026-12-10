@@ -98,8 +98,13 @@ for i,x in xs.enumerate:print(i,x)
 break;continue;return x
 ```
 
+Operands are evaluated left to right. `target=value` evaluates the value before the target. A compound
+assignment reads the target first, then the right-hand side, then writes the result back using the
+same path. Subscript expressions run once, from the root outward.
+
 A variable is created by its first assignment and lives until the end of the function. Inside a
-function, top-level variables can be read but not assigned.
+function, top-level variables can be read but not assigned. Names bound only by a top-level pattern
+are local to the program body; pass their values as arguments.
 
 ## Functions
 
@@ -116,7 +121,8 @@ Parameters without annotations are generic: each distinct combination of argumen
 compiled copy (no runtime cost). Arguments are values, so a function changes only its own copy. A `&`
 parameter changes the caller's variable in place instead; its argument is a variable or part of one,
 marked `&` (`add(&p.xs,1)`, `swap(&a,&b)`) or written before the method (`ys.add(1)`). `xs=f(xs)` also
-works in place when the caller's copy is the only one.
+can hand over a uniquely owned local used only as that argument. A top-level variable read by a
+function is not handed over: its old value remains visible until the call returns.
 
 **Method syntax.** `a.f(b)` means `f(a,b)`, and `a.f` means `f(a)` when `f` is not a field of `a`.
 A trailing lambda is the last argument: `xs.map{_*2}` is `map(xs,{_*2})`, `xs.fold(0){a,x->a+x}` is
@@ -212,7 +218,8 @@ match port(s):
 `?`, `??` and `match` also catch these failures, as `Err(str)`: the conversions `int` `float` `u8`...,
 `xs[i]` `s[i]` `m[k]` out of range or missing, and `read` `write`. Each catches only the operation it
 follows (`(m[k]??[])[i]??0`), or the error of a stored result (`rs[i]??0`; a bad `i` panics). A
-result, or a list of them, cannot be ignored (write `f(x)?`).
+result, or a list of them, cannot be ignored (write `f(x)?`). A `break` or `continue` cannot jump
+from a `while` condition; put the jump in the loop body or use a fallback value.
 `?` in top-level code stops the program with exit code 1. Write `f(s):int!str=...` when inference
 cannot tell, and `()!str` when there is no value.
 

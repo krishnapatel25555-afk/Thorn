@@ -28,7 +28,7 @@ static inline void str_$K(Str *sb, $L a);
 pub const LIST_BODY: &str = "\
 static $L alloc_$K(int64_t cap) {
     if (cap < 1) cap = 1;
-    $L l = ($L)rt_alloc(sizeof(struct $L_) + sizeof($E) * (size_t)cap);
+    $L l = ($L)rt_alloc(rt_array_bytes(sizeof(struct $L_), cap, sizeof($E)));
     l->rc = 1; l->len = 0; l->cap = cap;
     return l;
 }
@@ -49,7 +49,7 @@ static $L unique_$K($L *p, int64_t need) {
     if (l && l->rc == 1) {
         if (l->cap < need) {
             int64_t c = rt_grow(l->cap, need);
-            l = ($L)rt_realloc(l, sizeof(struct $L_) + sizeof($E) * (size_t)c);
+            l = ($L)rt_realloc(l, rt_array_bytes(sizeof(struct $L_), c, sizeof($E)));
             l->cap = c;
             *p = l;
         }
@@ -70,7 +70,7 @@ static inline $E *at_$K($L *p, int64_t i, int line) {
 }
 static inline void push_$K($L *p, $E v) {
     $L l = *p;
-    if (!(l && l->rc == 1 && l->len < l->cap)) l = unique_$K(p, len_$K(l) + 1);
+    if (!(l && l->rc == 1 && l->len < l->cap)) l = unique_$K(p, rt_len_add(len_$K(l), 1));
     l->data[l->len++] = v;
 }
 static $E pop_$K($L *p, int line) {
@@ -91,7 +91,7 @@ static void insert_$K($L *p, int64_t i, $E v) {
     if (i < 0) i += n;
     if (i < 0) i = 0;
     if (i > n) i = n;
-    $L l = unique_$K(p, n + 1);
+    $L l = unique_$K(p, rt_len_add(n, 1));
     memmove(l->data + i + 1, l->data + i, sizeof($E) * (size_t)(n - i));
     l->data[i] = v;
     l->len++;
@@ -100,17 +100,18 @@ static $L concat_$K($L a, $L b) {
     int64_t n = len_$K(a), m = len_$K(b);
     if (!m) return retain_$K(a);
     if (!n) return retain_$K(b);
-    $L r = alloc_$K(n + m);
+    int64_t size = rt_len_add(n, m);
+    $L r = alloc_$K(size);
     for (int64_t i = 0; i < n; i++) r->data[i] = retain_$EK(a->data[i]);
     for (int64_t i = 0; i < m; i++) r->data[n + i] = retain_$EK(b->data[i]);
-    r->len = n + m;
+    r->len = size;
     return r;
 }
 static void extend_$K($L *p, $L b) {
     int64_t m = len_$K(b);
     if (!m) return;
     $L keep = retain_$K(b);
-    $L l = unique_$K(p, len_$K(*p) + m);
+    $L l = unique_$K(p, rt_len_add(len_$K(*p), m));
     for (int64_t i = 0; i < m; i++) l->data[l->len++] = retain_$EK(keep->data[i]);
     release_$K(keep);
 }

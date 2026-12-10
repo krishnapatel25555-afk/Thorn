@@ -359,7 +359,7 @@ cargo build --release
 cargo run --release -- run examples/squares.th     # also: build, check, emit-c
 cargo run --release -- run --v1 prog.th            # Thorn v1
 cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test --workspace
-THORN_CC="gcc -fsanitize=address,undefined -fno-sanitize-recover=all" ASAN_OPTIONS=detect_leaks=0 \
+THORN_CC="gcc -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all" ASAN_OPTIONS=detect_leaks=0 \
   cargo test --release --test golden               # the golden suite under ASan and UBSan; clang takes the same flags
 
 # Benchmarks, in a Python virtual environment:

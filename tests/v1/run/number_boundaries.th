@@ -1,0 +1,12 @@
+# The shortest significand at exact powers of two can sit on the wider rounding side.
+x=6.3108872417680944e-30
+print(x,-x)
+print(5.6843418860808015e-14)
+print(6.1897001964269014e26)
+# Ordinary float map keys retain identity and signed zeros are equal.
+m={-0.0:"zero",1.25:"fraction",-13.0:"integer"}
+print(m[0.0],m[1.25],m[-13.0])
+# Large unsigned counts drop all bits for wrapping shifts, regardless of left type.
+n:u64=10000000000000000001
+x8:u8=3
+print(x8<<%n,42<<%n,x8<<%u64(2))

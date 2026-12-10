@@ -1,0 +1,9 @@
+# Ordinary observable behavior around allocation, formatting, and UTF-8 boundaries.
+xs=[1,2,3]*8
+ys=xs
+ys.push(17)
+print(xs.len,ys.len,ys[-1])
+f=1234.5
+print("{f:,.2f}|{f:.1%}")
+print("{0.125:.100f}".len)
+for s in ["A","é","車","🏁"]:print(s[-1],s.chars.len)

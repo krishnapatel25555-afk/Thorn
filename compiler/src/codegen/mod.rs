@@ -1244,28 +1244,27 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.moving = Some(x);
             }
         }
-        let v = self.expr(fx, value);
+        // Finish the right-hand side before walking a subscripted destination. Even walking
+        // a constant subscript may run a bounds check or detach a shared container.
+        let v = if indexed_place(place) {
+            self.held_expr(fx, value)
+        } else {
+            self.expr(fx, value)
+        };
         fx.moving = None;
-        // The value is taken only once the place is resolved: a `?` in an index can still leave
-        // early, and the value's temporary must be released then.
-        // map element assignment replaces (or inserts) directly
-        if let TPlaceKind::Index(base, key) = &place.kind {
-            if let TyKind::Map(..) = self.kind(base.ty) {
-                let k = self.expr(fx, key);
-                let k = self.stable(fx, k, key.ty);
-                let p = self.place_ptr(fx, base);
-                let nv = self.take(fx, v, value.ty);
-                fx.line(&format!("set_{}({p}, {}, {nv});", self.key(base.ty), k.c));
-                return;
-            }
-        }
+        // place_ptr evaluates every key in order. Keep v in its frame until all keys have
+        // completed: an error or loop exit in a key still has to clean it up.
         let p = self.place_ptr(fx, place);
-        let nv = self.take(fx, v, value.ty);
-        let ct = self.cty(place.ty);
-        if self.managed(place.ty) {
+        self.store_at(fx, &p, v, place.ty);
+    }
+
+    fn store_at(&mut self, fx: &mut Fx<'a>, p: &str, v: Val, ty: Ty) {
+        let nv = self.take(fx, v, ty);
+        let ct = self.cty(ty);
+        if self.managed(ty) {
             fx.line(&format!(
                 "{{ {ct} *pp = {p}; {ct} old = *pp; *pp = {nv}; release_{}(old); }}",
-                self.key(place.ty)
+                self.key(ty)
             ));
         } else {
             fx.line(&format!("*{p} = {nv};"));
@@ -1311,12 +1310,23 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     }
 
     fn compound(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, op: BinOp, value: &'a TExpr) {
+        // Augmented assignment reads the target first. Evaluate its keys once, but do not
+        // keep an interior pointer across a right-hand side that can change the container.
+        // A map slot is created by a write, not by reading its default. The RHS can
+        // observe the map, or leave before the write (e.g. a recovery that continues).
+        let defer_write = contains_mutation(value) || (!is_pure(value) && self.has_map_slot(place));
+        let (pp, read) = self.place_access(fx, place, defer_write);
+        let old = read.map(|v| self.hold(fx, Val::b(v), place.ty));
+        let p = match &old {
+            Some(v) => format!("(&{})", v.c),
+            None => {
+                let p = fx.tmp_plain(format!("{} *", self.cty(place.ty)));
+                fx.line(&format!("{p} = {pp};"));
+                p
+            }
+        };
         let v = self.expr(fx, value);
         let v = self.stable(fx, v, value.ty);
-        let pp = self.place_ptr(fx, place);
-        let pv = fx.tmp_plain(format!("{} *", self.cty(place.ty)));
-        fx.line(&format!("{pv} = {pp};"));
-        let p = pv;
         let line = self.line(value.span);
         let k = self.kind(place.ty);
         let code = match (k, op) {
@@ -1367,30 +1377,78 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             _ => unreachable!("checked compound op"),
         };
         fx.line(&code);
+        if let Some(v) = old {
+            // Resolve the same path again using the saved keys (not their expressions).
+            self.store_at(fx, &pp, v, place.ty);
+        }
+    }
+
+    fn has_map_slot(&self, p: &TPlace) -> bool {
+        match &p.kind {
+            TPlaceKind::Field(base, _) => self.has_map_slot(base),
+            TPlaceKind::Index(base, _) => {
+                matches!(self.kind(base.ty), TyKind::Map(..)) || self.has_map_slot(base)
+            }
+            _ => false,
+        }
     }
 
     /// C expression of type `T*` addressing the place, making containers on the path unique.
     fn place_ptr(&mut self, fx: &mut Fx<'a>, p: &'a TPlace) -> String {
+        self.place_access(fx, p, false).0
+    }
+
+    /// Build a writable path and, when requested, a non-mutating read of that same path.
+    /// Keys are evaluated once and shared. A read of an absent map slot yields the default
+    /// that the eventual write starts from, without prematurely inserting it into the map.
+    fn place_access(
+        &mut self,
+        fx: &mut Fx<'a>,
+        p: &'a TPlace,
+        read: bool,
+    ) -> (String, Option<String>) {
         match &p.kind {
-            TPlaceKind::Local(l) if fx.inout.contains(l) => local_name(fx.f, *l),
-            TPlaceKind::Local(l) => format!("&{}", local_name(fx.f, *l)),
-            TPlaceKind::Global(g) => format!("&g{g}"),
+            TPlaceKind::Local(l) => {
+                let addr = if fx.inout.contains(l) {
+                    local_name(fx.f, *l)
+                } else {
+                    format!("&{}", local_name(fx.f, *l))
+                };
+                (addr, read.then(|| fx.lv(*l)))
+            }
+            TPlaceKind::Global(g) => (format!("&g{g}"), read.then(|| format!("g{g}"))),
             TPlaceKind::Field(base, i) => {
-                let b = self.place_ptr(fx, base);
-                format!("(&({b})->f{i})")
+                let (addr, value) = self.place_access(fx, base, read);
+                (
+                    format!("(&({addr})->f{i})"),
+                    value.map(|v| format!("({v}).f{i}")),
+                )
             }
             TPlaceKind::Index(base, idx) => {
-                let b = self.place_ptr(fx, base);
-                // Check an enclosing subscript before running effects in the next one. The path
-                // contains saved keys, not interior pointers that the next expression could move.
-                if indexed_place(base) && !is_pure(idx) {
-                    fx.line(&format!("(void)({b});"));
+                // Check an enclosing subscript before running effects in the next one.
+                // The check must not create a missing map slot: the next key can exit before
+                // the store. Keep saved keys, not interior pointers into movable containers.
+                let check_prefix = indexed_place(base) && !is_pure(idx);
+                let (addr, value) = self.place_access(fx, base, read || check_prefix);
+                if check_prefix {
+                    let prior = value.as_deref().expect("prefix check needs a read path");
+                    fx.line(&format!("(void)({prior});"));
                 }
+                let value = if read { value } else { None };
                 let i = self.owned_tmp(fx, idx);
                 let k = self.key(base.ty);
                 match self.kind(base.ty) {
-                    TyKind::Map(..) => format!("slot_{k}({b}, {i})"),
-                    _ => format!("at_{k}({b}, {i}, {})", self.line(idx.span)),
+                    TyKind::Map(..) => (
+                        format!("slot_{k}({addr}, {i})"),
+                        value.map(|v| format!("getor_{k}({v}, {i}, ({}){{0}})", self.cty(p.ty))),
+                    ),
+                    _ => {
+                        let line = self.line(idx.span);
+                        (
+                            format!("at_{k}({addr}, {i}, {line})"),
+                            value.map(|v| format!("get_{k}({v}, {i}, {line})")),
+                        )
+                    }
                 }
             }
         }
@@ -1456,14 +1514,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 end,
                 step,
             } => {
-                let s = self.expr(fx, start);
-                let e = self.expr(fx, end);
                 let (i, hi, st) = (
                     fx.tmp_plain("int64_t".into()),
                     fx.tmp_plain("int64_t".into()),
                     fx.tmp_plain("int64_t".into()),
                 );
-                fx.line(&format!("{i} = {}; {hi} = {};", s.c, e.c));
+                let s = self.expr(fx, start);
+                fx.line(&format!("{i} = {};", s.c));
+                let e = self.expr(fx, end);
+                fx.line(&format!("{hi} = {};", e.c));
                 match step {
                     Some(stp) => {
                         let sv = self.expr(fx, stp);
@@ -1697,20 +1756,33 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         format!("retain_{}({})", self.key(ty), v.c)
     }
 
-    /// Evaluate into an owned temporary registered in the current frame (for loop sources).
-    fn owned_tmp(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> String {
-        let v = self.expr(fx, e);
-        if v.owned || !self.managed(e.ty) {
-            if !v.owned {
-                let t = fx.tmp_plain(self.cty(e.ty));
-                fx.line(&format!("{t} = {};", v.c));
-                return t;
-            }
-            return v.c;
+    /// Snapshot a value now, including a simple variable. A managed snapshot is registered
+    /// in the current cleanup frame; a later call can change the variable, not the snapshot.
+    fn hold(&mut self, fx: &mut Fx<'a>, v: Val, ty: Ty) -> Val {
+        if v.owned {
+            return v;
         }
-        let t = fx.tmp(self.cty(e.ty), e.ty, true);
-        fx.line(&format!("{t} = retain_{}({});", self.key(e.ty), v.c));
-        t
+        let managed = self.managed(ty);
+        let t = fx.tmp(self.cty(ty), ty, managed);
+        let r = if managed {
+            format!("retain_{}({})", self.key(ty), v.c)
+        } else {
+            v.c
+        };
+        fx.line(&format!("{t} = {r};"));
+        Val {
+            c: t,
+            owned: managed,
+        }
+    }
+
+    fn held_expr(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
+        let v = self.expr(fx, e);
+        self.hold(fx, v, e.ty)
+    }
+
+    fn owned_tmp(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> String {
+        self.held_expr(fx, e).c
     }
 
     /// Evaluate a value into a temporary so it can be referenced more than once.
@@ -1911,8 +1983,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 let mty = e.ty;
                 let m = self.new_owned(fx, mty, &format!("(({})NULL)", self.cty(mty)));
                 for (k, v) in entries {
-                    let kv = self.expr(fx, k);
-                    let kv = self.stable(fx, kv, k.ty);
+                    let kv = self.operand_before(fx, k, std::iter::once(v));
                     let vv = self.expr(fx, v);
                     let vt = self.take(fx, vv, v.ty);
                     fx.line(&format!("set_{}(&{}, {}, {vt});", self.key(mty), m.c, kv.c));
@@ -2013,7 +2084,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 Val::b(format!("((double){})", v.c))
             }
             TExprKind::Convert(x, base) => {
-                let v = self.expr(fx, x);
+                let v = self.operand_before(fx, x, base.as_deref());
                 let b = base.as_ref().map(|b| self.expr(fx, b).c);
                 Val::b(self.conv_code(x.ty, e.ty, &v.c, b.as_deref(), line, "NULL"))
             }
@@ -2069,7 +2140,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             }
             TExprKind::EnvSelf => Val::b("(*env)"),
             TExprKind::CallClosure(fid, clo, args) => {
-                let cv = self.expr(fx, clo);
+                let cv = self.operand_before(fx, clo, args);
                 let cv = self.addressable(fx, cv, clo.ty);
                 let vals = self.operands(fx, args);
                 let a: Vec<String> = vals
@@ -2086,7 +2157,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 self.builtin_mut(fx, *b, place, args, e.ty, line)
             }
             TExprKind::Index(base, idx) => {
-                let b = self.expr(fx, base);
+                let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
                 let i = self.expr(fx, idx);
                 match self.kind(base.ty) {
                     TyKind::List(_) => Val::b(format!(
@@ -2105,13 +2176,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 }
             }
             TExprKind::Slice(base, lo, hi) => {
-                let b = self.expr(fx, base);
-                let bound = |g: &mut Self, fx: &mut Fx<'a>, x: &'a Option<Box<TExpr>>| match x {
-                    Some(x) => (true, g.expr(fx, x).c),
-                    None => (false, "0".to_string()),
-                };
-                let (hl, l) = bound(self, fx, lo);
-                let (hh, h) = bound(self, fx, hi);
+                let b =
+                    self.operand_before(fx, base, lo.as_deref().into_iter().chain(hi.as_deref()));
+                let l = lo
+                    .as_deref()
+                    .map(|x| self.operand_before(fx, x, hi.as_deref()).c);
+                let h = hi.as_deref().map(|x| self.expr(fx, x).c);
+                let (hl, hh) = (l.is_some(), h.is_some());
+                let (l, h) = (l.as_deref().unwrap_or("0"), h.as_deref().unwrap_or("0"));
                 let f = if self.kind(base.ty) == TyKind::Str {
                     "str_slice".to_string()
                 } else {
@@ -2310,7 +2382,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 (call, false)
             }
             TExprKind::Convert(x, base) => {
-                let v = self.expr(fx, x);
+                let v = self.operand_before(fx, x, base.as_deref());
                 let v = self.stable(fx, v, x.ty).c;
                 let b = base.as_ref().map(|b| self.expr(fx, b).c);
                 let er = format!("&{er}");
@@ -2391,16 +2463,21 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             .collect()
     }
 
-    fn operand_before(&mut self, fx: &mut Fx<'a>, it: &'a TExpr, rest: &[TExpr]) -> Val {
-        if !self.is_void(it.ty) && rest.iter().any(contains_mutation) {
-            // Hold the value, not a reference to a slot a later expression can change.
-            return Val {
-                c: self.owned_tmp(fx, it),
-                owned: self.managed(it.ty),
-            };
+    fn operand_before<'e>(
+        &mut self,
+        fx: &mut Fx<'a>,
+        it: &'a TExpr,
+        rest: impl IntoIterator<Item = &'e TExpr>,
+    ) -> Val {
+        let mut must_sequence = false;
+        for e in rest {
+            if !self.is_void(it.ty) && contains_mutation(e) {
+                return self.held_expr(fx, it);
+            }
+            must_sequence |= !is_pure(e);
         }
         let v = self.expr(fx, it);
-        if !self.is_void(it.ty) && rest.iter().any(|e| !is_pure(e)) {
+        if !self.is_void(it.ty) && must_sequence {
             // A deferred C expression can trap even when it has no other side effects.
             // Evaluate it before the next operand's calls or checks.
             self.stable(fx, v, it.ty)
@@ -2452,9 +2529,27 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use BinOp::*;
-        let x = self.operand_before(fx, a, std::slice::from_ref(b)).c;
+        let unsigned_shift =
+            matches!(op, Shl | Shr | WShl) && self.kind(b.ty) == TyKind::Num(Num::U64);
+        let x = self.operand_before(fx, a, std::slice::from_ref(b));
+        // The generated unsigned-count check can trap: evaluate a deferred left operand first.
+        let x = if unsigned_shift {
+            self.stable(fx, x, a.ty)
+        } else {
+            x
+        }
+        .c;
         let y = self.expr(fx, b);
-        let y = y.c;
+        let y = if unsigned_shift {
+            let bits = self.t.num_info(a.ty).expect("integer shift operand").bits;
+            format!(
+                "rt_shift_count_u64({}, {bits}, {}, {line})",
+                y.c,
+                op == WShl
+            )
+        } else {
+            y.c
+        };
         let at = self.kind(a.ty);
         let ak = self.key(a.ty);
         match op {
@@ -2809,13 +2904,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         if !walks_once {
             return None;
         }
-        let vals: Vec<String> = rargs
-            .iter()
-            .map(|r| {
-                let v = self.expr(fx, r);
-                self.stable(fx, v, Ty::INT).c
-            })
-            .collect();
+        // The fused range must freeze its bounds just like a materialized range, before
+        // evaluating any trailing builtin arguments or entering the loop.
+        let vals: Vec<String> = rargs.iter().map(|r| self.owned_tmp(fx, r)).collect();
         let (lo, hi, step) = match vals.as_slice() {
             [hi] => ("0".to_string(), hi.clone(), "1".to_string()),
             [lo, hi] => (lo.clone(), hi.clone(), "1".to_string()),

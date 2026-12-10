@@ -141,7 +141,10 @@ pub struct Source {
 }
 
 pub struct SourceFile {
+    /// Location rendered in diagnostics (module paths use forward slashes).
     pub path: String,
+    /// Native path used to read this input; unlike the display path it can be reopened.
+    pub disk_path: std::path::PathBuf,
     pub text: String,
     line_starts: Vec<usize>,
     /// The offset of the file's first byte.
@@ -193,6 +196,16 @@ impl Source {
 
     /// Add a module's file; returns the offset its spans start at.
     pub fn add(&mut self, path: String, text: String) -> u32 {
+        let disk_path = std::path::PathBuf::from(&path);
+        self.add_at(path, disk_path, text)
+    }
+
+    pub(crate) fn add_at(
+        &mut self,
+        path: String,
+        disk_path: std::path::PathBuf,
+        text: String,
+    ) -> u32 {
         let (base, first_line) = match self.files.last() {
             // one byte apart, so a span at the end of a file is still inside it
             Some(f) => (
@@ -206,6 +219,7 @@ impl Source {
             .collect();
         self.files.push(SourceFile {
             path,
+            disk_path,
             text,
             line_starts,
             base,

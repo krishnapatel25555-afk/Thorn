@@ -186,7 +186,8 @@ impl Loader<'_> {
                 .unwrap_or(rel.clone().into());
             p.display().to_string().replace('\\', "/")
         };
-        let text = std::fs::read_to_string(self.src.dir.join(&rel)).map_err(|_| {
+        let disk_path = self.src.dir.join(&rel);
+        let text = std::fs::read_to_string(&disk_path).map_err(|_| {
             ty(Diag::new(
                 at,
                 format!("cannot find module `{path}`: there is no file {shown}"),
@@ -194,7 +195,7 @@ impl Loader<'_> {
             .help("`use a.b` loads the file a/b.th in the main file's folder"))
         })?;
         let text = text.replace("\r\n", "\n");
-        let base = self.src.add(shown, text.clone());
+        let base = self.src.add_at(shown, disk_path, text.clone());
         let prog = parser::parse_file(&text, base, &mut self.next_id, self.v1)
             .map_err(|d| (DiagnosticCode::Parse, d))?;
         self.stack.push(path.to_string());

@@ -1,0 +1,4 @@
+# error: top-level pattern variable `reading` cannot be read directly by a function
+show()=print(reading)
+match (12,13):
+ (reading,_):show()

@@ -1,0 +1,19 @@
+# A failed or skipped update does not create the destination key.
+counts:{str:int}={}
+for raw in ["stop","5"]:
+ counts[raw]+=int(raw)??continue
+print(counts)
+# Reading before updating must not change what a callback (or an ordinary map read) observes.
+levels: {str:{str:int}}={}
+observed()=len(levels)
+levels["east"]["r"]+=observed()
+levels["west"]["b"]+=levels.len
+print(levels)
+# Skipping an indexed store must neither create a parent slot nor overwrite a value.
+routes:{str:{int:int}}={"west":{3:8}}
+for raw in ["skip","4"]:
+ routes["east"][int(raw)??continue]=5
+for raw in ["skip"]:
+ routes["north"][int(raw)??continue]+=2
+ routes["west"][int(raw)??continue]=6
+print(routes)

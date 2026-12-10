@@ -13,6 +13,7 @@
 #define THORN_RT_H
 
 #include <errno.h>
+#include <float.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -103,6 +104,21 @@ RT_NORETURN static void rt_exit(int64_t code) {
     exit((int)code);
 }
 
+/* Count elements and the header in bytes before allocating. The overflow builtins also
+   reject narrowing on platforms where size_t is smaller than a Thorn int. */
+static inline size_t rt_array_bytes(size_t header, uint64_t count, size_t stride) {
+    size_t bytes;
+    if (RT_UNLIKELY(__builtin_mul_overflow(count, stride, &bytes) ||
+                    __builtin_add_overflow(header, bytes, &bytes))) rt_oom();
+    return bytes;
+}
+
+static inline int64_t rt_len_add(int64_t n, int64_t extra) {
+    int64_t result;
+    if (RT_UNLIKELY(__builtin_add_overflow(n, extra, &result))) rt_oom();
+    return result;
+}
+
 /* Memory. Debug builds (-DTHORN_DEBUG_ALLOC) count allocations and keep freed blocks, filled with
    a poison pattern, instead of returning them; a leak, a double free or the use of a freed object
    is then reported (exit code 102) rather than going unnoticed. */
@@ -117,7 +133,8 @@ RT_NORETURN RT_COLD static void rt_debug_fail(const char *what) {
 }
 #define RT_CHECK_LIVE(rc) do { if (RT_UNLIKELY((rc) == RT_DEAD)) rt_debug_fail("use of a freed object"); } while (0)
 static void *rt_debug_alloc(size_t n, bool zero) {
-    RtHdr *h = (RtHdr *)(zero ? calloc(1, sizeof(RtHdr) + n + 8) : malloc(sizeof(RtHdr) + n + 8));
+    size_t total = rt_array_bytes(sizeof(RtHdr) + 8, n, 1);
+    RtHdr *h = (RtHdr *)(zero ? calloc(1, total) : malloc(total));
     if (!h) rt_oom();
     h->size = n;
     h->state = 0;
@@ -125,7 +142,7 @@ static void *rt_debug_alloc(size_t n, bool zero) {
     return h + 1;
 }
 static inline void *rt_alloc(size_t n) { return rt_debug_alloc(n, false); }
-static inline void *rt_calloc(size_t count, size_t size) { return rt_debug_alloc(count * size, true); }
+static inline void *rt_calloc(size_t count, size_t size) { return rt_debug_alloc(rt_array_bytes(0, count, size), true); }
 static void rt_free(void *p) {
     if (!p) return;
     RtHdr *h = (RtHdr *)p - 1;
@@ -167,7 +184,9 @@ static inline void rt_free(void *p) { free(p); }
 #endif
 
 static inline int64_t rt_grow(int64_t cap, int64_t need) {
-    int64_t c = cap < 4 ? 4 : cap + cap / 2;
+    int64_t c = 4;
+    /* If speculative growth doesn't fit, request only the size actually needed. */
+    if (cap >= 4 && __builtin_add_overflow(cap, cap / 2, &c)) return need;
     return c < need ? need : c;
 }
 
@@ -220,6 +239,15 @@ static int64_t rt_pow(int64_t base, int64_t exp, int line) {
     }
     return r;
 }
+/* Check an unsigned count before converting to the signed count accepted by the
+   shift helpers. For wrapping shifts, all counts at least the width give zero. */
+static inline int64_t rt_shift_count_u64(uint64_t count, int bits, bool wrapping, int line) {
+    if (RT_UNLIKELY(count >= (uint64_t)bits)) {
+        if (wrapping) return bits;
+        rt_panic(line, "shift count %llu out of range 0..%d", (unsigned long long)count, bits - 1);
+    }
+    return (int64_t)count;
+}
 static inline int64_t rt_shl(int64_t a, int64_t n, int line) {
     if (RT_UNLIKELY(n < 0 || n > 63)) rt_panic(line, "shift count %lld out of range 0..63", (long long)n);
     int64_t r = (int64_t)((uint64_t)a << n);
@@ -269,8 +297,10 @@ static inline double rt_fmod(double a, double b, int line) {
     if (RT_UNLIKELY(b == 0.0)) rt_panic(line, "modulo by zero");
     return rt_float_divmod(a, b).remainder;
 }
+/* Half-open bounds are exactly representable as doubles. This also excludes NaN. */
+static inline bool rt_fits_i64(double x) { return x >= -0x1p63 && x < 0x1p63; }
 static inline int64_t rt_f2i(double x, int line) {
-    if (RT_UNLIKELY(!(x >= -9223372036854775808.0 && x < 9223372036854775808.0)))
+    if (RT_UNLIKELY(!rt_fits_i64(x)))
         rt_panic(line, "cannot convert %g to int", x);
     return (int64_t)x;
 }
@@ -306,8 +336,10 @@ static inline uint64_t rt_combine(uint64_t h, uint64_t x) { return rt_mix(h ^ (x
 static inline uint64_t hash_int(int64_t x) { return rt_mix((uint64_t)x); }
 static inline uint64_t hash_bool(bool x) { return rt_mix((uint64_t)x + 1); }
 static inline uint64_t hash_float(double x) {
-    if (x == 0.0) x = 0.0; /* -0.0 == 0.0 */
-    if (x == (double)(int64_t)x && fabs(x) < 9e18) return hash_int((int64_t)x);
+    if (rt_fits_i64(x)) {
+        int64_t whole = (int64_t)x;
+        if ((double)whole == x) return hash_int(whole); /* includes both signed zeros */
+    }
     uint64_t bits;
     memcpy(&bits, &x, sizeof bits);
     return rt_mix(bits);
@@ -357,7 +389,7 @@ static inline void release_str(Str s) {
 }
 
 static Str str_alloc(int64_t cap) {
-    Str s = (Str)rt_alloc(sizeof(RtStr) + (size_t)cap + 1);
+    Str s = (Str)rt_alloc(rt_array_bytes(sizeof(RtStr) + 1, cap, 1));
     s->rc = 1;
     s->len = 0;
     s->cap = cap;
@@ -392,16 +424,16 @@ static inline Str str_char(unsigned char c) { return rt_char_strs[c]; }
 /* Make *sb unique with room for `extra` more bytes, for in-place appends. */
 static void str_reserve(Str *sb, int64_t extra) {
     Str s = *sb;
-    int64_t len = str_bytes(s);
-    if (s && s->rc == 1 && s->cap >= len + extra) return;
+    int64_t len = str_bytes(s), need = rt_len_add(len, extra);
+    if (s && s->rc == 1 && s->cap >= need) return;
     if (s && s->rc == 1) {
-        int64_t cap = rt_grow(s->cap, len + extra);
-        s = (Str)rt_realloc(s, sizeof(RtStr) + (size_t)cap + 1);
+        int64_t cap = rt_grow(s->cap, need);
+        s = (Str)rt_realloc(s, rt_array_bytes(sizeof(RtStr) + 1, cap, 1));
         s->cap = cap;
     } else {
         /* A copy is sized from the length: growing from the shared string's capacity would
            multiply the capacity on every copy, until allocation fails. */
-        Str t = str_alloc(rt_grow(len, len + extra));
+        Str t = str_alloc(rt_grow(len, need));
         memcpy(t->data, str_ptr(s), (size_t)len);
         t->len = len;
         t->ascii = s ? s->ascii : 1;
@@ -470,14 +502,14 @@ static inline int64_t rt_index_e(int64_t i, int64_t n, int line, Str *err) {
 }
 
 static inline int64_t rt_f2i_e(double x, int line, Str *err) {
-    if (RT_UNLIKELY(!(x >= -9223372036854775808.0 && x < 9223372036854775808.0)))
+    if (RT_UNLIKELY(!rt_fits_i64(x)))
         RT_FAIL(err, line, 0, "cannot convert %g to int", x);
     return (int64_t)x;
 }
 
 static inline Str str_concat(Str a, Str b) {
     Str r = NULL;
-    str_reserve(&r, str_bytes(a) + str_bytes(b));
+    str_reserve(&r, rt_len_add(str_bytes(a), str_bytes(b)));
     sb_addstr(&r, a);
     sb_addstr(&r, b);
     return r;
@@ -531,6 +563,13 @@ static int64_t str_offset(Str s, int64_t cp) {
 
 static inline int64_t utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
 
+/* Raw I/O may supply an incomplete final code point. No character operation may
+   copy more bytes than are actually left in its string. */
+static inline int64_t utf8_bounded_width(unsigned char lead, int64_t remaining) {
+    int64_t width = utf8_width(lead);
+    return width < remaining ? width : remaining;
+}
+
 /* s[i] as a one-character string (owned or immortal). */
 static Str str_at_e(Str s, int64_t i, int line, Str *err) {
     int64_t n = str_is_ascii(s) ? str_bytes(s) : str_len(s);
@@ -538,7 +577,7 @@ static Str str_at_e(Str s, int64_t i, int line, Str *err) {
     if (j < 0) return NULL;
     if (str_is_ascii(s)) return str_char((unsigned char)str_ptr(s)[j]);
     int64_t off = str_offset(s, j);
-    return str_new(s->data + off, utf8_width((unsigned char)s->data[off]));
+    return str_new(s->data + off, utf8_bounded_width((unsigned char)s->data[off], s->len - off));
 }
 static inline Str str_at(Str s, int64_t i, int line) { return str_at_e(s, i, line, NULL); }
 
@@ -679,8 +718,7 @@ static Str str_rev(Str s) {
     r->data[n] = 0;
     int64_t i = 0;
     while (i < n) {
-        int64_t w = utf8_width((unsigned char)s->data[i]);
-        if (i + w > n) w = n - i;
+        int64_t w = utf8_bounded_width((unsigned char)s->data[i], n - i);
         memcpy(r->data + n - i - w, s->data + i, (size_t)w);
         i += w;
     }
@@ -719,8 +757,8 @@ typedef struct {
 } RtStrs;
 static void strs_push(RtStrs *v, Str s) {
     if (v->n == v->cap) {
-        v->cap = rt_grow(v->cap, v->n + 1);
-        v->p = (Str *)rt_realloc(v->p, sizeof(Str) * (size_t)v->cap);
+        v->cap = rt_grow(v->cap, rt_len_add(v->n, 1));
+        v->p = (Str *)rt_realloc(v->p, rt_array_bytes(0, v->cap, sizeof(Str)));
     }
     v->p[v->n++] = s;
 }
@@ -785,8 +823,7 @@ static RtStrs str_chars(Str s) {
     int64_t n = str_bytes(s), i = 0;
     while (i < n) {
         unsigned char c = (unsigned char)s->data[i];
-        int64_t w = utf8_width(c);
-        if (i + w > n) w = n - i;
+        int64_t w = utf8_bounded_width(c, n - i);
         strs_push(&v, w == 1 ? str_char(c) : str_new(s->data + i, w));
         i += w;
     }
@@ -872,25 +909,50 @@ static int rt_fmt_i64(char *buf, int64_t v) {
     return rt_fmt_u64(buf, (uint64_t)v);
 }
 
+static inline bool rt_decimal_matches(const char *s, double x, bool single) {
+    return single ? (double)strtof(s, NULL) == x : strtod(s, NULL) == x;
+}
+
+/* Increase the positive scientific significand by one unit at this precision.
+   's' holds the positive %e spelling of a finite, nonzero IEEE number. */
+static void rt_next_decimal(char *s, size_t capacity) {
+    char *e = strchr(s, 'e');
+    for (char *p = e; p != s; ) {
+        --p;
+        if (*p == '.') continue;
+        if (*p != '9') { ++*p; return; }
+        *p = '0';
+    }
+    int next_exponent = atoi(e + 1) + 1;
+    *s = '1';
+    snprintf(e, capacity - (size_t)(e - s), "e%+d", next_exponent);
+}
+
 /* Python's repr() of a float: the shortest text that round-trips (as an f32 when `single`). */
 static int rt_fmt_real(char *out, double x, bool single) {
     if (isnan(x)) return sprintf(out, "nan");
     if (isinf(x)) return sprintf(out, x < 0 ? "-inf" : "inf");
     if (x == 0.0) return sprintf(out, signbit(x) ? "-0.0" : "0.0");
+    bool neg = signbit(x);
+    x = fabs(x);
+    int binary_exponent;
+    bool power_of_two = frexp(x, &binary_exponent) == 0.5;
     char buf[40];
-    int prec;
-    for (prec = 1; prec <= 17; prec++) {
+    for (int prec = 1; prec <= (single ? 9 : 17); prec++) {
         snprintf(buf, sizeof buf, "%.*e", prec - 1, x);
-        if (single ? strtof(buf, NULL) == (float)x : strtod(buf, NULL) == x) break;
+        if (rt_decimal_matches(buf, x, single)) break;
+        /* At an exact power of two the next larger float can be twice as far
+           away as the smaller one. The nearest decimal may miss on the narrow
+           side while the next decimal of the SAME precision round-trips. */
+        if (power_of_two) {
+            rt_next_decimal(buf, sizeof buf);
+            if (rt_decimal_matches(buf, x, single)) break;
+        }
     }
-    /* buf = [-]d.ddde[+-]XX ; collect digits and exponent */
+    /* buf = d.ddde[+-]XX ; collect digits and exponent */
     char digits[24];
-    int nd = 0, neg = 0;
+    int nd = 0;
     const char *p = buf;
-    if (*p == '-') {
-        neg = 1;
-        p++;
-    }
     for (; *p && *p != 'e'; p++)
         if (*p != '.') digits[nd++] = *p;
     int exp = atoi(p + 1);
@@ -1091,7 +1153,11 @@ static int64_t rt_group(char *dst, const char *digits, int64_t n) {
 }
 
 static void fmt_float_spec(Str *sb, double v, const RtSpec *sp) {
-    char num[400], body[560];
+    /* Maximum fixed result: DBL_MAX_10_EXP + 1 integer digits, a decimal
+       point, the precision limit in format.rs, optional percent, and NUL.
+       Grouping inserts fewer than one comma per three digits, plus one sign. */
+    enum { MAX_PREC = 100, NUM_CAP = DBL_MAX_10_EXP + 1 + 1 + MAX_PREC + 1 + 1 };
+    char num[NUM_CAP], body[NUM_CAP + NUM_CAP / 3 + 1];
     char type = sp->type ? sp->type : 'g';
     int prec = sp->prec < 0 ? 6 : sp->prec;
     bool neg = signbit(v) && !isnan(v);
@@ -1099,14 +1165,17 @@ static void fmt_float_spec(Str *sb, double v, const RtSpec *sp) {
     int n;
     if (type == '%') {
         n = snprintf(num, sizeof num, "%.*f", prec, a * 100.0);
-        num[n++] = '%';
-        num[n] = 0;
     } else if (!sp->type && sp->prec < 0) {
         n = rt_fmt_float(num, a);
     } else {
         char f[8] = {'%', '.', '*', type == 'F' ? 'f' : type, 0};
         n = snprintf(num, sizeof num, f, prec, a);
     }
+    /* snprintf reports the size it wanted, not the number it stored. Never use
+       a failure or a truncated count as an index, even if formats change. */
+    if (RT_UNLIKELY(n < 0 || (size_t)n >= sizeof num - (type == '%')))
+        rt_panic(0, "float formatting exceeded its buffer");
+    if (type == '%') num[n++] = '%';
     int64_t bl = 0;
     if (neg)
         body[bl++] = '-';

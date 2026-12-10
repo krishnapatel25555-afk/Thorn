@@ -1,0 +1,12 @@
+mark(label,value)=
+ print(label)
+ value
+rows=[{"blue":2}]
+rows[mark("row",0)][mark("key","blue")]=mark("value",7)
+rows[mark("read row",0)][mark("read key","blue")]+=mark("add",5)
+print(rows[0]["blue"])
+print({mark("literal key",4):mark("literal value",8)}[4])
+base=[11,22,33,44]
+print(base[mark("index",1)],base[mark("lo",1):mark("hi",3)])
+adder={x->x+2}
+print(adder(mark("argument",5)),int(mark("digits","101"),mark("base",2)))
