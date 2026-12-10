@@ -2,23 +2,23 @@
 
 This is the handoff file for anyone who works on Thorn, AI agent or person. It covers what the project is for, what exists, how we work and what to do next. Read all of it before changing anything. Then read [spec/thorn.md](spec/thorn.md), the whole language in about 2,800 tokens, and [docs/decisions/](docs/decisions), which records why the language is the way it is.
 
-**Keep this file true.** When you finish a roadmap item, change a rule or learn something the next person needs, update this file in the same pull request. Tick the item's box and link the evidence.
+**Keep this file true.** When you finish a roadmap item, change a rule or learn something the next person needs, update this file in the same pull request. Tick the item's box and link the evidence. At phase closeout, reconcile the roadmap, report, and tracking issue; record deferred work separately and clear stale claim labels.
 
 ## Status
 
 | Phase | Goal | Status |
 |---|---|---|
 | 1. First working Thorn | Compiler, benchmark corpus, token and speed evidence | **Done**, merged 2026-12-09 |
-| 2. Can models write Thorn? | Measure tokens per correct finished task on held-out work | **In progress; [protocol](eval/README.md), no scored results yet** |
-| 3. Semantics v1 | Memory model, types, errors and modules for the whole roadmap | Planned, with review checkpoint |
+| 2. Can models write Thorn? | Measure tokens per correct finished task on held-out work | **Done in the revised Sol-only scope**, [report](bench/report/agent-eval.md) |
+| 3. Semantics v1 | Memory model, types, errors and modules for the whole roadmap | Next, not started; maintainer approval required |
 | 4. Compiler v1 | Optimizing middle end, backend choice, Rust-level speed | Planned, review checkpoint at the start |
 | 5. Usable | Standard library in Thorn, C interop, build tool, formatter, language server | Planned |
 | 6. AI learnability at scale | The headline claim, measured on realistic multi-file work | Planned, with review checkpoint |
 | 7+. Domains | Servers, web, desktop, real time, GPU, embedded, operating systems; self-hosting | Planned |
 
-**Next step:** the first unticked item in [Phase 2](#phase-2-can-models-write-thorn).
+**Next phase:** [Phase 3](#phase-3-semantics-v1), starting with modules after maintainer approval. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
 
-The first plan agreed with the owner had seven phases: 0 Measure, 1 Syntax, 2 Semantics, 3 Compiler v0, 4 Usable, 5 AI test, 6+ Domains. Phase 1 delivered the first two, plus first versions of the semantics and the compiler, so the rest were renumbered as above. The AI test moved forward because the main metric is still unmeasured.
+The first plan agreed with the owner had seven phases: 0 Measure, 1 Syntax, 2 Semantics, 3 Compiler v0, 4 Usable, 5 AI test, 6+ Domains. Phase 1 delivered the first two, plus first versions of the semantics and the compiler, so the rest were renumbered as above. The short-task AI test moved forward to establish a baseline before the language grew.
 
 ## The goal
 
@@ -64,7 +64,7 @@ The working model does the building. Hard decisions that are expensive to undo a
 | Checkpoint | When | Status |
 |---|---|---|
 | Syntax choice and token results | End of Phase 1 | Done: [docs/decisions/phase-1.md](docs/decisions/phase-1.md) |
-| AI-learnability results | End of Phase 2; final results in Phase 6 | Pending |
+| AI-learnability results | End of Phase 2; final results in Phase 6 | [Scoped Sol evidence cross-check complete](bench/report/agent-eval.md); broad study pending |
 | Memory model and type system | Phase 3 | Pending |
 | Compiler architecture | Start of Phase 4 | Pending |
 | Any result that looks too good | Any time | As needed |
@@ -191,7 +191,7 @@ docs/research/         syntax probe measurements
 
 ### Known gaps
 
-- **The main metric is unmeasured.** No model has been asked to write Thorn yet. Phase 1 measured source tokens and speed only.
+- **The main metric is measured only for short tasks, and Thorn lost there.** In the scoped [Phase 2 run](bench/report/agent-eval.md), one OpenAI model (GPT-6.2 Sol) solved all 50 task-language cells. Thorn's final source was 36.5% smaller than Rust's, but Thorn cost 20.7% more native tokens per correct program. Almost all of the gap (27,198 of 27,738 tokens) was input, mostly the 2,801-token guide given with each Thorn task. Other models, repairs and long sessions are unmeasured; see [issue #12](https://github.com/skylarryan212-maker/Thorn/issues/12).
 - **The spec is a fixed cost.** At about 2,800 tokens, it is nearly as large as all 22 Thorn programs together.
   - Thorn saves about 100 tokens per program against Python, so the spec pays for itself only when a session reads or writes much more code than one small program.
   - The evaluation must therefore include large and multi-step work.
@@ -212,34 +212,14 @@ docs/research/         syntax probe measurements
 
 ### Phase 2: Can models write Thorn?
 
-**Why now.** The main metric, tokens per correct finished task, has never been measured. Every later phase adds language, and without this measurement nobody can tell whether an addition helps. The Phase 1 review reached the same conclusion: validate the next decision on held-out work.
+**Status:** Completed in the revised Sol-only, short-task scope. The [report and anonymized data](bench/report/agent-eval.md) merged in [PR #11](https://github.com/skylarryan212-maker/Thorn/pull/11). [Issue #7](https://github.com/skylarryan212-maker/Thorn/issues/7) tracks the completed scope.
 
-**Goal.** Measure the total tokens a model spends to reach a correct program in Thorn, Python, JavaScript, Rust and C++ on tasks the language was not tuned for, then turn the failures into fixes.
+- [x] Freeze the benchmark compiler at `5e314468b35cb3e51d96510554c45de4dddf127f`. No release tag was made for this evaluation.
+- [x] Add the [evaluation tooling](eval/README.md), isolated grading, and cross-platform CI. Prepare a private 30-task corpus with a 20/10 development/confirmation split.
+- [x] Evaluate Sol on 10 held-out tasks across Thorn, Rust, Python, JavaScript, and C++. All 50 answers passed first try. Thorn source used 36.5% fewer tokens than Rust; gross native tokens per correct solution were 20.7% higher in this cold, tool-free setting.
+- [x] Publish the scoped results and cross-check receipts and paired grading. This was an evidence review, not an external replication or a Fable run.
 
-- [x] **CI.** [GitHub Actions](.github/workflows/ci.yml) on Linux, Windows and macOS that runs `cargo fmt --check`, clippy with `-D warnings` and `cargo test --workspace`. On Linux it also runs `bench/test_harness.py` and `bench/tokens/report.py --check`.
-- [ ] **Freeze the language.** With the owner's OK, tag the version under test, for example `v0.1.0`. Every evaluation result records the version, and changes made during Phase 2 go into a new one.
-- [x] **Held-out tasks.** [30 frozen tasks, three-reference consensus, 20/10 split](eval/README.md#frozen-inputs). The private pack is sealed until the final evaluation.
-  - Cover algorithms, text and data processing, numeric code, and small applications such as parsers, state machines and simulations.
-  - Include maintenance tasks that change or fix an existing program of a few hundred lines.
-  - Use the `bench/tasks` format, with consensus outputs from at least three independent implementations.
-  - Split the tasks up front into a development set and a confirmation set. Add no builtins for them.
-- [x] **Agent harness**, in [`eval/`](eval/README.md), with offline protocol tests and a disposable native judge preflight. Live model enrollment/calibration is separate. For each task, language and model:
-  1. Give the model the task, plus the spec for Thorn.
-  2. Compile and run its program on the visible example, then return the errors or the output difference.
-  3. Repeat up to a fixed number of attempts, the same for every language.
-  4. Grade the final program on the hidden tests.
-
-  Log every request and response, with the token usage the API reports, cached tokens included.
-- [ ] **Models.** Use at least one frontier model through an API and two open-weight code models served locally. Pin model versions and sampling settings, and repeat runs to measure variance. Estimate the cost before any paid run and get the owner's OK.
-- [ ] **Report** in `bench/report/agent-eval.md`, with the raw data. Give confidence intervals, per model and per task category, for:
-  - first-try success rate, and success within the attempt budget
-  - total input and output tokens to the first correct program: the headline number
-  - the spec's share of those tokens, with and without prompt caching
-  - attempts used, and failures by class: syntax, type, runtime, wrong output
-- [ ] **Review checkpoint** on the results, with Fable 5.2.
-- [ ] **Fix the top failure classes**, such as error messages, spec wording or confusing syntax, then confirm the fixes on the confirmation set.
-
-**Done when** the report and its review are merged. The report must state, per model, whether Thorn lowers tokens per correct finished task against each baseline, and what changes next if it does not.
+The original repeated multi-model plan (frontier API plus two local models) was superseded for this milestone, not completed. No repairs were needed in the scoped run, so repair performance was not measured. No compiler fixes were selected from the held-out results. Do not reuse these tasks as fresh confirmation of later changes.
 
 ### Phase 3: Semantics v1
 
@@ -306,7 +286,7 @@ Hold the **review checkpoint** before spec v1 is merged.
 
 ### Phase 6: AI learnability at scale
 
-- [ ] Run the Phase 2 harness on realistic multi-file projects: build, extend, debug and refactor. This also measures debugging and maintenance efficiency.
+- [ ] [Run matched long, tool-using project sessions](https://github.com/skylarryan212-maker/Thorn/issues/12): build, debug, extend, and refactor. Measure cumulative native tokens per accepted milestone, including tool reads and output, tests, failures, and retries. Start with a pilot when approved; save the broad comparison for mature tooling.
 - [ ] Add more models, and account for prompt caching and long sessions.
 - [ ] Find ways for models to learn Thorn more cheaply than reading the spec every session, such as fine-tuning open models on Thorn code.
 - [ ] Hold the **review checkpoint** on the final learnability results: the claim the project rests on.
