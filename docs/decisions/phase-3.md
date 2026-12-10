@@ -268,12 +268,14 @@ them:
 | A `u64` shift count of 2^63 or more panics with the count printed as a negative number | minor | [#19](https://github.com/skylarryan212-maker/Thorn/issues/19) |
 | An empty `THORN_CACHE` makes `thorn run` fail. Also on main. | minor | reported with the security issue |
 
-**Still suspected, not checked** ([#21](https://github.com/skylarryan212-maker/Thorn/issues/21)):
+**Suspected but not checked at the original stopping point** ([#21](https://github.com/skylarryan212-maker/Thorn/issues/21)):
 - Which of two panics in one C call is reported may depend on the order in which the C compiler evaluates arguments.
 - Speed: `operands` rescans the remaining operands for each one, which may be quadratic on long literals; `fold` copies an accumulator that its lambda changes; and `function()` searches the functions linearly on every lookup.
 
 The review also suspected that AGENTS.md and this record disagree on the spec's size; they do not
 (3,857 in both).
+
+The [bounded follow-up review](phase-3-followup-review.md) records the subsequent checklist, fixes, before/after counts, two-compiler replay and remaining limits. The list below is the historical stopping point of the original review.
 
 **Not reviewed**, so unconfirmed issues may remain in each ([#21](https://github.com/skylarryan212-maker/Thorn/issues/21)):
 - **Checker:** about 3,900 of `check.rs`'s 5,186 lines.

@@ -2,7 +2,7 @@
 
 use crate::ast::*;
 use crate::diag::{Diag, Result, Span};
-use crate::lexer::{describe, lex_at, lex_fragment, StrPart, Tok, Token};
+use crate::lexer::{describe, lex_at, lex_fragment, starts_expr, StrPart, Tok, Token};
 
 pub fn parse(src: &str, v1: bool) -> Result<Program> {
     parse_file(src, 0, &mut 0, v1)
@@ -32,27 +32,6 @@ struct Parser<'a, 'b> {
     next_id: &'b mut NodeId,
     /// Accept the v1 syntax: `?`, `??`, `&` parameters and arguments, `T!E`, `use`, `+%`.
     v1: bool,
-}
-
-/// Tokens that can begin an expression. After `x?`, any other token means the `?` passes an
-/// error up; one of these means `?` starts the conditional `c?a:b`.
-fn starts_expr(t: &Tok) -> bool {
-    matches!(
-        t,
-        Tok::Int(_)
-            | Tok::Float(_)
-            | Tok::Str(_)
-            | Tok::Ident(_)
-            | Tok::True
-            | Tok::False
-            | Tok::LParen
-            | Tok::LBrack
-            | Tok::LBrace
-            | Tok::Minus
-            | Tok::Bang
-            | Tok::If
-            | Tok::Match
-    )
 }
 
 /// Binding power of binary operators (higher binds tighter).

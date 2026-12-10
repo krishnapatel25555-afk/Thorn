@@ -108,6 +108,7 @@ fn assigned_name(s: &Stmt) -> Option<(&str, Span)> {
 }
 
 struct File {
+    start: u32,
     /// `lib.geo`; empty for the main file.
     path: String,
     prog: Program,
@@ -146,6 +147,7 @@ pub fn load(src: &mut Source, v1: bool) -> std::result::Result<Program, (Diagnos
         l.load_module(&u.path, u.span)?;
     }
     l.files.push(File {
+        start: 0,
         path: String::new(),
         prog: main,
     });
@@ -187,12 +189,19 @@ impl Loader<'_> {
             p.display().to_string().replace('\\', "/")
         };
         let disk_path = self.src.dir.join(&rel);
-        let text = std::fs::read_to_string(&disk_path).map_err(|_| {
-            ty(Diag::new(
-                at,
-                format!("cannot find module `{path}`: there is no file {shown}"),
-            )
-            .help("`use a.b` loads the file a/b.th in the main file's folder"))
+        let text = std::fs::read_to_string(&disk_path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                ty(Diag::new(
+                    at,
+                    format!("cannot find module `{path}`: there is no file {shown}"),
+                )
+                .help("`use a.b` loads the file a/b.th in the main file's folder"))
+            } else {
+                ty(Diag::new(
+                    at,
+                    format!("cannot read module `{path}` from {shown}: {error}"),
+                ))
+            }
         })?;
         let text = text.replace("\r\n", "\n");
         let base = self.src.add_at(shown, disk_path, text.clone());
@@ -205,6 +214,7 @@ impl Loader<'_> {
         self.stack.pop();
         self.loaded.insert(path.to_string());
         self.files.push(File {
+            start: base,
             path: path.to_string(),
             prog,
         });
@@ -263,6 +273,8 @@ fn merge(mut files: Vec<File>) -> Result<Program> {
         if f.path.is_empty() {
             // kept so that errors in the main file can name a module the way the file does
             out.uses = f.prog.uses;
+        } else {
+            out.module_uses.push((f.start, f.prog.uses));
         }
         out.types.extend(f.prog.types);
         out.fns.extend(f.prog.fns);
@@ -270,6 +282,7 @@ fn merge(mut files: Vec<File>) -> Result<Program> {
         // modules it uses
         out.main.stmts.extend(f.prog.main.stmts);
     }
+    out.module_uses.sort_by_key(|(start, _)| *start);
     Ok(out)
 }
 

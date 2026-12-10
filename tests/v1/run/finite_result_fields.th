@@ -1,0 +1,8 @@
+# Finite records containing inline results and heap-backed lists.
+type Payload(id:int)
+type Outcome(item:Payload!str)
+type Archive(items:[Outcome])
+a=Outcome(Ok(Payload(42)))
+b=Outcome(Err("later"))
+files=Archive([a,b])
+for record in files.items:print((record.item??Payload(0)).id)

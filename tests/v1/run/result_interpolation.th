@@ -1,0 +1,9 @@
+# A colon after a v1 fallback or error propagation starts its format spec.
+show(s):str!str="{int(s)?:04d}"
+for s in ["7","bad"]:
+ print("{int(s)??2:04d}",show(s)??"failed")
+# Postfix ? can also precede a binary operator inside the interpolation.
+add(s):str!str="{int(s)?+1:03d}"
+print(add("8")??"failed")
+# The ':' of a ternary is still part of the expression, including nested ones.
+print("{true?false?1:2:3:03d}","{true?int("5")??8:3:03d}")

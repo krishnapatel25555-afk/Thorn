@@ -13,7 +13,7 @@ New benchmark runs compile native programs in private temporary directories, wit
 # Phase 3 evidence
 
 1. [Run-time cost](phase3-runtime.md): the 22 benchmark programs compiled by main and by this
-   compiler, in v0 and v1 mode, and six pairs of programs that do the same work the v0 way and the
+   compiler, in v0 and v1 mode, and nine pairs of programs that do the same work the v0 way and the
    v1 way. Raw rounds: [phase3-compare.json](phase3-compare.json) and, for the two run-time costs
    that were found and removed, [phase3-compare-fixes.json](phase3-compare-fixes.json).
 2. [Learnability pilot](phase3-pilot.md): Claude Haiku 5.5 and Sonnet 5.5 writing seven v1 tasks

@@ -98,6 +98,32 @@ enum Seq {
     },
 }
 
+/// Where each suffix property last occurs. No suffix includes the first item.
+struct OperandTail {
+    last_mutation: Option<usize>,
+    last_impure: Option<usize>,
+}
+
+impl OperandTail {
+    fn of(items: &[TExpr]) -> Self {
+        let later = items.iter().enumerate().skip(1);
+        Self {
+            last_mutation: later
+                .clone()
+                .rfind(|(_, e)| contains_mutation(e))
+                .map(|(i, _)| i),
+            last_impure: later.clone().rfind(|(_, e)| !is_pure(e)).map(|(i, _)| i),
+        }
+    }
+
+    fn after(&self, i: usize) -> (bool, bool) {
+        (
+            self.last_mutation.is_some_and(|j| i < j),
+            self.last_impure.is_some_and(|j| i < j),
+        )
+    }
+}
+
 /// A C expression and whether it carries an owned (+1) reference held in a temporary.
 #[derive(Clone)]
 struct Val {
@@ -894,8 +920,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         for (i, (name, t)) in self.globals.iter().enumerate() {
             writeln!(globals, "static {} g{i}; /* {name} */", self.cty(*t)).unwrap();
         }
-        for (i, f) in self.fns.iter().enumerate() {
-            let code = self.function(f, i as FnId == main);
+        for i in 0..self.fns.len() {
+            let code = self.function(i, i as FnId == main);
             self.code += &code;
         }
         let mut lits = format!(
@@ -1026,7 +1052,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     // ============================================================ functions
 
-    fn function(&mut self, f: &'a TFn, is_main: bool) -> String {
+    fn function(&mut self, fid: usize, is_main: bool) -> String {
+        let f = &self.fns[fid];
         // the base frame holds temporaries of the function's final value expression
         let mut fx = Fx {
             f,
@@ -1047,11 +1074,6 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 .collect(),
             moving: None,
         };
-        let fid = self
-            .fns
-            .iter()
-            .position(|x| std::ptr::eq(x, f))
-            .expect("one of ours");
         for (i, (_, ty)) in f.locals.iter().enumerate() {
             let i = i as LocalId;
             let param = f.params.iter().position(|&p| p == i);
@@ -1696,8 +1718,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             .collect();
         let mut vals: Vec<Result<Val, String>> = Vec::new();
         let mut handed_over = None;
+        let tail = OperandTail::of(args);
         for (i, a) in args.iter().enumerate() {
-            let rest = &args[i + 1..];
+            let after = tail.after(i);
             let v = match &a.kind {
                 TExprKind::Ref(p) => Err(self.place_ptr(fx, p)),
                 TExprKind::Local(l) if fx.moving == Some(*l) && self.consumed[fid as usize][i] => {
@@ -1711,10 +1734,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     owned: true,
                 }),
                 _ if !roots.is_empty() => {
-                    let v = self.operand_before(fx, a, rest);
+                    let v = self.operand_with_tail(fx, a, after);
                     Ok(self.stable(fx, v, a.ty))
                 }
-                _ => Ok(self.operand_before(fx, a, rest)),
+                _ => Ok(self.operand_with_tail(fx, a, after)),
             };
             vals.push(v);
         }
@@ -2456,10 +2479,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     /// Evaluate operands left to right. A borrowed operand is copied to an owned temporary when a
     /// later operand mutates a container, so it cannot be freed before use.
     fn operands(&mut self, fx: &mut Fx<'a>, items: &'a [TExpr]) -> Vec<Val> {
+        let tail = OperandTail::of(items);
         items
             .iter()
             .enumerate()
-            .map(|(i, it)| self.operand_before(fx, it, &items[i + 1..]))
+            .map(|(i, it)| self.operand_with_tail(fx, it, tail.after(i)))
             .collect()
     }
 
@@ -2471,10 +2495,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     ) -> Val {
         let mut must_sequence = false;
         for e in rest {
-            if !self.is_void(it.ty) && contains_mutation(e) {
-                return self.held_expr(fx, it);
+            if contains_mutation(e) {
+                return self.operand_with_tail(fx, it, (true, true));
             }
             must_sequence |= !is_pure(e);
+        }
+        self.operand_with_tail(fx, it, (false, must_sequence))
+    }
+
+    fn operand_with_tail(
+        &mut self,
+        fx: &mut Fx<'a>,
+        it: &'a TExpr,
+        (mutates, must_sequence): (bool, bool),
+    ) -> Val {
+        if mutates && !self.is_void(it.ty) {
+            return self.held_expr(fx, it);
         }
         let v = self.expr(fx, it);
         if !self.is_void(it.ty) && must_sequence {
@@ -2935,17 +2971,47 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let args: Vec<String> = args
             .iter()
             .enumerate()
-            .map(|(i, a)| {
-                if self.consumed[fid as usize][i] {
-                    let ty = f.locals[f.params[i] as usize].1;
-                    format!("retain_{}({a})", self.key(ty))
-                } else {
-                    a.clone()
-                }
-            })
+            .map(|(i, a)| self.borrowed_argument(fid, i, a))
             .collect();
         let code = self.call_code(fid, clo, &args);
         self.call_result(fx, ret, code)
+    }
+
+    fn borrowed_argument(&self, fid: FnId, i: usize, value: &str) -> String {
+        let f = &self.fns[fid as usize];
+        if self.consumed[fid as usize][i] {
+            let ty = f.locals[f.params[i] as usize].1;
+            format!("retain_{}({value})", self.key(ty))
+        } else {
+            value.to_owned()
+        }
+    }
+
+    /// An exact forwarding closure such as `{a,x->append(a,x)}` adds no conversions,
+    /// captures or side effects to its call. Bypass it only when it would otherwise hide a
+    /// consuming accumulator parameter. General function values keep their ordinary ABI.
+    fn fold_target(&self, fid: FnId) -> FnId {
+        let f = &self.fns[fid as usize];
+        if !f.body.stmts.is_empty() {
+            return fid;
+        }
+        let Some(TExprKind::Call(target, args)) = f.body.value.as_deref().map(|e| &e.kind) else {
+            return fid;
+        };
+        let to = &self.fns[*target as usize];
+        if to.env.is_none()
+            && self.t.shallow(to.ret) == self.t.shallow(f.ret)
+            && self.consumed[*target as usize].first() == Some(&true)
+            && f.params.len() == args.len()
+            && args
+                .iter()
+                .zip(&f.params)
+                .all(|(a, p)| matches!(a.kind, TExprKind::Local(l) if l == *p))
+        {
+            *target
+        } else {
+            fid
+        }
     }
 
     fn cond_of(&self, v: &Val, ty: Ty) -> String {
@@ -3187,9 +3253,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.line(&format!("{acc} = {init};"));
                 let clo = self.addressable(fx, vals[2].clone(), at(2));
                 let (_, el) = self.open_seq(fx, &seq);
-                let r = self.lambda_call(fx, f, &clo, &[acc.clone(), el]);
+                let f = self.fold_target(f);
+                let consumes_acc = self.consumed[f as usize][0];
+                let r = if consumes_acc {
+                    // This private accumulator is dead once this iteration's call begins.
+                    // Transfer its one reference, preserving any other owners (seed, input or
+                    // captures). The element is still borrowed; an owning callee gets a retain.
+                    let prev = fx.tmp_plain(self.cty(ty));
+                    fx.line(&format!("{prev} = {acc}; memset(&{acc}, 0, sizeof {acc});"));
+                    let element = self.borrowed_argument(f, 1, &el);
+                    let call = self.call_code(f, &clo, &[prev, element]);
+                    self.call_result(fx, ty, call)
+                } else {
+                    self.lambda_call(fx, f, &clo, &[acc.clone(), el])
+                };
                 let rv = self.take(fx, r, ty);
-                if self.managed(ty) {
+                if self.managed(ty) && !consumes_acc {
                     fx.line(&format!(
                         "{{ {} nv = {rv}; release_{}({acc}); {acc} = nv; }}",
                         self.cty(ty),

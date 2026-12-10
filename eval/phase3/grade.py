@@ -7,7 +7,8 @@ ANSWERS_DIR holds MODEL-SPEC-TASK/tryN/ folders, as collect.py writes them, each
 module files. Each answer is built with this branch's compiler, with `--v1` in v1 cells, and run on
 every test with a 10-second limit. Its standard output must match the expected output, ignoring
 trailing whitespace as bench/run.py does. Answers that name `read` or `write` outside strings and
-comments are not run: the tasks need neither.
+comments are not run: the tasks need neither. This lexical filter is a benchmark convention, not
+a sandbox. Only run trusted fixtures here, or use a separately isolated grading environment.
 """
 
 from __future__ import annotations
@@ -61,15 +62,21 @@ def grade(answer: Path, spec: str, task: str) -> dict:
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp) / "prog"
             flags = ["--v1"] if spec == "v1" else []
-            b = subprocess.run(["nice", "-n", "10", str(THORN), "build", *flags, "main.th", "-o", str(exe)],
-                               cwd=answer, capture_output=True, timeout=600)
-            if b.returncode != 0:
-                row["failure"] = "compile: " + b.stderr.decode("utf-8", "replace").strip()
+            try:
+                b = subprocess.run(["nice", "-n", "10", str(THORN), "build", *flags, "main.th", "-o", str(exe)],
+                                   cwd=answer, capture_output=True, timeout=600)
+            except subprocess.TimeoutExpired:
+                row["failure"] = "build: over 600 seconds"
+            else:
+                if b.returncode != 0:
+                    row["failure"] = "compile: " + b.stderr.decode("utf-8", "replace").strip()
+            if row["failure"]:
                 row["tests"] = [False] * len(tests)
-            for test in tests if b.returncode == 0 else []:
+            for test in tests if not row["failure"] else []:
                 want = test.with_suffix(".out").read_text(encoding="utf-8")
                 try:
-                    r = subprocess.run([str(exe)], stdin=test.open("rb"), capture_output=True, timeout=10)
+                    with test.open("rb") as stdin:
+                        r = subprocess.run([str(exe)], stdin=stdin, capture_output=True, timeout=10)
                 except subprocess.TimeoutExpired:
                     row["tests"].append(False)
                     row["failure"] = row["failure"] or f"test {test.stem}: over 10 seconds"

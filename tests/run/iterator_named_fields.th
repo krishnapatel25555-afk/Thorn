@@ -1,0 +1,7 @@
+type Batch(items,enumerate)
+batch()=Batch([2,7],[(1,4),(3,5)])
+for n in batch().items:print(n)
+for i,n in batch().enumerate:print(i,n)
+# Keep the map/list loop shortcuts for actual builtins.
+for k,v in {"x":8}.items:print(k,v)
+for i,x in ["a","b"].enumerate:print(i,x)

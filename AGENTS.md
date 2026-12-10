@@ -16,7 +16,7 @@ This is the handoff file for anyone who works on Thorn, AI agent or person. It c
 | 6. AI learnability at scale | The headline claim, measured on realistic multi-file work | Planned, with review checkpoint |
 | 7+. Domains | Servers, web, desktop, real time, GPU, embedded, operating systems; self-hosting | Planned |
 
-**Next phase:** [Phase 4](#phase-4-compiler-v1-speed), starting with its architecture review. First, as the review rules require, fix the bugs that the [max-effort review](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) left open. Making v1 the default is the owner's call. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
+**Next phase:** [Phase 4](#phase-4-compiler-v1-speed), starting with its architecture review. First, as the review rules require, fix the bugs that the [max-effort review](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) left open. The [#21 follow-up checklist](docs/decisions/phase-3-followup-review.md) records what was subsequently checked on the #22 base and the limits of that evidence. Making v1 the default is the owner's call. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
 
 The first plan agreed with the owner had seven phases: 0 Measure, 1 Syntax, 2 Semantics, 3 Compiler v0, 4 Usable, 5 AI test, 6+ Domains. Phase 1 delivered the first two, plus first versions of the semantics and the compiler, so the rest were renumbered as above. The short-task AI test moved forward to establish a baseline before the language grew.
 

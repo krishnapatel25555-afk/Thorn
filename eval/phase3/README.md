@@ -25,7 +25,7 @@ Results: [bench/report/phase3-pilot.md](../../bench/report/phase3-pilot.md).
   task; `prompt.py` builds all 14 and checks each spec's SHA-256.
 - **Grading.** The answer is built with this branch's compiler in the cell's mode and run on both
   tests with a 10-second limit; standard output must match, ignoring trailing whitespace as
-  `bench/run.py` does. Answers are screened for `read` and `write` before they run.
+  `bench/run.py` does. Answers are screened for `read` and `write` before they run. That check is a task-rule filter, **not a sandbox**. Regrade only trusted programs locally; run unfamiliar submissions in a disposable environment with no credentials, network access or sensitive files. A build that exceeds its 600-second limit is recorded as a failed attempt with the timeout reason; the grader continues with the next answer.
 - **One repair.** A failing answer gets one more turn with the compiler's diagnostic, the runtime
   error, or the first wrong line on the example (never hidden output). The model replies with the
   whole program again.

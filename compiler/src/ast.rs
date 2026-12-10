@@ -18,6 +18,9 @@ pub struct Program {
     /// In a program merged from modules (v1), spans before this offset are in the main file and
     /// the rest in modules; 0 for a program of one file.
     pub main_end: u32,
+    /// Import lists of merged module files by source start offset, sorted by that offset.
+    /// The main file retains its own list in `uses`.
+    pub module_uses: Vec<(u32, Vec<Use>)>,
 }
 
 /// `use lib.geo` or `use lib.geo as g` (v1).

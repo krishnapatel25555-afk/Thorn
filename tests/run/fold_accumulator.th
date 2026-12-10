@@ -1,0 +1,19 @@
+# A fold owns its private accumulator, not the input, captures, or external seed.
+append(a,x)=
+ a.push(x)
+ a
+seed=[20]
+nums=[1,2,3]
+print(nums.fold(seed){a,x->append(a,x)},seed,nums)
+print([].fold(seed){a,x->append(a,x)},seed)
+print(nums.fold(seed){a,x->append(a,x+1)},seed)
+bias=5
+print(nums.fold(seed){a,x->append(a,x+bias)},seed)
+# Non-forwarding closures and element ownership must keep their original behavior.
+both(a,x)=
+ x.push(99)
+ a.push(x.len)
+ a
+lists=[seed,seed]
+print(lists.fold(seed){a,x->both(a,x)},seed,lists)
+print(nums.fold(seed){a,x->a},nums.fold(3){a,x->a+x})

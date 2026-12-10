@@ -137,3 +137,41 @@ fn v0_errors_point_to_v1_when_the_program_is_v1() {
     let bad = scratch.check(&["bad.th"]);
     assert!(!String::from_utf8(bad.stderr).unwrap().contains(hint));
 }
+
+#[test]
+fn invalid_module_text_is_not_reported_as_a_missing_file() {
+    let scratch = Scratch::new();
+    scratch.write("main.th", "use palette\n");
+    std::fs::write(scratch.0.join("palette.th"), b"# caf\xe9\n").unwrap();
+    let result = scratch.check(&["--v1", "main.th"]);
+    assert_eq!(result.status.code(), Some(1));
+    let message = String::from_utf8(result.stderr).unwrap();
+    assert!(message.contains("cannot read module `palette` from palette.th"));
+    assert!(!message.contains("there is no file"));
+}
+
+#[test]
+fn suggested_module_names_are_in_scope_at_the_error() {
+    let scratch = Scratch::new();
+    scratch.write("main.th", "use middle\nprint(middle.get())\n");
+    scratch.write("palette.th", "color()=7\n");
+    scratch.write("middle.th", "use palette as paint\nget()=color()\n");
+    let message = |r: Output| {
+        assert_eq!(r.status.code(), Some(1));
+        String::from_utf8(r.stderr).unwrap()
+    };
+    assert!(message(scratch.check(&["--v1", "main.th"])).contains("write `paint.color`"));
+    scratch.write("middle.th", "use palette as paint\nget()=paint.color()\n");
+    assert!(scratch.check(&["--v1", "main.th"]).status.success());
+    // A transitive import is not a usable local name. A directly imported definition
+    // wins over an alphabetically earlier transitive module that also defines it.
+    scratch.write("extra.th", "color()=11\n");
+    scratch.write("other.th", "use extra\n");
+    scratch.write("middle.th", "use other\nget()=color()\n");
+    assert!(message(scratch.check(&["--v1", "main.th"])).contains("add `use extra`"));
+    scratch.write(
+        "middle.th",
+        "use other\nuse palette as ink\nget()=color()\n",
+    );
+    assert!(message(scratch.check(&["--v1", "main.th"])).contains("write `ink.color`"));
+}

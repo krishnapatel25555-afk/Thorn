@@ -1,0 +1,6 @@
+# error: `choose` returns nothing here but int elsewhere
+choose(n):int=
+ if n==1:10
+ elif n==2:20
+ else:n=42
+print(choose(3))

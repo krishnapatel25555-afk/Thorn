@@ -97,7 +97,8 @@ def tokens(d: Path) -> None:
         both = [t for t in TASKS if last[f"{model}-v0-{t}"]["passed"] and last[f"{model}-v1-{t}"]["passed"]]
         v0 = sum(last[f"{model}-v0-{t}"]["tokens"] for t in both)
         v1 = sum(last[f"{model}-v1-{t}"]["tokens"] for t in both)
-        print(f"| {model.title()} 5.5 | {len(both)} | {v0:,.1f} | {v1:,.1f} | {100 * (v1 / v0 - 1):+.1f}% |")
+        change = f"{100 * (v1 / v0 - 1):+.1f}%" if v0 else "undefined"
+        print(f"| {model.title()} 5.5 | {len(both)} | {v0:,.1f} | {v1:,.1f} | {change} |")
 
 
 def per_task(d: Path) -> None:

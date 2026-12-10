@@ -92,6 +92,13 @@ def execute(exe: Path, stdin: bytes) -> tuple[float, bytes]:
     return elapsed * 1000, proc.stdout
 
 
+def checked_sample(exe: Path, stdin: bytes, expected: bytes, label: str) -> float:
+    elapsed, output = execute(exe, stdin)
+    if output != expected:
+        raise SystemExit(f"{label}: output changed after warmup")
+    return elapsed
+
+
 def programs(baseline: str | None, baseline_v1: bool, selected: list[str] | None, no_baseline: set[str],
              rc: bool):
     """(name, input bytes, expected output or None, {build: (thorn, source, v1, C variant or None)})"""
@@ -212,7 +219,7 @@ def main() -> None:
             for _ in range(args.rounds):
                 rng.shuffle(order)
                 for b in order:
-                    rows[b].append(round(execute(exes[name, b], stdin)[0], 4))
+                    rows[b].append(round(checked_sample(exes[name, b], stdin, first, f"{name}/{b}"), 4))
             med = {b: statistics.median(v) for b, v in rows.items()}
             results[name] = {"wall_ms": rows, "median_ms": med,
                              "system_busy_pct_during": measure.busy(before, measure.system_ticks())}

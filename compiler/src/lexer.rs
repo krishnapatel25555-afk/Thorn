@@ -99,6 +99,27 @@ pub struct Token {
     pub span: Span,
 }
 
+/// Tokens that can begin an expression. After `x?`, any other token means the `?` passes an
+/// error up; one of these means `?` starts the conditional `c?a:b`.
+pub(crate) fn starts_expr(t: &Tok) -> bool {
+    matches!(
+        t,
+        Tok::Int(_)
+            | Tok::Float(_)
+            | Tok::Str(_)
+            | Tok::Ident(_)
+            | Tok::True
+            | Tok::False
+            | Tok::LParen
+            | Tok::LBrack
+            | Tok::LBrace
+            | Tok::Minus
+            | Tok::Bang
+            | Tok::If
+            | Tok::Match
+    )
+}
+
 pub fn describe(t: &Tok) -> String {
     match t {
         Tok::Int(n) => format!("number {n}"),
@@ -561,7 +582,14 @@ impl<'a> Lexer<'a> {
                 b')' | b']' => depth = depth.saturating_sub(1),
                 b'}' if depth > 0 => depth -= 1,
                 b'}' => break,
-                b'?' if depth == 0 => pending_q += 1,
+                b'?' if depth == 0 && self.peek(1) == b'?' => self.pos += 1,
+                b'?' if depth == 0 => {
+                    // The parser treats '?' as ternary only before an expression.
+                    // A postfix '?' must not consume ':' from the format or an outer ternary.
+                    if begins_expr(&self.src[self.pos + 1..]) {
+                        pending_q += 1;
+                    }
+                }
                 b':' if depth == 0 && pending_q > 0 => pending_q -= 1,
                 b':' if depth == 0 => {
                     hi = Some(self.pos);
@@ -687,6 +715,25 @@ impl<'a> Lexer<'a> {
         self.push(tok, lo);
         Ok(())
     }
+}
+
+/// Classify only the next token after a top-level question mark; do not lex the
+/// rest of the interpolation (which may include a format spec, not Thorn code).
+fn begins_expr(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t', '\r']);
+    let Some(&first) = rest.as_bytes().first() else {
+        return false;
+    };
+    if first == b'"' || first.is_ascii_digit() {
+        return true;
+    }
+    let mut next = Lexer::new(rest, 0, false);
+    if is_ident_start(first) {
+        next.ident();
+    } else if next.punct().is_err() {
+        return false;
+    }
+    starts_expr(&next.out[0].tok)
 }
 
 /// Whether `{` followed by `c` opens an interpolation: an expression or whitespace must follow.

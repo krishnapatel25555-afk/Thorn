@@ -102,8 +102,9 @@ pub(crate) struct Checker<'p> {
     main: &'p ast::Block,
     /// Spans before this offset are the main file's (see `ast::Program::main_end`).
     main_end: u32,
-    /// The name the main file gives each module it uses, by the module's path.
-    main_aliases: HashMap<String, String>,
+    /// The original per-file import spellings, retained only for actionable diagnostics.
+    main_uses: &'p [ast::Use],
+    module_uses: &'p [(u32, Vec<ast::Use>)],
     depth: u32,
     /// `--v1`: errors as values, `&` parameters, fixed-width numbers, modules.
     pub(crate) v1: bool,
@@ -138,11 +139,8 @@ pub fn check(prog: &ast::Program, opts: crate::Options) -> Result<TProgram> {
         top_names: HashSet::new(),
         main: &prog.main,
         main_end: prog.main_end,
-        main_aliases: prog
-            .uses
-            .iter()
-            .map(|u| (u.path.clone(), u.alias.clone()))
-            .collect(),
+        main_uses: &prog.uses,
+        module_uses: &prog.module_uses,
         depth: 0,
         v1: opts.v1,
     };
@@ -2082,7 +2080,13 @@ impl<'p> Checker<'p> {
                         }));
                     }
                     _ => {
-                        let e = self.method_on(cx, src, name, None, iter.span, iter.span)?;
+                        // `items` and `enumerate` can also be ordinary record fields.
+                        // The fast paths above must not change plain field lookup.
+                        let e = if let Some((index, ty)) = self.record_field(sty, short) {
+                            self.mk(ty, iter.span, TExprKind::Field(Box::new(src), index))
+                        } else {
+                            self.method_on(cx, src, name, None, iter.span, iter.span)?
+                        };
                         return self.for_over(cx, vars, e, iter.span);
                     }
                 }
@@ -2259,6 +2263,14 @@ impl<'p> Checker<'p> {
     }
 
     fn join_types(&mut self, blocks: &[&mut TBlock]) -> Option<Ty> {
+        // A numeric join may widen values, but cannot invent a value for a branch
+        // that falls through after a statement. Diverging branches need no value.
+        if blocks
+            .iter()
+            .any(|b| b.value.is_none() && !block_diverges(b))
+        {
+            return None;
+        }
         if self.v1 {
             // numbers of different types meet at the type that holds them all
             let tys: Vec<Ty> = blocks
@@ -2279,17 +2291,13 @@ impl<'p> Checker<'p> {
         let mut any_float = false;
         let mut all_numeric = true;
         for b in blocks {
-            match &b.value {
-                Some(v) => {
-                    let vt = self.t.shallow(v.ty);
-                    if vt == Ty::UNIT {
-                        return None;
-                    }
-                    any_float |= vt == Ty::FLOAT;
-                    all_numeric &= self.is_numberish(vt) || vt == Ty::NEVER;
+            if let Some(v) = &b.value {
+                let vt = self.t.shallow(v.ty);
+                if vt == Ty::UNIT {
+                    return None;
                 }
-                None if block_diverges(b) => {}
-                None => return None,
+                any_float |= vt == Ty::FLOAT;
+                all_numeric &= self.is_numberish(vt) || vt == Ty::NEVER;
             }
         }
         if any_float && all_numeric {
@@ -3920,15 +3928,8 @@ impl<'p> Checker<'p> {
         }
         if args.is_none() {
             if let Some(rty) = self.need(cx, r.ty, recv.span)? {
-                if let TyKind::Record(rid) = *self.t.kind(rty) {
-                    if let Some(i) = self.t.records[rid as usize]
-                        .fields
-                        .iter()
-                        .position(|f| f.0 == short)
-                    {
-                        let fty = self.t.records[rid as usize].fields[i].1;
-                        return Ok(self.mk(fty, span, TExprKind::Field(Box::new(r), i as u32)));
-                    }
+                if let Some((index, ty)) = self.record_field(rty, short) {
+                    return Ok(self.mk(ty, span, TExprKind::Field(Box::new(r), index)));
                 }
             } else {
                 return Ok(self.unknown(span));
@@ -3976,6 +3977,18 @@ impl<'p> Checker<'p> {
         self.is_function(rec.fields[i].1).then_some(i as u32)
     }
 
+    fn record_field(&self, t: Ty, name: &str) -> Option<(u32, Ty)> {
+        let TyKind::Record(rid) = *self.t.kind(self.t.shallow(t)) else {
+            return None;
+        };
+        self.t.records[rid as usize]
+            .fields
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.0 == name)
+            .map(|(index, field)| (index as u32, field.1))
+    }
+
     fn field_type(&self, t: Ty, i: u32) -> Ty {
         let TyKind::Record(rid) = *self.t.kind(self.t.shallow(t)) else {
             unreachable!("a record")
@@ -3983,15 +3996,18 @@ impl<'p> Checker<'p> {
         self.t.records[rid as usize].fields[i as usize].1
     }
 
-    /// The name a file gives the module at `path`. The main file's own `use` lines are known;
-    /// for code in a module, the default name (the path's last part) is assumed. None when the
-    /// main file does not use the module.
-    fn module_alias(&self, path: &str, at: Span) -> Option<String> {
-        if at.lo < self.main_end {
-            self.main_aliases.get(path).cloned()
-        } else {
-            Some(path.rsplit('.').next().unwrap_or(path).to_string())
-        }
+    /// Look in the file that actually produced the diagnostic, not the main file and not
+    /// a transitive import. Two aliases for the same import are equivalent; use the first.
+    fn module_alias(&self, path: &str, at: Span) -> Option<&str> {
+        let i = self
+            .module_uses
+            .partition_point(|(start, _)| *start <= at.lo);
+        let uses = i
+            .checked_sub(1)
+            .map_or(self.main_uses, |j| self.module_uses[j].1.as_slice());
+        uses.iter()
+            .find(|u| u.path == path)
+            .map(|u| u.alias.as_str())
     }
 
     /// For an unknown bare name that a module defines: `area` after `use geo` is `geo.area`,
@@ -4009,7 +4025,7 @@ impl<'p> Checker<'p> {
             .chain(self.type_by_name.keys().map(String::as_str))
             .chain(self.variant_by_name.keys().map(String::as_str))
             .filter(|k| short_name(k) == short && !module_of(k).is_empty() && module_of(k) != site)
-            .min()?;
+            .min_by_key(|k| (self.module_alias(module_of(k), at).is_none(), *k))?;
         let path = module_of(found);
         Some(match self.module_alias(path, at) {
             Some(alias) => format!("`{short}` belongs to module `{path}`: write `{alias}.{short}`"),
@@ -4035,15 +4051,19 @@ impl<'p> Checker<'p> {
                             "" => "this file".to_string(),
                             m => format!("module `{m}`"),
                         };
-                        let alias = self
-                            .module_alias(fmod, span)
-                            .unwrap_or_else(|| fmod.rsplit('.').next().unwrap_or(fmod).to_string());
+                        let qualified = match self.module_alias(fmod, span) {
+                            Some(alias) => format!("`{alias}.{short}(x)`"),
+                            None => format!(
+                                "add `use {fmod}` and call `{}.{short}(x)`",
+                                short_name(fmod)
+                            ),
+                        };
                         let tn = self.t.display(t);
                         return Err(Diag::new(
                             span,
                             format!("`.{short}` could call the `{short}` of {here} or of module `{fmod}`, which defines `{}`", short_name(&tn)),
                         )
-                        .help(format!("call the one you mean as a function: `{short}(x)`, or `{alias}.{short}(x)` for the module's")));
+                        .help(format!("call the one you mean as a function: `{short}(x)`, or {qualified} for the module's")));
                     }
                 }
             }
@@ -4326,6 +4346,11 @@ impl<'p> Checker<'p> {
             TyKind::Tuple(items) => items
                 .iter()
                 .any(|&i| self.contains_by_value(i, target, seen, false)),
+            // Both variants are stored inline, unlike heap-backed enum payloads.
+            TyKind::Result(ok, err) => {
+                self.contains_by_value(*ok, target, seen, false)
+                    || self.contains_by_value(*err, target, seen, false)
+            }
             _ => false,
         }
     }
