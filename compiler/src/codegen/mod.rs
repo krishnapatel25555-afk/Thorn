@@ -862,6 +862,17 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    fn ensure_eq_rev(&mut self, list: Ty) {
+        let k = self.key(list);
+        if self.lazy_done.insert(format!("eq_rev_{k}")) {
+            let (l, ek) = (self.cty(list), self.key(self.elem(list)));
+            self.helpers += &fill(
+                templates::LIST_EQ_REV,
+                &[("$L", l.as_str()), ("$K", k.as_str()), ("$EK", ek.as_str())],
+            );
+        }
+    }
+
     /// `transpose` for a list of lists (rows shorter than the first are truncated, as with zip).
     fn ensure_transpose(&mut self, outer: Ty) {
         let k = self.key(outer);
@@ -2071,8 +2082,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 Val::b(r)
             }
             TExprKind::Cond(c, a, b) => {
-                let cv = self.expr(fx, c);
                 let managed = self.managed(e.ty);
+                // Managed conditionals emit their branch immediately; a deferred scalar
+                // expression might instead consume the equality after another operation.
+                let fused = if managed {
+                    self.eq_rev_condition(fx, c)
+                } else {
+                    None
+                };
+                let cv = fused.unwrap_or_else(|| self.expr(fx, c));
                 if !self.is_void(e.ty) && !managed && is_pure(a) && is_pure(b) {
                     let av = self.expr(fx, a);
                     let bv = self.expr(fx, b);
@@ -2553,6 +2571,37 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
         a.extend(args.iter().cloned());
         format!("{}({})", f.name, a.join(", "))
+    }
+
+    /// Recognize an immediately consumed `xs == xs.rev` with reflexive element equality.
+    fn eq_rev_condition(&mut self, fx: &Fx<'a>, cond: &TExpr) -> Option<Val> {
+        let TExprKind::Binary(BinOp::Eq, a, b) = &cond.kind else {
+            return None;
+        };
+        let (TExprKind::Local(lhs), TExprKind::Builtin(Builtin::Rev, args)) = (&a.kind, &b.kind)
+        else {
+            return None;
+        };
+        let [TExpr {
+            kind: TExprKind::Local(rhs),
+            ..
+        }] = args.as_slice()
+        else {
+            return None;
+        };
+        let TyKind::List(elem) = self.kind(a.ty) else {
+            return None;
+        };
+        // Keep inout parameters on the normal path: their locals name places, not values.
+        if lhs != rhs
+            || fx.inout.contains(lhs)
+            || !matches!(self.kind(elem), TyKind::Str | TyKind::Int | TyKind::Bool)
+        {
+            return None;
+        }
+        self.ensure_eq_rev(a.ty);
+        let local = local_name(fx.f, *lhs);
+        Some(Val::b(format!("eq_rev_{}({local})", self.key(a.ty))))
     }
 
     fn binary(
