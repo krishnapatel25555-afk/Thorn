@@ -174,6 +174,14 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     // Preserve generated C on an unsuccessful Unix build, for diagnosis.
     cc.compile(&c_file, &partial, opt)?;
     let _ = std::fs::remove_file(&c_file);
+    // The C compiler creates the executable with the caller's umask, which may allow group
+    // writes (umask 002). Only this user can reach the private directory, so tighten the mode
+    // before the ownership and permission check instead of rejecting every new build.
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o700))
+            .map_err(|e| format!("cannot set permissions on {}: {e}", partial.display()))?;
+    }
     if !unix_cache::valid_executable(&partial)? {
         return Err("C compiler did not produce a runnable file".into());
     }
