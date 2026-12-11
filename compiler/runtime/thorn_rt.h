@@ -586,20 +586,59 @@ static inline uint64_t hash_float(double x) {
     memcpy(&bits, &x, sizeof bits);
     return rt_mix(bits);
 }
+/* Fixed-size loads, so that GCC never calls memcpy for a short key. */
+static inline uint64_t rt_r8(const char *p) {
+    uint64_t v;
+    memcpy(&v, p, 8);
+    return v;
+}
+static inline uint64_t rt_r4(const char *p) {
+    uint32_t v;
+    memcpy(&v, p, 4);
+    return v;
+}
+/* The low and high halves of a 64x64-bit product, folded: one multiply that mixes every bit. */
+static inline uint64_t rt_mum(uint64_t a, uint64_t b) {
+#ifdef __SIZEOF_INT128__
+    unsigned __int128 r = (unsigned __int128)a * b;
+    return (uint64_t)r ^ (uint64_t)(r >> 64);
+#else
+    uint64_t ha = a >> 32, la = (uint32_t)a, hb = b >> 32, lb = (uint32_t)b;
+    uint64_t rh = ha * hb, rm0 = ha * lb, rm1 = hb * la, rl = la * lb, t = rl + (rm0 << 32);
+    uint64_t c = t < rl, lo = t + (rm1 << 32);
+    c += lo < t;
+    return lo ^ (rh + (rm0 >> 32) + (rm1 >> 32) + c);
+#endif
+}
+/* wyhash's structure: up to 16 bytes are read with at most four fixed-size loads, longer keys
+   16 bytes per multiply. Only the layout of hash tables depends on it; iteration follows the order
+   of insertion. */
 static uint64_t rt_hash_bytes(const char *p, int64_t n) {
-    uint64_t h = 0x243f6a8885a308d3ULL ^ (uint64_t)n;
-    while (n >= 8) {
-        uint64_t w;
-        memcpy(&w, p, 8);
-        h = (h ^ w) * 0x9e3779b97f4a7c15ULL;
-        h ^= h >> 29;
-        p += 8;
-        n -= 8;
+    const uint64_t s0 = 0xa0761d6478bd642fULL, s1 = 0xe7037ed1a0b428dbULL;
+    uint64_t a, b, seed = 0x243f6a8885a308d3ULL;
+    if (RT_LIKELY(n <= 16)) {
+        if (n >= 4) {
+            int64_t d = (n >> 3) << 2;
+            a = (rt_r4(p) << 32) | rt_r4(p + d);
+            b = (rt_r4(p + n - 4) << 32) | rt_r4(p + n - 4 - d);
+        } else if (n > 0) {
+            a = ((uint64_t)(unsigned char)p[0] << 16) | ((uint64_t)(unsigned char)p[n >> 1] << 8) |
+                (unsigned char)p[n - 1];
+            b = 0;
+        } else {
+            a = b = 0;
+        }
+    } else {
+        int64_t i = n;
+        while (i > 16) {
+            seed = rt_mum(rt_r8(p) ^ s1, rt_r8(p + 8) ^ seed);
+            p += 16;
+            i -= 16;
+        }
+        a = rt_r8(p + i - 16);
+        b = rt_r8(p + i - 8);
     }
-    uint64_t w = 0;
-    memcpy(&w, p, (size_t)n);
-    h = (h ^ w) * 0x9e3779b97f4a7c15ULL;
-    return rt_mix(h);
+    return rt_mum(s1 ^ (uint64_t)n, rt_mum(a ^ s1, b ^ seed ^ s0));
 }
 
 /* ------------------------------------------------------------------ strings */
@@ -829,14 +868,20 @@ static inline void str_clear(Str *s) {
 
 /* s += t, in place when s is unique. In `s+=s` the bytes to add belong to the string that grows,
    and growing may move or free them: a second reference keeps them until they are copied. */
+/* s += t keeps a known ASCII flag: the result is ASCII when both parts are. */
 static inline void str_append(Str *s, Str t) {
-    if (RT_UNLIKELY(t == *s)) {
+    int64_t n = str_bytes(t);
+    if (!n) return;
+    Str d = *s;
+    int32_t ascii = (!d || !d->len || d->ascii == 1) && t->ascii == 1 ? 1 : -1;
+    if (RT_UNLIKELY(t == d)) {
         retain_str(t);
-        sb_addstr(s, t);
+        sb_add(s, t->data, n);
         release_str(t);
-        return;
+    } else {
+        sb_add(s, t->data, n);
     }
-    sb_addstr(s, t);
+    (*s)->ascii = ascii;
 }
 
 /* Whether the bytes are all ASCII: eight at a time, 64 between exits. */
@@ -937,16 +982,52 @@ static Str str_slice(Str s, bool has_lo, int64_t lo, bool has_hi, int64_t hi) {
     return str_new(str_ptr(s) + x, y - x);
 }
 
+/* Equal bytes; up to 16 bytes compared with overlapping fixed-size loads instead of a memcmp call.
+   No load reads outside [p, p+n) or [q, q+n). */
+static inline bool rt_bytes_eq(const char *p, const char *q, int64_t n) {
+    if (n >= 8) {
+        if (n > 16) return memcmp(p, q, (size_t)n) == 0;
+        return (rt_r8(p) ^ rt_r8(q)) == 0 && (rt_r8(p + n - 8) ^ rt_r8(q + n - 8)) == 0;
+    }
+    if (n >= 4) return rt_r4(p) == rt_r4(q) && rt_r4(p + n - 4) == rt_r4(q + n - 4);
+    for (int64_t i = 0; i < n; i++)
+        if (p[i] != q[i]) return false;
+    return true;
+}
+/* s == a one-byte ASCII literal, `b` */
+static inline bool rt_str_is_byte(Str s, unsigned char b) { return s && s->len == 1 && (unsigned char)s->data[0] == b; }
+
 static inline bool str_eq(Str a, Str b) {
     if (a == b) return true;
     int64_t n = str_bytes(a);
-    return n == str_bytes(b) && memcmp(str_ptr(a), str_ptr(b), (size_t)n) == 0;
+    return n == str_bytes(b) && rt_bytes_eq(str_ptr(a), str_ptr(b), n);
 }
 
+/* Byte order: the first eight bytes are compared as one big-endian word, as is the last word of a
+   common prefix up to 16 bytes long; longer prefixes go to memcmp. */
 static inline int cmp_str(Str a, Str b) {
-    int64_t n = str_bytes(a), m = str_bytes(b);
-    int c = memcmp(str_ptr(a), str_ptr(b), (size_t)(n < m ? n : m));
-    if (c) return c < 0 ? -1 : 1;
+    int64_t n = str_bytes(a), m = str_bytes(b), k = n < m ? n : m;
+    const char *p = str_ptr(a), *q = str_ptr(b);
+    if (k >= 8) {
+        uint64_t x = rt_r8(p), y = rt_r8(q);
+        if (x == y && k > 8) {
+            if (k > 16) {
+                int c = memcmp(p + 8, q + 8, (size_t)(k - 8));
+                if (c) return c < 0 ? -1 : 1;
+            } else {
+                x = rt_r8(p + k - 8);
+                y = rt_r8(q + k - 8);
+            }
+        }
+        if (x != y) {
+            x = __builtin_bswap64(x);
+            y = __builtin_bswap64(y);
+            return x < y ? -1 : 1;
+        }
+    } else {
+        for (int64_t i = 0; i < k; i++)
+            if (p[i] != q[i]) return (unsigned char)p[i] < (unsigned char)q[i] ? -1 : 1;
+    }
     return n < m ? -1 : n > m;
 }
 static inline bool eq_str(Str a, Str b) { return str_eq(a, b); }
@@ -961,14 +1042,23 @@ static inline uint64_t hash_str(Str s) {
 
 /* The first `c` in h[from..n), or -1. A short range is scanned inline: a call to memchr costs
    more than the scan for the few bytes of a typical `c in "([{"`. */
+/* The first c in h[from..n), or -1. The first 64 bytes are tested eight at a time (the lowest byte
+   the zero-byte test flags is a real match), the rest by memchr. No load reads past h[n-1]. */
 static inline int64_t rt_find_byte(const char *h, int64_t from, int64_t n, char c) {
-    if (n - from <= 32) {
-        for (int64_t i = from; i < n; i++)
-            if (h[i] == c) return i;
-        return -1;
+    const uint64_t ones = 0x0101010101010101ULL, pat = ones * (unsigned char)c;
+    int64_t i = from, stop = from + 64 < n ? from + 64 : n;
+    for (; i + 8 <= stop; i += 8) {
+        uint64_t w = rt_r8(h + i) ^ pat;
+        uint64_t m = (w - ones) & ~w & 0x8080808080808080ULL;
+        if (m) return i + (__builtin_ctzll(m) >> 3);
     }
-    const char *p = (const char *)memchr(h + from, c, (size_t)(n - from));
-    return p ? p - h : -1;
+    if (i + 8 <= n) {
+        const char *p = (const char *)memchr(h + i, c, (size_t)(n - i));
+        return p ? p - h : -1;
+    }
+    for (; i < n; i++)
+        if (h[i] == c) return i;
+    return -1;
 }
 
 static int64_t str_find_bytes(Str hay, Str needle, int64_t from) {
@@ -1082,12 +1172,45 @@ static void str_append_repeat_more(Str *s, Str t, int64_t k, int line) {
     d->hash = 0;
     d->ascii = d->ascii == 1 && t->ascii == 1 ? 1 : -1;
 }
-/* The count is often 0 (roman numerals): no call then. */
+/* The count is often 0 (roman numerals): no call then. A few copies of a short string go into a
+   string that nothing else holds and has room for them without a call. */
 static inline void str_append_repeat(Str *s, Str t, int64_t k, int line) {
-    if (k > 0 && t) str_append_repeat_more(s, t, k, line);
+    if (k <= 0 || !t) return;
+    Str d = *s;
+    int64_t n = t->len;
+    if (d && d != t && d->rc == 1 && k <= 8 && n <= 8 && d->cap - d->len >= n * k) {
+        char *q = d->data + d->len;
+        for (int64_t i = 0; i < k; i++)
+            for (int64_t j = 0; j < n; j++) *q++ = t->data[j];
+        *q = 0;
+        d->len = q - d->data;
+        d->hash = 0;
+        d->ascii = d->ascii == 1 && t->ascii == 1 ? 1 : -1;
+        return;
+    }
+    str_append_repeat_more(s, t, k, line);
 }
 
 static inline bool rt_isspace(unsigned char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
+
+/* The first whitespace byte in p[j..n), or n. Eight bytes at a time: every whitespace byte is
+   below 0x21, and the lowest byte the test flags really is (a borrow only reaches the bytes above a
+   flagged one), so only that byte needs the exact test. No load reads past p[n-1]. */
+static inline int64_t rt_ws_end(const char *p, int64_t j, int64_t n) {
+    while (j + 8 <= n) {
+        uint64_t w = rt_r8(p + j);
+        uint64_t m = (w - 0x2121212121212121ULL) & ~w & 0x8080808080808080ULL;
+        if (!m) {
+            j += 8;
+            continue;
+        }
+        j += __builtin_ctzll(m) >> 3;
+        if (rt_isspace((unsigned char)p[j])) return j;
+        j++; /* a control character inside a piece */
+    }
+    while (j < n && !rt_isspace((unsigned char)p[j])) j++;
+    return j;
+}
 
 static Str str_trim(Str s) {
     int64_t a = 0, b = str_bytes(s);
@@ -1117,6 +1240,25 @@ static Str str_case(Str s, bool upper) {
     r->len = n;
     r->ascii = s->ascii;
     return r;
+}
+
+/* str_case for a string the caller hands over: one that nothing else holds changes in place. */
+static Str str_case_own(Str s, bool upper) {
+    if (!s || s->rc != 1) {
+        Str r = str_case(s, upper);
+        release_str(s);
+        return r;
+    }
+    const unsigned char from = upper ? 'a' : 'A';
+    unsigned char *p = (unsigned char *)s->data;
+    bool changed = false;
+    for (int64_t i = 0, n = s->len; i < n; i++) {
+        unsigned char c = p[i], d = (unsigned char)(c - from) < 26 ? 32 : 0;
+        p[i] = (unsigned char)(c ^ d);
+        changed |= d != 0;
+    }
+    if (changed) s->hash = 0;
+    return s;
 }
 
 static bool str_starts(Str s, Str p) {
@@ -1205,6 +1347,13 @@ static void strs_push(RtStrs *v, Str s) {
    at 0. The list builders below are made from them, so a loop that walks the pieces without
    building the list (generated code does this for `for l in s.lines` and `s.split.map{...}`)
    sees exactly the pieces the list would hold. */
+/* p[0..n), a piece of s: a piece of a string known to be ASCII is ASCII. */
+static inline Str rt_piece(Str s, const char *p, int64_t n) {
+    Str r = str_new(p, n);
+    if (r && s->ascii == 1) r->ascii = 1;
+    return r;
+}
+
 static inline bool str_next_ws(Str s, int64_t *pos, Str *out) {
     int64_t n = str_bytes(s), i = *pos;
     const char *p = str_ptr(s);
@@ -1213,9 +1362,8 @@ static inline bool str_next_ws(Str s, int64_t *pos, Str *out) {
         *pos = n;
         return false;
     }
-    int64_t j = i;
-    while (j < n && !rt_isspace((unsigned char)p[j])) j++;
-    *out = j - i == 1 ? str_char((unsigned char)p[i]) : str_new(p + i, j - i);
+    int64_t j = rt_ws_end(p, i + 1, n);
+    *out = j - i == 1 ? str_char((unsigned char)p[i]) : rt_piece(s, p + i, j - i);
     *pos = j;
     return true;
 }
@@ -1226,10 +1374,91 @@ static inline bool str_next_sep(Str s, Str sep, int64_t *pos, Str *out) {
     if (i < 0) return false;
     int64_t j = str_find_bytes(s, sep, i);
     if (j >= 0) {
-        *out = str_new(s->data + i, j - i);
+        *out = rt_piece(s, s->data + i, j - i);
         *pos = j + str_bytes(sep);
     } else {
-        *out = str_new(str_ptr(s) + i, str_bytes(s) - i);
+        *out = s ? rt_piece(s, s->data + i, s->len - i) : NULL;
+        *pos = -1;
+    }
+    return true;
+}
+
+/* s[i..i+n) into *out in place of its old value: the old buffer is reused when nothing else
+   holds it and it is large enough (the caller holds s, so it is never that buffer). A piece of an
+   ASCII string is ASCII. */
+static void rt_piece_into(Str *out, Str s, int64_t i, int64_t n) {
+    Str d = *out;
+    const char *p = str_ptr(s) + i;
+    if (n > 0 && d && d->rc == 1 && d->cap >= n) {
+        rt_copy(d->data, p, n);
+        d->data[n] = 0;
+        d->len = n;
+        d->hash = 0;
+    } else {
+        release_str(d);
+        d = n == 1 ? str_char((unsigned char)p[0]) : str_new(p, n);
+        *out = d;
+    }
+    if (d && d->rc > 0) d->ascii = s->ascii == 1 ? 1 : -1;
+}
+/* str_next_ws and str_next_sep writing the piece into *out (see rt_piece_into). */
+static inline bool str_next_ws_into(Str s, int64_t *pos, Str *out) {
+    int64_t n = str_bytes(s), i = *pos;
+    const char *p = str_ptr(s);
+    while (i < n && rt_isspace((unsigned char)p[i])) i++;
+    if (i >= n) {
+        *pos = n;
+        return false;
+    }
+    int64_t j = rt_ws_end(p, i + 1, n);
+    rt_piece_into(out, s, i, j - i);
+    *pos = j;
+    return true;
+}
+/* Whether a piece of s.split follows position pos. */
+static inline bool str_more_ws(Str s, int64_t pos) {
+    int64_t n = str_bytes(s);
+    const char *p = str_ptr(s);
+    while (pos < n && rt_isspace((unsigned char)p[pos])) pos++;
+    return pos < n;
+}
+/* `split(sep)` with a one-byte separator known when compiling: the pieces str_next_sep and
+   str_next_sep_into give, with the search inlined on a constant byte and no separator string. */
+static inline bool str_next_byte(Str s, char c, int64_t *pos, Str *out) {
+    int64_t i = *pos;
+    if (i < 0) return false;
+    int64_t n = str_bytes(s), j = i < n ? rt_find_byte(str_ptr(s), i, n, c) : -1;
+    if (j >= 0) {
+        *out = rt_piece(s, s->data + i, j - i);
+        *pos = j + 1;
+    } else {
+        *out = s ? rt_piece(s, s->data + i, s->len - i) : NULL;
+        *pos = -1;
+    }
+    return true;
+}
+static inline bool str_next_byte_into(Str s, char c, int64_t *pos, Str *out) {
+    int64_t i = *pos;
+    if (i < 0) return false;
+    int64_t n = str_bytes(s), j = i < n ? rt_find_byte(str_ptr(s), i, n, c) : -1;
+    if (j >= 0) {
+        rt_piece_into(out, s, i, j - i);
+        *pos = j + 1;
+    } else {
+        rt_piece_into(out, s, i, n - i);
+        *pos = -1;
+    }
+    return true;
+}
+static inline bool str_next_sep_into(Str s, Str sep, int64_t *pos, Str *out) {
+    int64_t i = *pos;
+    if (i < 0) return false;
+    int64_t j = str_find_bytes(s, sep, i);
+    if (j >= 0) {
+        rt_piece_into(out, s, i, j - i);
+        *pos = j + str_bytes(sep);
+    } else {
+        rt_piece_into(out, s, i, str_bytes(s) - i);
         *pos = -1;
     }
     return true;
@@ -1242,7 +1471,7 @@ static inline bool str_next_line(Str s, int64_t *pos, Str *out) {
     const char *nl = memchr(p + i, '\n', (size_t)(n - i));
     int64_t j = nl ? nl - p : n;
     int64_t e = (j > i && p[j - 1] == '\r') ? j - 1 : j;
-    *out = str_new(p + i, e - i);
+    *out = rt_piece(s, p + i, e - i);
     *pos = j + 1;
     return true;
 }
@@ -1257,7 +1486,7 @@ static inline bool str_next_word(Str s, int64_t *pos, Str *out) {
     }
     int64_t j = i;
     while (j < n && rt_is_alpha((unsigned char)p[j])) j++;
-    *out = j - i == 1 ? str_char((unsigned char)p[i]) : str_new(p + i, j - i);
+    *out = j - i == 1 ? str_char((unsigned char)p[i]) : rt_piece(s, p + i, j - i);
     *pos = j;
     return true;
 }
@@ -1707,6 +1936,56 @@ static int64_t rt_parse_int_as_e(Str s, int64_t base, const char *what, int line
 static inline int64_t rt_parse_int_base(Str s, int64_t base, int line) { return rt_parse_int_base_e(s, base, line, NULL); }
 static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base_e(s, 10, line, NULL); }
 
+/* Clinger's fast path: a plain decimal [+-]digits[.digits][(e|E)[+-]digits] with at most 19
+   significant digits whose value w fits in 53 bits, scaled by 10^e with |e| <= 22. w and 10^|e|
+   are exact doubles, so the one multiplication or division rounds the exact value correctly, as
+   strtod does. Anything else (more digits, larger exponents, hex, inf, nan) returns false and
+   goes to strtod. */
+static bool rt_float_fast(const char *p, int64_t n, double *out) {
+    static const double p10[23] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+                                   1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+    int64_t i = 0;
+    bool neg = false;
+    if (i < n && (p[i] == '+' || p[i] == '-')) neg = p[i++] == '-';
+    uint64_t w = 0;
+    int digits = 0, sig = 0, scale = 0;
+    for (; i < n && p[i] >= '0' && p[i] <= '9'; i++, digits++) {
+        if (w == 0 && p[i] == '0') continue;
+        if (++sig > 19) return false;
+        w = w * 10 + (uint64_t)(p[i] - '0');
+    }
+    if (i < n && p[i] == '.') {
+        for (i++; i < n && p[i] >= '0' && p[i] <= '9'; i++, digits++) {
+            scale--;
+            if (w == 0 && p[i] == '0') continue;
+            if (++sig > 19) return false;
+            w = w * 10 + (uint64_t)(p[i] - '0');
+        }
+    }
+    if (digits == 0) return false;
+    if (i < n && (p[i] == 'e' || p[i] == 'E')) {
+        i++;
+        bool eneg = false;
+        if (i < n && (p[i] == '+' || p[i] == '-')) eneg = p[i++] == '-';
+        if (i >= n || p[i] < '0' || p[i] > '9') return false;
+        int e = 0;
+        for (; i < n && p[i] >= '0' && p[i] <= '9'; i++) {
+            if (e > 100000) return false;
+            e = e * 10 + (p[i] - '0');
+        }
+        scale += eneg ? -e : e;
+    }
+    if (i != n) return false;
+    double v;
+    if (w == 0) {
+        v = 0.0;
+    } else {
+        if (w > (UINT64_C(1) << 53) || scale < -22 || scale > 22) return false;
+        v = scale < 0 ? (double)w / p10[-scale] : (double)w * p10[scale];
+    }
+    *out = neg ? -v : v;
+    return true;
+}
 static double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
     char buf[128];
     int64_t n = str_bytes(s);
@@ -1716,6 +1995,8 @@ static double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
         n--;
     }
     while (n && rt_isspace((unsigned char)p[n - 1])) n--;
+    double fast;
+    if (rt_float_fast(p, n, &fast)) return fast;
     if (n == 0 || n >= (int64_t)sizeof buf) goto bad;
     memcpy(buf, p, (size_t)n);
     buf[n] = 0;
@@ -1869,11 +2150,23 @@ static bool rt_stdin_read;
 static Str rt_stdin(void) {
     if (!rt_stdin_read) {
         rt_stdin_read = true;
-        Str s = NULL;
-        char buf[1 << 16];
-        size_t n;
-        while ((n = fread(buf, 1, sizeof buf, stdin)) > 0) sb_add(&s, buf, (int64_t)n);
-        if (s) s->rc = -1;
+        /* Read straight into the string, doubling its room as it fills: stdio reads requests this
+           large without its own buffer, so each byte is copied once. */
+        Str s = str_alloc(1 << 16);
+        for (;;) {
+            if (s->cap - s->len < (1 << 15)) str_reserve(&s, s->cap);
+            size_t n = fread(s->data + s->len, 1, (size_t)(s->cap - s->len), stdin);
+            if (n == 0) break;
+            s->len += (int64_t)n;
+        }
+        s->data[s->len] = 0;
+        if (s->len == 0) {
+            release_str(s);
+            s = NULL;
+        } else {
+            s->rc = -1;
+            s->ascii = rt_bytes_ascii(s->data, s->len) ? 1 : 0;
+        }
         rt_stdin_cache = s;
     }
     return rt_stdin_cache;
@@ -1969,8 +2262,7 @@ static bool rt_stdin_next_ws(Str *out) {
     }
     int64_t len = 0; /* bytes of the piece found so far, from lo */
     for (;;) {
-        int64_t j = rt_in.lo + len;
-        while (j < rt_in.hi && !rt_isspace((unsigned char)rt_in.buf[j])) j++;
+        int64_t j = rt_ws_end(rt_in.buf, rt_in.lo + len, rt_in.hi);
         len = j - rt_in.lo;
         if (j < rt_in.hi || !rt_in_fill()) break;
     }

@@ -1,0 +1,8 @@
+# a counting table of constant small size
+c=[0]*7
+for ch in "abcabcaa":c[ord(ch)-ord("a")]+=1
+c[6]=c[0]*c[1]
+print(c,c.len)
+r=[0]*16
+for i in range(16):r[i]=i*i
+print(r[15],r[-1],r)

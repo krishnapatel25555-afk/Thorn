@@ -1,0 +1,24 @@
+# Builtins walk `xs.rev` from the end; print(xs.join(sep)) prints the pieces; rev of a temporary
+# that nothing else holds reverses it in place. None of it may change a result.
+xs=["a","bb","c","dd","a"]
+ns=[3,1,4,1,5,9,2,6]
+e:[int]=[]
+print(xs.rev.join(","),ns.rev.join("+"),xs.rev.join,e.rev.join("x"))
+print(ns.rev.map{_*2},ns.rev.filter{_>2},ns.rev.sum,ns.rev.sum{_*_})
+print(ns.rev.enumerate,ns.rev.find{_==1},ns.rev.any{_>8},ns.rev.all{_>0},ns.rev.count{_==1})
+print(xs.rev.freq,xs.rev.uniq,set(xs.rev).len,xs.rev.group{_.len})
+print(ns.rev.fold(0){a,b->a*10+b},ns.rev.min{_%5},ns.rev.max{-_},e.rev.sum,e.rev.map{_+1})
+print(ns.rev.join(","))
+print(xs.join(" "))
+print(e.join(","))
+print("x y  z".split.join("-"))
+print("p,q,,r".split(",").rev.join("|"))
+print([1.5,2.0].join(","),[true,false].rev)
+a=ns.map{_+1}.rev
+b=(ns+[7]).rev
+print(a,b,ns)
+c=ns
+d=c.rev
+print(c,d)
+for w in ("one two three".split+["four"]).rev:print(w)
+print(ns.rev.rev,ns.rev[0],ns.rev.len)

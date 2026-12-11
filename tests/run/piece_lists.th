@@ -1,0 +1,16 @@
+# split, split(sep), lines, words and chars as lists, small and large (a list of 16384 or more is
+# moved to an exact-size block); the lists can then grow, shrink and be shared.
+s=""
+for i in range(20000):s+="w{i%97}{i%3==0?"é":""} "+(i%5==0?"\n":"")
+a=s.split
+b=s.split(" ")
+c=s.lines
+d=s.words
+e=s[:30000].chars
+print(a.len,b.len,c.len,d.len,e.len,a[-1],b[-2],c[-1].len,d[7],e[-3])
+a.push("x");b.pop();c[0]="z"
+f=a
+f.push("y")
+print(a.len,f.len,b.len,c[0],c[1],d[:3],e[:4],e.count("é"))
+print("".split,"".split(","),"".lines,"".words,"".chars,"a,,b".split(","),"x\ny\n".lines)
+print("é ü".chars,"ab".chars.rev,"  a  b ".split)

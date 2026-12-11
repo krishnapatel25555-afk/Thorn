@@ -1,0 +1,13 @@
+# Pieces of a string known to be ASCII are ASCII; others are measured. Lengths and indexes count
+# characters either way.
+t=stdin
+ls=t.lines
+print(ls.len,ls.map{_.len},ls.map{_.split.len})
+for l in ls:
+ for w in l.split:print(w,w.len,w[0],w[-1],w.upper)
+ for w in l.split("é"):print(w.len)
+ for w in l.words:print(w,w.len)
+a="abc def"
+for w in a.split:print(w.len,w[1:],w.rev)
+b="été ok"
+for w in b.split:print(w.len,w[1:],w.rev)

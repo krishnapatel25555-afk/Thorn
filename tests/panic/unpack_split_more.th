@@ -1,0 +1,4 @@
+# panic: expected exactly 2 items to unpack
+for l in ["a,b","a,b,"]:
+ x,y=l.split(",")
+ print(x,y)

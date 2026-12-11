@@ -1,0 +1,19 @@
+# s+=a+b appends each operand in turn; operands that read s use the general path.
+s=""
+w="word"
+f(x)=x+"!"
+for i in range(5):
+ s+=" "+w
+ s+="{i}"+f(w)+w[1]+(w+w)[2:5]
+ if i%2==0:s+=s+"|"
+ if i==3:s+="<"+s[:3]+">"
+print(s,s.len)
+c="ab"
+c+=c[0]+"x"+c
+print(c)
+e=""
+e+=""+""
+print("[{e}]",e.len)
+u="été"
+u+=" "+u[0]+"ü"
+print(u,u.len,u[-1])

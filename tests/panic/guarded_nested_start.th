@@ -1,0 +1,5 @@
+# panic: index -5 out of range (length 3)
+a=[1,2,3]
+for j in range(-5,3):
+ for k in range(j,3):a[k]=a[k]+a[k]
+print(a)

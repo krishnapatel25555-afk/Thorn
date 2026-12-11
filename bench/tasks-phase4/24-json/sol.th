@@ -1,0 +1,46 @@
+E={"n":"\n","t":"\t","r":"\r","b":chr(8),"f":chr(12)}
+K={};c=[0]*7
+sm=0;d=0;md=0;ns=0;bl=0;bi=0
+st=0;w="";wl=0;h="";q=false;nm="";sk=0
+for ch in stdin:
+ if st==1:
+  if ch=="\"":st=0;q=true
+  elif ch=="\\":st=2
+  else:w+=ch;wl+=1
+  continue
+ if st==2:
+  if ch=="u":st=3;h=""
+  else:w+=E.get(ch,ch);wl+=1;st=1
+  continue
+ if st==3:
+  h+=ch
+  if h.len==4:w+=chr(int(h,16));wl+=1;st=1
+  continue
+ if sk:sk-=1;continue
+ if nm:
+  if ch.isdigit:nm+=ch;continue
+  sm+=int(nm);nm=""
+ if ch in " \t\r\n":continue
+ if q:
+  q=false
+  if ch==":":K[w]+=1;continue
+  c[2]+=1;ns+=1
+  if wl>bl:bl=wl;bi=ns
+ if ch=="\"":st=1;w="";wl=0
+ elif ch=="{":c[0]+=1;d+=1;md=max(md,d)
+ elif ch=="[":c[1]+=1;d+=1;md=max(md,d)
+ elif ch=="}"||ch=="]":d-=1
+ elif ch=="t":c[4]+=1;sk=3
+ elif ch=="f":c[5]+=1;sk=4
+ elif ch=="n":c[6]+=1;sk=3
+ elif ch=="-"||ch.isdigit:c[3]+=1;nm=ch
+if nm:sm+=int(nm)
+if q:
+ c[2]+=1;ns+=1
+ if wl>bl:bl=wl;bi=ns
+for i,x in "objects arrays strings numbers true false null".split.enumerate:print(x,c[i])
+print("sum",sm)
+print("depth",md)
+print("keys",K.len)
+for k,n in K.items.sort{(-_[1],_[0])}[:5]:print(k,n)
+print("longest",bl,bi)

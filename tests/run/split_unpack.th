@@ -1,0 +1,37 @@
+# a,b,c=s.split(sep) writes each piece into its variable, reusing its buffer when nothing else
+# holds it: pieces kept elsewhere, map keys and the string being split must not change.
+ls=["a b c","dd  ee\tff","é ü x","g h i","1 2 3","a b c"]
+keep=[]
+m={}
+for l in ls:
+ x,y,z=l.split
+ keep.push(x)
+ m[y]=m.get(y,0)+1
+ print(x,y,z,x.len,y.len,z.len,"{z}" in m)
+print(keep,m)
+s="p,,q"
+a,b,c=s.split(",")
+print("[{a}][{b}][{c}]",a.len,b.len,c.len)
+s,t=s.split(",,")
+print(s,t)
+u="k=v"
+u,w=u.split("=")
+print(u,w)
+c1="x y"
+c1,c2=c1.split
+print(c1,c2)
+q=["one,two","three,four","one,five","longer piece here,x"]
+n={}
+for r in q:
+ f,g=r.split(",")
+ n[f]=n.get(f,"")+g
+ print(f.len,f.upper,g)
+print(n,f,g)
+h=0
+for i in range(300):
+ p,r2=("w{i%7}x"*(i%5+1)+" "+"{i}").split
+ h=(h*31+p.len*7+r2.len+ord(p[0]))%1000003
+print(h,p,r2)
+gx,gy="10 20".split
+sh()=gx+gy
+print(sh())

@@ -1,0 +1,15 @@
+# a match on a fixed-width integer becomes a switch too
+b:u8=200
+m=match b:
+ 0:"z"
+ 100:"h"
+ 200:"two hundred"
+ _:"?"
+print(m)
+c:i16=-300
+n=match c:
+ -300:"low"
+ 0|1|2:"tiny"
+ 300:"high"
+ _:"?"
+print(n)

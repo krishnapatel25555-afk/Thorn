@@ -48,7 +48,7 @@ def render(data, raw_name):
         f"{statistics.median(data['idle_busy_pct_before']):.2f}% / {statistics.median(data['idle_busy_pct_after']):.2f}%. "
         "This is one VM, not a cross-platform speed claim.",
         f"- {tools['thorn']}; {tools['rustc']}; {tools['cpp']}; Node {tools['node']}; Python {tools['python']}. "
-        f"Thorn C driver: `{tools['THORN_CC']}` (`-O2 -std=gnu11`); C++ (`-O2 -std=c++17`); "
+        f"Thorn C driver: `{tools['THORN_CC']}` (`-O2 -std=gnu11 -ffp-contract=off`); C++ (`-O2 -std=c++17`); "
         "Rust (`-C opt-level=3 --edition 2021`). Different toolchains and optimization levels are visible, not assumed equivalent.",
         f"- Start a fresh process on every sample, including Python and Node. Read the fixture outside the timer; "
         "time process startup, stdin transfer, execution and captured stdout, then check the result outside the timer. "

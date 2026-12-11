@@ -1,0 +1,6 @@
+# panic: integer overflow in +
+xs=[9223372036854775807,1,-5,3]
+p=xs.filter{_!=3}
+print("built")
+print(p.len)
+print(p.sum)

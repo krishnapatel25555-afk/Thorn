@@ -1,0 +1,15 @@
+w=stdin.split.map{int(_)}
+n=w[0];m=w[1]
+e=range(m).map{(w[4+3*_],w[2+3*_],w[3+3*_])}.sort
+p=range(n+1);z=[1]*(n+1)
+t=0;k=0;x=0
+for c,u,v in e:
+ while p[u]!=u:p[u]=p[p[u]];u=p[u]
+ while p[v]!=v:p[v]=p[p[v]];v=p[v]
+ if u==v:continue
+ if z[u]<z[v]:u,v=v,u
+ p[v]=u;z[u]+=z[v];t+=c;k+=1;x=c
+print("weight",t)
+print("edges",k)
+print("components",n-k)
+print("max",x)

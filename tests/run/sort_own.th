@@ -1,0 +1,9 @@
+# sorting a temporary sorts it in place; a variable keeps its order
+xs=[3,1,2]
+ys=xs.sort
+print(xs,ys)
+print(range(6).map{(_*7)%5}.sort,[5,4,3].sort,["b","a"].sort,[(2,"b"),(1,"z"),(2,"a")].sort)
+zs=[[2],[1]]
+print(zs.sort,zs)
+e=[]
+print(e.sort,[9].sort)

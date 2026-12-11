@@ -1,0 +1,11 @@
+products
+id,name,category,price
+P1,red pen,office,150
+P2,stapler,office,899
+P3,ball,toys,1000
+orders
+order,customer,product,qty,date
+O1,ann,P1,4,2024-01-05
+O2,bob,P3,1,2024-02-10
+O3,ann,P2,1,2024-01-30
+O4,cy,P3,2,2023-12-31

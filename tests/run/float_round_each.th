@@ -1,0 +1,6 @@
+# each float operation rounds on its own: a fused multiply-add would keep the 2**-54 that x*x drops
+n=float(stdin.trim)
+x=1.0+1.0/n
+y=1.0+2.0/n
+print(x*x-y)
+print(x*x-y==0.0)

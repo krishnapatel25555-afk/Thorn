@@ -1,0 +1,5 @@
+# panic: index 5 out of range (length 5)
+xs=[0]*5
+n=7
+for j in range(1,n,2):xs[j]=j
+print(xs)

@@ -1,0 +1,25 @@
+m(c)="{c//100}.{c%100:02}"
+l=stdin.lines
+P={};i=2
+while l[i]!="orders":
+ d,n,g,r=l[i].split(",")
+ P[d]=(n,g,int(r))
+ i+=1
+cr={};cu={};mr={};ml={};ur={};ul={};pu={}
+for x in l[i+2:]:
+ if !x:continue
+ o,u,d,s,y=x.split(",")
+ n,g,p=P[d]
+ q=int(s);v=q*p
+ cr[g]+=v;cu[g]+=q
+ mr[y[:7]]+=v;ml[y[:7]]+=1
+ ur[u]+=v;ul[u]+=1
+ pu[d]+=q
+print("categories")
+for g in cr.keys.sort{(-cr[_],_)}:print(g,m(cr[g]),cu[g])
+print("months")
+for y in mr.keys.sort:print(y,m(mr[y]),ml[y])
+print("top customers")
+for u in ur.keys.sort{(-ur[_],_)}[:5]:print(u,m(ur[u]),ul[u])
+print("top products")
+for d in pu.keys.sort{(-pu[_],_)}[:5]:print(d,pu[d],P[d][0])

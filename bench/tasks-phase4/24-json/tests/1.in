@@ -1,0 +1,2 @@
+{"name": "café", "tags": ["a", "b\n"], "n": [1, -2, {"name": null, "x": true}],
+ "deep": [[[]]], "ok": false}

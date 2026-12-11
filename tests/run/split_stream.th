@@ -1,0 +1,6 @@
+# The streamed `for w in stdin.split` loop over the same input as split_scan.
+h=0;n=0
+for w in stdin.split:
+ h=(h*131+w.len*7+ord(w[0])+ord(w[-1]))%1000000007
+ n+=1
+print(n,h)

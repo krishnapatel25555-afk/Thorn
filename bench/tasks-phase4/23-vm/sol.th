@@ -1,0 +1,39 @@
+N="push pop dup swap over add sub mul div mod lt gt eq load store jmp jz jnz call ret print halt".split
+L={};P=[]
+for l in stdin.lines:
+ l=l.trim
+ if !l||l[0]=="#":continue
+ if l.ends(":"):L[l[:-1]]=P.len
+ else:P.push(l.split)
+c=[];a=[]
+for p in P:
+ k=N.find(p[0])
+ c.push(k)
+ a.push(k==0?int(p[1]):k==13||k==14?int(p[1][1:]):k>14&&k<19?L[p[1]]:0)
+s=[];r=[0]*16;f=[];i=0;n=0
+while i<c.len:
+ k=c[i];x=a[i];i+=1;n+=1
+ match k:
+  0:s.push(x)
+  1:s.pop
+  2:s.push(s[-1])
+  3:b=s.pop;y=s.pop;s.push(b);s.push(y)
+  4:s.push(s[-2])
+  5:b=s.pop;s[-1]+=b
+  6:b=s.pop;s[-1]-=b
+  7:b=s.pop;s[-1]*=b
+  8:b=s.pop;s[-1]//=b
+  9:b=s.pop;s[-1]%=b
+  10:b=s.pop;s[-1]=s[-1]<b?1:0
+  11:b=s.pop;s[-1]=s[-1]>b?1:0
+  12:b=s.pop;s[-1]=s[-1]==b?1:0
+  13:s.push(r[x])
+  14:r[x]=s.pop
+  15:i=x
+  16:i=s.pop==0?x:i
+  17:i=s.pop!=0?x:i
+  18:f.push(i);i=x
+  19:i=f.pop
+  20:print(s.pop)
+  _:break
+print("steps",n)

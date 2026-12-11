@@ -1,0 +1,32 @@
+# map and list places whose keys are plain locals, with and without later changes to the key
+m={}
+for k in ["b","a","b","c","a","b"]:
+ m[k]+=1
+ m[k+"!"]=m[k]
+print(m)
+g={}
+for l in ["x 1","y 2","x 3"]:
+ k,v=l.split(" ")
+ g[k].push(int(v))
+print(g)
+bump(&s)=
+ s+="?"
+ 1
+h={}
+k="q"
+h[k]+=bump(&k)
+h[k]+=bump(&k)
+print(h,k)
+r={}
+k="z"
+r[k].push(bump(&k))
+print(r,k)
+best={}
+for nm,sj,sc in [("ann","x",5),("bob","x",7),("cy","y",7),("al","x",7)]:
+ if sj !in best||(-sc,nm)<best[sj]:best[sj]=(-sc,nm)
+print(best)
+pr(s)=
+ s+="."
+ (0,s)
+z="m"
+print((0,z)<(0,"n"),(1,z)==(1,"m"),(0,z)<pr(z),pr(z)==(0,"m."),(2,z)!=(2,z))

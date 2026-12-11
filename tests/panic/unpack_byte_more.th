@@ -1,0 +1,3 @@
+# panic: expected exactly 2 items to unpack
+a,b="1,2,3".split(",")
+print(a,b)

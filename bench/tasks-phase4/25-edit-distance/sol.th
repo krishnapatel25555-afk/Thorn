@@ -1,0 +1,15 @@
+ed(a,b)=
+ p=range(b.len+1)
+ for i in range(a.len):
+  c=[i+1]*(b.len+1)
+  for j in range(b.len):c[j+1]=min(min(p[j+1],c[j])+1,p[j]+(a[i]==b[j]?0:1))
+  p=c
+ p[-1]
+l=stdin.lines
+t=0
+for x in l[1:int(l[0])+1]:
+ a,b=x.split
+ d=ed(a=="-"?"":a,b=="-"?"":b)
+ t+=d
+ print(d)
+print("total",t)

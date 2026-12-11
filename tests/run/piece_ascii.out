@@ -1,0 +1,34 @@
+3 [16, 18, 20] [3, 4, 4]
+plain 5 p n PLAIN
+ascii 5 a i ASCII
+line 4 l e LINE
+16
+plain 5
+ascii 5
+line 4
+non 3 n n NON
+ascii: 6 a : ASCII:
+été 3 é é éTé
+ünï 3 ü ï üNï
+11
+1
+4
+non 3
+ascii 5
+t 1
+n 1
+mixed 5 m d MIXED
+été 3 é é éTé
+and 3 a d AND
+ascii 5 a i ASCII
+7
+1
+10
+mixed 5
+t 1
+and 3
+ascii 5
+3 bc cba
+3 ef fed
+3 té été
+2 k ko

@@ -77,7 +77,7 @@ def build(thorn: str, src: Path, v1: bool, variant: str | None, work: Path, name
         if variant != "plain":
             c.write_text(checked(["perl", str(RC_VARIANTS), variant, str(c)]), encoding="utf-8", newline="\n")
         # the command thorn's driver runs (compiler/src/driver.rs)
-        checked([*cc_argv(), "-O2", "-std=gnu11", "-w", "-o", str(out), str(c), *([] if os.name == "nt" else ["-lm"])])
+        checked([*cc_argv(), "-O2", "-std=gnu11", "-w", "-ffp-contract=off", "-o", str(out), str(c), *([] if os.name == "nt" else ["-lm"])])
     if not out.is_file():
         raise SystemExit(f"building {src} made no executable")
     return out

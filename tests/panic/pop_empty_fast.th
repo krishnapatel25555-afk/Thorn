@@ -1,0 +1,4 @@
+# panic: pop from an empty list
+a=[1]
+a.pop
+a.pop

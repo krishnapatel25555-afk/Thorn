@@ -1,0 +1,9 @@
+# A later argument that changes the list does not change the walk of `xs.rev`.
+add(&l,x)=
+ l.push(x)
+ ","
+xs=["a","b"]
+print(xs.rev.join(add(&xs,"c")))
+print(xs)
+ys=[1,2,3]
+print(ys.rev.map{_*2},ys.rev.join(add(&ys,4)),ys)

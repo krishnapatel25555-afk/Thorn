@@ -1,0 +1,22 @@
+# sort{key}[:k] keeps the stable order's first k elements: ties keep their original order.
+s=11
+xs=[]
+for i in range(500):
+ s=(s*1103515245+12345)%2147483648
+ xs.push((s%7,"w{s%13}",i))
+for k in [0,1,3,10,40,62,63,64,65,70,499,500,501,900]:
+ a=xs.sort{_[0]}[:k]
+ b=xs.sort{(-_[0],_[1])}[:k]
+ c=xs.sort{_[1]}[0:k]
+ print(k,a.len,a.map{_[2]}.sum,b.len,b.map{_[2]}.sum,c.len,c.map{_[2]}.sum)
+ if k==10:print(a,b[:4],c[:4])
+print(xs.sort{_[0]}[:5].map{_[2]})
+print(xs.sort{-_[2]}[:3])
+ws="the cat sat on the mat the end a cat".split
+print(ws.freq.items.sort{(-_[1],_[0])}[:2])
+e:[int]=[]
+print(e.sort{_}[:3],[5,4,4,3].sort{_}[:0],[2,1].sort{_}[:5])
+ky(x)=
+ print("key",x)
+ x
+print([3,1,2].sort(ky)[:1])

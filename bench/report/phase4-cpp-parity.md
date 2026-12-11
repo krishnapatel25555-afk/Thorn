@@ -1,7 +1,8 @@
 # Phase 4: at or below C++ on 12 of 22 tasks
 
-On the `phase-4/cpp-parity` branch, 12 of the 22 benchmark programs run at or below the C++
-baseline in both time and peak memory on their large inputs. On main, 3 do. No benchmark program
+On the `phase-4/cpp-parity` branch, merged into main in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30) as `cd35453`, 12 of the 22 benchmark programs run at or below the C++
+baseline in both time and peak memory on their large inputs. Main before it (`c1abad3`, called
+"main" below) ran 3 that way. No benchmark program
 changed: every gain comes from the compiler and its C runtime. Over all 22 tasks, Thorn takes
 1.21× C++'s time (geometric mean; main 1.77×) and 0.62× its peak memory (main 1.31×).
 
@@ -74,6 +75,8 @@ margin is 07-anagrams, at 0.91×.
 Each change followed a profile of the generated C and was kept only when the scorecard showed a
 gain; several that did not were dropped. The numbers are the paired measurements in each commit
 message, taken when it landed, so later changes moved them.
+Main holds them as one squashed commit; the commits named below are in
+[#30's history](https://github.com/skylarryan212-maker/Thorn/pull/30/commits) (`git fetch origin pull/30/head`).
 
 1. `af78107` **String pieces without lists.** `for` loops and one-pass builtins (`map`, `filter`,
    `freq`, `join` and others) over `lines`, `split`, `words` and `chars` walk the pieces instead

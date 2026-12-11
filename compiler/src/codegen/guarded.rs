@@ -1,5 +1,8 @@
 //! Loop versioning for the portable C backend: a proven numeric list loop runs without
 //! per-element checks when one test at entry shows the list is long enough and unshared.
+//! The outer loop may have bounds and a step known only at run time (`range(i*i,n+1,i)`):
+//! the test at entry then also checks that the step is positive, the start is not negative and
+//! the end is within the list.
 //!
 //! Prove a deliberately small language rather than trying to blacklist effects. All accesses
 //! to the single list must use bounded induction variables. Numeric scalar operations can trap,
@@ -13,6 +16,8 @@ use crate::types::{Ty, TyKind, TypeTable};
 pub(super) struct Proof {
     pub local: LocalId,
     pub length: i64,
+    /// An access uses the outer loop's variable, whose bounds the entry test must check.
+    pub dynamic: bool,
 }
 
 pub(super) fn prove(f: &TFn, t: &TypeTable, h: &TFor, b: &TBlock) -> Option<Proof> {
@@ -28,6 +33,7 @@ pub(super) fn prove(f: &TFn, t: &TypeTable, h: &TFor, b: &TBlock) -> Option<Proo
         length: 0,
         indexes: 0,
         writes: 0,
+        dynamic: false,
         budget: 256,
     };
     let TFor::Range {
@@ -39,26 +45,31 @@ pub(super) fn prove(f: &TFn, t: &TypeTable, h: &TFor, b: &TBlock) -> Option<Proo
     else {
         return None;
     };
-    // Outer bound expressions have already run before dispatch. If no proof for this counter,
-    // it can still serve as a repetition count; nested static ranges may bound every access.
-    if let Some(hi) = p.range(start, end, step.as_ref()) {
-        p.ranges.push((*var, hi));
-    }
+    // Outer bound expressions have already run before dispatch. Static bounds are proven here;
+    // others are checked at entry, so the counter is bounded either way.
+    let hi = p.range(start, end, step.as_ref());
+    p.ranges.push((*var, hi));
     p.block(b)?;
-    (p.indexes >= 3 && p.writes > 0).then_some(Proof {
+    // A loop with run-time bounds is worth versioning for one write (`s[j]=false` in a sieve);
+    // with static bounds, only for several accesses.
+    (p.writes > 0 && (p.indexes >= 3 || p.dynamic)).then_some(Proof {
         local: p.target?,
         length: p.length,
+        dynamic: p.dynamic,
     })
 }
 
 struct Scan<'a> {
     t: &'a TypeTable,
     locals: &'a [(String, Ty)],
-    ranges: Vec<(LocalId, i64)>,
+    /// Induction variables and their exclusive static end, or None for the outer loop's
+    /// variable when its bounds are checked at entry.
+    ranges: Vec<(LocalId, Option<i64>)>,
     target: Option<LocalId>,
     length: i64,
     indexes: usize,
     writes: usize,
+    dynamic: bool,
     budget: u16,
 }
 
@@ -75,13 +86,16 @@ impl Scan<'_> {
     }
     // A nonnegative lower bound plus a positive unit step and a positive constant exclusive end.
     // Addition remains checked in the emitted loop header, even if it would overflow.
+    // An induction variable counts only with static bounds: the outer loop's variable with
+    // bounds known at run time is checked at entry only when it indexes the list itself.
     fn nonnegative(&self, x: &TExpr) -> bool {
+        let bounded = |id: LocalId| self.ranges.iter().any(|(v, h)| *v == id && h.is_some());
         match &x.kind {
             TExprKind::Int(k) => *k >= 0,
-            TExprKind::Local(id) => self.ranges.iter().any(|(i, _)| i == id),
+            TExprKind::Local(id) => bounded(*id),
             TExprKind::Binary(BinOp::Add, a, b) => {
-                matches!(a.kind,TExprKind::Local(i) if self.ranges.iter().any(|(v,_)|*v==i))
-                    && matches!(b.kind,TExprKind::Int(k) if k>=0)
+                matches!(a.kind, TExprKind::Local(i) if bounded(i))
+                    && matches!(b.kind, TExprKind::Int(k) if k >= 0)
             }
             _ => false,
         }
@@ -109,7 +123,10 @@ impl Scan<'_> {
         if self.t.is_managed(*el) || *self.target.get_or_insert(id) != id {
             return None;
         }
-        self.length = self.length.max(hi);
+        match hi {
+            Some(hi) => self.length = self.length.max(hi),
+            None => self.dynamic = true,
+        }
         self.indexes += 1;
         self.writes += usize::from(write);
         Some(())
@@ -176,7 +193,7 @@ impl Scan<'_> {
                     if self.ranges.iter().any(|(v, _)| v == var) {
                         return None;
                     }
-                    self.ranges.push((*var, hi));
+                    self.ranges.push((*var, Some(hi)));
                     self.block(body)?;
                     self.ranges.pop();
                 }

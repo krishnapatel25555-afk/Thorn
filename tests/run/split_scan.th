@@ -1,0 +1,12 @@
+# split's whitespace scanner, over pieces of 1 to 69 bytes with control characters inside them and
+# every whitespace byte between them, on a string and streamed from stdin; then lines and words.
+s=stdin
+p=s.split
+h=0
+for w in p:h=(h*131+w.len*7+ord(w[0])+ord(w[-1]))%1000000007
+print(p.len,h,p[-1],p[:3].map{_.len})
+q=(s+" ").split
+print(q.len,q==p,("x\ty\x0bz\x0c\x1fw\x01 v").split.map{_.len})
+c=0
+for w in s.split:c+=w.len
+print(c,s.split.rev.join("|").len,s.lines.len)

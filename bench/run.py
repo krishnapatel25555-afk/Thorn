@@ -1,7 +1,8 @@
 """Build, run, verify and time the benchmark solutions.
 
 Every task lives in bench/tasks/NN-name/ with task.md, tests/*.in (+ *.out) and
-one solution per language: sol.py, sol.js, sol.rs, sol.cpp, sol.jelly, sol.th.
+one solution per language: sol.py, sol.js, sol.rs, sol.cpp, sol.jelly, sol.th. The larger
+Phase 4 tasks live in bench/tasks-phase4/NN-name/ the same way, with Python, Rust, C++ and Thorn.
 
 Usage:
     python bench/run.py check     [-l LANG ...] [-t TASK ...]   verify against tests/*.out
@@ -27,6 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TASKS = ROOT / "bench" / "tasks"
+PHASE4_TASKS = ROOT / "bench" / "tasks-phase4"
 PY = sys.executable
 EXE = ".exe" if os.name == "nt" else ""
 TIMEOUT_S = 180
@@ -79,7 +81,7 @@ class Outcome:
 
 
 def tasks(selected: list[str] | None) -> list[Path]:
-    all_tasks = sorted(p for p in TASKS.iterdir() if p.is_dir())
+    all_tasks = sorted(p for d in (TASKS, PHASE4_TASKS) if d.is_dir() for p in d.iterdir() if p.is_dir())
     if not selected:
         return all_tasks
     return [t for t in all_tasks if any(t.name.startswith(s) for s in selected)]
@@ -154,7 +156,8 @@ def require_large(selected: list[Path]) -> None:
     )]
     if missing:
         raise SystemExit("Missing large fixtures for " + ", ".join(missing)
-                         + "; run python bench/prepare_large.py first.")
+                         + "; run python bench/prepare_large.py first, and for bench/tasks-phase4"
+                         + " cargo run --release -p thorn-scorecard --bin gen-inputs.")
 
 
 def cmd_check(args) -> int:

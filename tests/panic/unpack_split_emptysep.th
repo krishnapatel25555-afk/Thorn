@@ -1,0 +1,4 @@
+# panic: split separator is empty
+e=""
+x,y="ab".split(e)
+print(x,y)

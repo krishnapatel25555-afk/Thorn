@@ -1,0 +1,19 @@
+# 5! and a countdown
+push 5
+store r1
+push 1
+loop:
+load r1
+mul
+load r1
+push 1
+sub
+dup
+store r1
+jnz loop
+print
+push -7
+push 2
+div
+print
+halt

@@ -1,0 +1,28 @@
+# lists made by filter or map and only measured: the same len and sum as the built lists
+n=1000
+p=range(n+1).filter{_%7==3}
+print(p.len,p.sum)
+q=range(1,20).map{_*_*_}
+print(q.sum)
+e=range(0).filter{_>0}
+print(e.len,e.sum)
+xs=[0.1,0.2,0.3,1e16,-1e16,0.7]
+f=xs.map{_*3}
+print(f.len,f.sum)
+g=xs.filter{_<1}
+print(g.sum,len(g))
+w(a)=
+ r=a.filter{_>2}.map{_*10}
+ m=r.map{_+1}
+ (m.len,m.sum,r.len)
+print(w([1,2,3,4,5]))
+for k in range(4):
+ t=range(k).map{_+k}
+ if t.len>1:print(k,t.sum)
+ else:print(k,"short",t.len)
+side(x)=
+ print("see",x)
+ x%2==1
+h=range(5).filter{side(_)}
+print("then")
+print(h.len,h.sum)

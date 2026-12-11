@@ -1,0 +1,16 @@
+# equality with one-byte literals, in expressions and match patterns
+for w in ["x","","xy","é","\"","{","X"]:
+ print(w=="x","x"==w,w!="x",w=="é",w=="\"",w!="{")
+ m=match w:
+  "x":"ex"
+  "{":"brace"
+  "\"":"quote"
+  "é":"e acute"
+  "":"empty"
+  _:"other"
+ print(m)
+n=0
+for c in "a{{b}}c\"d":
+ if c=="{"||c=="}":n+=1
+ if c=="\"":n+=10
+print(n)

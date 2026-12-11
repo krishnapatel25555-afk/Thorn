@@ -1,0 +1,19 @@
+# lower and upper change a temporary that nothing else holds in place; nothing else may see it.
+a="Hello World"
+b=(a+"!").lower
+print(a,b,(a+"x").upper.lower,a.upper,a)
+c=a+"Y"
+d=c.upper
+print(c,d)
+f()=
+ s="Ab"+"c"
+ m={s:1}
+ print(m[s])
+ s
+n={}
+n[f().lower]=1
+n[f().upper]=2
+print(n,n.get("abc",0),n.get("ABC",0),"abc" in n,"Abc" in n)
+e=("ÉtÉ Ok"+"").lower
+print(e,e.len,("été"+"!").upper)
+for w in "One TWO three".split:print((w+"").lower,(w+"").upper,w)

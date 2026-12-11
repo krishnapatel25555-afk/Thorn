@@ -13,7 +13,8 @@ static inline $E get_$K($L l, int64_t i, int line);
 static $L unique_$K($L *p, int64_t need);
 static inline $E *at_$K($L *p, int64_t i, int line);
 static inline void push_$K($L *p, $E v);
-static $E pop_$K($L *p, int line);
+static inline $E pop_$K($L *p, int line);
+static $E pop_slow_$K($L *p, int line);
 static $E popat_$K($L *p, int64_t i, int line);
 static void insert_$K($L *p, int64_t i, $E v);
 static $L concat_$K($L a, $L b);
@@ -21,6 +22,7 @@ static void extend_$K($L *p, $L b);
 static $L repeat_$K($L a, int64_t k, int line);
 static $L slice_$K($L a, bool hl, int64_t lo, bool hh, int64_t hi);
 static $L rev_$K($L a);
+static $L rev_own_$K($L a);
 static void repr_$K(Str *sb, $L a);
 static inline void str_$K(Str *sb, $L a);
 ";
@@ -73,7 +75,14 @@ static inline void push_$K($L *p, $E v) {
     if (!(l && l->rc == 1 && l->len < l->cap)) l = unique_$K(p, rt_len_add(len_$K(l), 1));
     l->data[l->len++] = v;
 }
-static $E pop_$K($L *p, int line) {
+/* A list that nothing else holds and that is not empty pops without a call (a stack machine
+   pops on most instructions). */
+static inline $E pop_$K($L *p, int line) {
+    $L l = *p;
+    if (RT_LIKELY(l && l->rc == 1 && l->len > 0)) return l->data[--l->len];
+    return pop_slow_$K(p, line);
+}
+static $E pop_slow_$K($L *p, int line) {
     if (!len_$K(*p)) rt_panic(line, \"pop from an empty list\");
     $L l = unique_$K(p, 0);
     return l->data[--l->len];
@@ -120,8 +129,15 @@ static $L repeat_$K($L a, int64_t k, int line) {
     if (k <= 0 || !n) return NULL;
     if (__builtin_mul_overflow(n, k, &t)) rt_panic(line, \"list repetition is too large\");
     $L r = alloc_$K(t);
-    for (int64_t j = 0; j < k; j++)
-        for (int64_t i = 0; i < n; i++) r->data[j * n + i] = retain_$EK(a->data[i]);
+    if (n == 1) {
+        /* `[x]*k`: the value is read once, so for plain values the fill is a memset or a vector
+           loop (a store into r could otherwise change a, as far as the C compiler knows) */
+        $E v = a->data[0];
+        for (int64_t j = 0; j < t; j++) r->data[j] = retain_$EK(v);
+    } else {
+        for (int64_t j = 0; j < k; j++)
+            for (int64_t i = 0; i < n; i++) r->data[j * n + i] = retain_$EK(a->data[i]);
+    }
     r->len = t;
     return r;
 }
@@ -141,6 +157,20 @@ static $L rev_$K($L a) {
     for (int64_t i = 0; i < n; i++) r->data[i] = retain_$EK(a->data[n - 1 - i]);
     r->len = n;
     return r;
+}
+/* rev of a list the caller hands over: one that nothing else holds is reversed in place. */
+static $L rev_own_$K($L a) {
+    if (!a || a->rc != 1) {
+        $L r = rev_$K(a);
+        release_$K(a);
+        return r;
+    }
+    for (int64_t i = 0, j = a->len - 1; i < j; i++, j--) {
+        $E t = a->data[i];
+        a->data[i] = a->data[j];
+        a->data[j] = t;
+    }
+    return a;
 }
 static void repr_$K(Str *sb, $L a) {
     sb_addc(sb, '[');
@@ -203,6 +233,7 @@ static uint64_t hash_$K($L a) {
 pub const LIST_ORD_PROTOS: &str = "\
 static int cmp_$K($L a, $L b);
 static $L sort_$K($L a);
+static $L sort_own_$K($L a);
 static $E best_$K($L a, int want_max, int line);
 static void heappush_$K($L *p, $E v);
 static $E heappop_$K($L *p, int line);
@@ -247,6 +278,20 @@ static $L sort_$K($L a) {
     rt_free(tmp);
     return r;
 }
+/* `xs.sort` of a temporary: sorted in place when nothing else holds it. Takes the reference. */
+static $L sort_own_$K($L a) {
+    int64_t n = len_$K(a);
+    if (n < 2) return a;
+    if (a->rc != 1) {
+        $L r = sort_$K(a);
+        release_$K(a);
+        return r;
+    }
+    $E *tmp = ($E *)rt_alloc(sizeof($E) * (size_t)(n / 2 + 1));
+    msort_$K(a->data, tmp, n);
+    rt_free(tmp);
+    return a;
+}
 static $E best_$K($L a, int want_max, int line) {
     int64_t n = len_$K(a);
     if (!n) rt_panic(line, want_max ? \"max of an empty list\" : \"min of an empty list\");
@@ -288,6 +333,78 @@ static $E heappop_$K($L *p, int line) {
 }
 ";
 
+/// `s.split`, `s.split(sep)`, `s.lines`, `s.words` and `s.chars` as a list, built from the same
+/// `str_next_*` walks as the runtime's builders, pushing into the list itself.
+pub const LIST_PIECES_PROTOS: &str = "\
+static $L pieces_fit_$K($L r);
+static $L pieces_ws_$K(Str s);
+static $L pieces_sep_$K(Str s, Str sep, int line);
+static $L pieces_byte_$K(Str s, char c);
+static $L pieces_line_$K(Str s);
+static $L pieces_word_$K(Str s);
+static $L pieces_char_$K(Str s);
+";
+
+pub const LIST_PIECES: &str = "\
+/* A list of 128 KiB or more moves to an exact-size block, as malloc would place it apart: its
+   growth block would otherwise stay at the top of the heap, which then shrinks and grows again
+   under every allocation after it. */
+static $L pieces_fit_$K($L r) {
+    if (r && r->cap > r->len && r->cap >= 16384) {
+        $L t = alloc_$K(r->len);
+        memcpy(t->data, r->data, sizeof(Str) * (size_t)r->len);
+        t->len = r->len;
+        rt_free(r);
+        return t;
+    }
+    return r;
+}
+static $L pieces_ws_$K(Str s) {
+    $L r = NULL;
+    int64_t i = 0;
+    Str x;
+    while (str_next_ws(s, &i, &x)) push_$K(&r, x);
+    return pieces_fit_$K(r);
+}
+static $L pieces_sep_$K(Str s, Str sep, int line) {
+    if (str_bytes(sep) == 0) rt_panic(line, \"split separator is empty\");
+    $L r = NULL;
+    int64_t i = 0;
+    Str x;
+    while (str_next_sep(s, sep, &i, &x)) push_$K(&r, x);
+    return pieces_fit_$K(r);
+}
+static $L pieces_byte_$K(Str s, char c) {
+    $L r = NULL;
+    int64_t i = 0;
+    Str x;
+    while (str_next_byte(s, c, &i, &x)) push_$K(&r, x);
+    return pieces_fit_$K(r);
+}
+static $L pieces_line_$K(Str s) {
+    $L r = NULL;
+    int64_t i = 0;
+    Str x;
+    while (str_next_line(s, &i, &x)) push_$K(&r, x);
+    return pieces_fit_$K(r);
+}
+static $L pieces_word_$K(Str s) {
+    $L r = NULL;
+    int64_t i = 0;
+    Str x;
+    while (str_next_word(s, &i, &x)) push_$K(&r, x);
+    return pieces_fit_$K(r);
+}
+static $L pieces_char_$K(Str s) {
+    /* An ASCII string has exactly one character per byte. */
+    $L r = s && s->len && s->ascii == 1 ? alloc_$K(s->len) : NULL;
+    int64_t i = 0;
+    Str x;
+    while (str_next_char(s, &i, &x)) push_$K(&r, x);
+    return pieces_fit_$K(r);
+}
+";
+
 pub const LIST_FROM_STRS: &str = "\
 static $L from_strs_$K(RtStrs v) {
     if (!v.n) { rt_free(v.p); return NULL; }
@@ -318,6 +435,27 @@ static void sortperm_$EK(const $E *keys, int64_t *perm, int64_t *tmp, int64_t n)
     int64_t i = 0, j = h, k = 0;
     while (i < h && j < n) perm[k++] = cmp_$EK(keys[perm[j]], keys[tmp[i]]) < 0 ? perm[j++] : tmp[i++];
     while (i < h) perm[k++] = tmp[i++];
+}
+/* `sort{key}[:k]`: the first min(k, n) indices of the stable order of keys[0..n) into perm, in
+   order. A short buffer of the best so far replaces sorting everything: an index enters only if its
+   key is smaller than the worst kept one, so equal keys keep their order. A large k sorts all. */
+static int64_t sorttop_$EK(const $E *keys, int64_t *perm, int64_t *tmp, int64_t n, int64_t k) {
+    if (k >= n || k > 64 || k * 8 > n) {
+        sortperm_$EK(keys, perm, tmp, n);
+        return k < n ? k : n;
+    }
+    if (k <= 0) return 0;
+    int64_t m = 0;
+    for (int64_t i = 0; i < n; i++) {
+        if (m == k && cmp_$EK(keys[i], keys[perm[k - 1]]) >= 0) continue;
+        int64_t j = m < k ? m++ : k - 1;
+        while (j > 0 && cmp_$EK(keys[i], keys[perm[j - 1]]) < 0) {
+            perm[j] = perm[j - 1];
+            j--;
+        }
+        perm[j] = i;
+    }
+    return m;
 }
 ";
 

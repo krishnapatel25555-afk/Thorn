@@ -14,6 +14,12 @@ pub struct CCompiler {
     pub argv: Vec<String>,
 }
 
+/// Flags every C build passes after the optimization level; part of the build cache key.
+/// `-ffp-contract=off` makes each float operation round on its own, as `float` (64-bit IEEE) and
+/// Rust and Python do: otherwise clang, the default C compiler on macOS, fuses `a*b+c` into one
+/// rounding on machines with fused multiply-add, so results would depend on the machine.
+const CC_FLAGS: [&str; 3] = ["-std=gnu11", "-w", "-ffp-contract=off"];
+
 impl CCompiler {
     /// `$THORN_CC` (split on spaces), else clang / gcc / cc on PATH, else Zig's bundled clang
     /// installed with `pip install ziglang`.
@@ -50,8 +56,7 @@ impl CCompiler {
         let mut cmd = Command::new(&self.argv[0]);
         cmd.args(&self.argv[1..])
             .arg(opt)
-            .arg("-std=gnu11")
-            .arg("-w")
+            .args(CC_FLAGS)
             .arg("-o")
             .arg(exe)
             .arg(c_file);
@@ -146,6 +151,7 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     let mut h = DefaultHasher::new();
     c_source.hash(&mut h);
     opt.hash(&mut h);
+    CC_FLAGS.hash(&mut h);
     cc.argv.hash(&mut h);
     let key = format!("{:016x}", h.finish());
     let dir = cache_dir()?;

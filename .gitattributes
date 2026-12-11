@@ -2,3 +2,5 @@
 *.th linguist-language=Python
 # Inputs whose carriage returns are what the test is about: keep their bytes exactly.
 tests/run/stream_*.in -text
+# Generated benchmark inputs: their JSON whitespace includes \r\n, and gen-inputs --check compares bytes.
+bench/tasks-phase4/*/tests/*.in -text

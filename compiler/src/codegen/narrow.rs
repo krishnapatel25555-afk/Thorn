@@ -31,6 +31,9 @@ pub(super) fn repeat_of(e: &TExpr) -> Option<(&TExpr, &TExpr, bool)> {
     }
 }
 
+/// Tables made with a constant count up to this stay ordinary lists.
+const SMALL: i128 = 4096;
+
 /// The locals of `f` that can be narrow tables.
 pub(super) fn narrow_locals(f: &TFn, t: &TypeTable) -> HashSet<LocalId> {
     let is_int_list = |l: usize| {
@@ -56,6 +59,7 @@ pub(super) fn narrow_locals(f: &TFn, t: &TypeTable) -> HashSet<LocalId> {
         _ => None,
     };
     let mut made = HashSet::new();
+    let mut large = HashSet::new();
     let mut bad = HashSet::new();
     // Mentions of each candidate, and how many of them are in an accepted form.
     let mut mentions: HashMap<LocalId, (usize, usize)> = HashMap::new();
@@ -66,7 +70,12 @@ pub(super) fn narrow_locals(f: &TFn, t: &TypeTable) -> HashSet<LocalId> {
         Node::Stmt(s) => match s {
             TStmt::Assign(p, v) => {
                 if let Some(l) = local_of(p) {
-                    if repeat_of(v).is_some() {
+                    if let Some((_, count, _)) = repeat_of(v) {
+                        // A table made only at small constant sizes saves no memory worth a
+                        // check per access.
+                        if !matches!(count.kind, TExprKind::Int(k) if k <= SMALL) {
+                            large.insert(l);
+                        }
                         made.insert(l);
                         accept(l, 1, &mut mentions);
                     }
@@ -157,13 +166,14 @@ pub(super) fn narrow_locals(f: &TFn, t: &TypeTable) -> HashSet<LocalId> {
         .into_iter()
         .filter(|l| {
             made.contains(l)
+                && large.contains(l)
                 && !bad.contains(l)
                 && mentions.get(l).is_some_and(|&(all, ok)| all == ok)
         })
         .collect()
 }
 
-fn bound_by(p: &TPat, out: &mut HashSet<LocalId>) {
+pub(super) fn bound_by(p: &TPat, out: &mut HashSet<LocalId>) {
     match p {
         TPat::Bind(l) => {
             out.insert(*l);

@@ -1,0 +1,18 @@
+w=stdin.split
+n=int(w[0]);k=int(w[1]);t=int(w[2])
+xs=range(n).map{float(w[3+2*_])}
+ys=range(n).map{float(w[4+2*_])}
+cx=xs[:k];cy=ys[:k];cn=[0]*k;e=0.0
+for _ in range(t):
+ sx=[0.0]*k;sy=[0.0]*k;cn=[0]*k;e=0.0
+ for i in range(n):
+  x=xs[i];y=ys[i]
+  b=0;bd=(x-cx[0])*(x-cx[0])+(y-cy[0])*(y-cy[0])
+  for j in range(1,k):
+   q=(x-cx[j])*(x-cx[j])+(y-cy[j])*(y-cy[j])
+   if q<bd:b=j;bd=q
+  sx[b]+=x;sy[b]+=y;cn[b]+=1;e+=bd
+ for j in range(k):
+  if cn[j]:cx[j]=sx[j]/cn[j];cy[j]=sy[j]/cn[j]
+for j in range(k):print("{cx[j]:.3f} {cy[j]:.3f} {cn[j]}")
+print("sse {e:.3f}")

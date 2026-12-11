@@ -5,8 +5,10 @@
 //! - `tests/panic/X.th`: a first line `# panic: msg` means exit code 101 with `msg` on standard
 //!   error; `# exit: N` means exit code N.
 //! - `tests/fail/X.th`: a first line `# error: msg` means compiling fails with `msg`.
-//! - `bench/tasks/*/sol.th`: every `tests/N.in` must produce `tests/N.out`, compared the way
-//!   `bench/run.py` compares them (ignoring trailing whitespace on lines and at the end).
+//! - `bench/tasks/*/sol.th` and `bench/tasks-phase4/*/sol.th`: every `tests/N.in` must produce
+//!   `tests/N.out`, compared the way `bench/run.py` compares them (ignoring trailing whitespace on
+//!   lines and at the end). The large inputs exist only after `bench/prepare_large.py` and, for
+//!   `bench/tasks-phase4`, `cargo run --release -p thorn-scorecard --bin gen-inputs`.
 //!
 //! Programs with expected output also run a second time, built with the runtime's debug allocator
 //! (`THORN_DEBUG_ALLOC`), which fails on any leak, double free or use of a freed object. (Large
@@ -110,10 +112,14 @@ fn cases() -> Vec<Case> {
     let mut out = Vec::new();
     dir_cases(&root.join("tests"), false, &mut out);
     dir_cases(&root.join("tests/v1"), true, &mut out);
-    let tasks = root.join("bench/tasks");
-    let mut task_dirs: Vec<PathBuf> = std::fs::read_dir(&tasks)
-        .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
-        .unwrap_or_default();
+    let mut task_dirs: Vec<PathBuf> = ["bench/tasks", "bench/tasks-phase4"]
+        .iter()
+        .flat_map(|d| {
+            std::fs::read_dir(root.join(d))
+                .map(|rd| rd.filter_map(|e| e.ok().map(|e| e.path())).collect())
+                .unwrap_or_else(|_| Vec::new())
+        })
+        .collect();
     task_dirs.sort();
     for dir in task_dirs {
         let sol = dir.join("sol.th");

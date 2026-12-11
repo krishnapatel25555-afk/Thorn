@@ -12,10 +12,10 @@ fn narrow(code: &str, v1: bool) -> bool {
 #[test]
 fn indexed_tables_are_narrow() {
     for p in [
-        "t=[0]*9\nt[3]=4\nt[3]+=1\nprint(t[3],len(t))\n",
+        "t=[0]*5000\nt[3]=4\nt[3]+=1\nprint(t[3],len(t))\n",
         "n=5\nt=[-1]*(n+1)\nt[n]=n\nprint(t[n])\n",
         "f(n)=\n c=[0]*n\n for i in range(n):c[i]=i*i\n c[n-1]\nprint(f(4))\n",
-        "t=[0]*3\nk=0\nwhile k<2:\n t=[k]*4\n k+=1\nprint(t[0])\n",
+        "t=[0]*3\nk=0\nwhile k<2:\n t=[k]*5000\n k+=1\nprint(t[0])\n",
     ] {
         assert!(narrow(p, false), "expected a narrow table: {p}");
         assert!(narrow(p, true), "expected a narrow table in v1: {p}");
@@ -38,6 +38,9 @@ fn other_uses_keep_the_list() {
         "t=[0]*3\nt[0]/=2\nprint(t[0])\n",
         "t=[0.5]*3\nt[0]=1.5\nprint(t[0])\n",
         "t=[0]*3\nt[t.pop]=1\nprint(t[0])\n",
+        // made only at small constant sizes: nothing to save
+        "t=[0]*9\nt[3]=4\nt[3]+=1\nprint(t[3],len(t))\n",
+        "t=[0]*3\nk=0\nwhile k<2:\n t=[k]*4096\n k+=1\nprint(t[0])\n",
     ] {
         assert!(!narrow(p, false), "unexpected narrow table: {p}");
     }

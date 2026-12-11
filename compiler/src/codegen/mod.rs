@@ -6,6 +6,7 @@
 //! into a slot). Temporaries are declared at the top of the function, zeroed after release, and
 //! released on every exit path, so no path leaks or double-frees.
 
+mod folds;
 mod guarded;
 mod narrow;
 mod templates;
@@ -156,6 +157,14 @@ struct Gen<'a> {
 /// one at a time by the runtime's `str_next_KIND`, each released at the end of its iteration.
 enum Seq {
     List(String, Ty),
+    /// `xs.rev`, walked from the end of `xs` instead of building the reversed copy.
+    ListRev(String, Ty),
+    /// `xs[i:j]`: the held list and the bounds `slice_bounds` gave, walked in place.
+    Slice {
+        list: String,
+        lo: String,
+        hi: String,
+    },
     Range {
         lo: String,
         hi: String,
@@ -236,6 +245,14 @@ fn appended_strings(f: &TFn, t: &TypeTable) -> HashSet<LocalId> {
     out
 }
 
+/// A one-byte string literal, as a C `char` expression: a separator the byte splitters take.
+fn byte_literal(e: &TExpr) -> Option<String> {
+    match &e.kind {
+        TExprKind::Str(s) if s.len() == 1 => Some(format!("(char){}", s.as_bytes()[0])),
+        _ => None,
+    }
+}
+
 fn string_pieces(e: &TExpr) -> Option<(&'static str, &TExpr, Option<&TExpr>)> {
     let TExprKind::Builtin(b, a) = &e.kind else {
         return None;
@@ -292,6 +309,14 @@ impl Val {
     }
 }
 
+/// The C variables holding a folded list's measures (see `folds.rs`).
+struct FoldVars {
+    len: String,
+    sum: String,
+    bad: String,
+    bad_el: String,
+}
+
 struct Fx<'f> {
     versioned: bool,
     guarded_list: Option<LocalId>,
@@ -312,10 +337,30 @@ struct Fx<'f> {
     moving: Option<LocalId>,
     /// Locals kept as narrow tables (see `narrow.rs`).
     narrow: HashSet<LocalId>,
+    /// Lists that are only measured, so never built (see `folds.rs`): the measures each needs,
+    /// the C variables holding them once its assignment has run, and the assignment being
+    /// emitted (the local, and the arguments of its `filter` or `map`).
+    folds: HashMap<LocalId, folds::Uses>,
+    fold_vars: HashMap<LocalId, FoldVars>,
+    fold_sink: Option<(LocalId, usize)>,
     /// Local strings that a statement appends to (see `appended_strings`).
     appended: HashSet<LocalId>,
     /// Loop variables that walk the characters of a string (see `char_locals`).
     char_locals: HashSet<LocalId>,
+    /// `xs.sort{key}[:k]` with a literal k: the arguments of that `sort` call, and k. The sort
+    /// keeps only its first k elements, found without sorting the rest.
+    top_k: Option<(usize, i64)>,
+    /// `print(xs.join(sep))`: the arguments of that `join` call, which prints its pieces instead
+    /// of building the string.
+    print_join: Option<usize>,
+    /// Keys of the place being walked that are plain locals may be read where they are, without
+    /// a held copy: nothing evaluated before the place is used can change a variable.
+    borrow_keys: bool,
+    /// Open `switch` statements of integer matches: the loop depth each was opened at, the label
+    /// a `break` of that loop jumps to (a C `break` would only leave the switch), and whether one
+    /// did.
+    switches: Vec<(usize, String, bool)>,
+    labels: usize,
 }
 
 impl<'a> Gen<'a> {
@@ -443,6 +488,8 @@ impl<'a> Gen<'a> {
                 if e == Ty::STR {
                     writeln!(self.protos, "static {c} from_strs_{k}(RtStrs v);").unwrap();
                     self.helpers += &fill(templates::LIST_FROM_STRS, &pairs);
+                    self.protos += &fill(templates::LIST_PIECES_PROTOS, &pairs);
+                    self.helpers += &fill(templates::LIST_PIECES, &pairs);
                 }
             }
             TyKind::Map(kt, vt) => self.emit_map(t, kt, Some(vt)),
@@ -1031,6 +1078,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         if self.sortperm_done.insert(key) {
             let (c, k) = (self.cty(key), self.key(key));
             writeln!(self.protos, "static void sortperm_{k}(const {c} *keys, int64_t *perm, int64_t *tmp, int64_t n);").unwrap();
+            writeln!(self.protos, "static int64_t sorttop_{k}(const {c} *keys, int64_t *perm, int64_t *tmp, int64_t n, int64_t k);").unwrap();
             self.helpers += &fill(
                 templates::SORT_PERM,
                 &[("$E", c.as_str()), ("$EK", k.as_str())],
@@ -1263,8 +1311,16 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 .collect(),
             moving: None,
             narrow: narrow::narrow_locals(f, &self.t),
+            folds: folds::fold_locals(f, &self.t),
+            fold_vars: HashMap::new(),
+            fold_sink: None,
             appended: appended_strings(f, &self.t),
             char_locals: char_locals(f),
+            top_k: None,
+            print_join: None,
+            borrow_keys: false,
+            switches: Vec::new(),
+            labels: 0,
         };
         for (i, (_, ty)) in f.locals.iter().enumerate() {
             let i = i as LocalId;
@@ -1335,9 +1391,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     /// Emit a block's statements; returns its trailing value expression (not yet taken).
     fn block_stmts(&mut self, fx: &mut Fx<'a>, b: &'a TBlock) -> Option<Val> {
-        for s in &b.stmts {
-            self.stmt(fx, s);
-        }
+        self.stmts(fx, &b.stmts);
         b.value.as_ref().map(|v| {
             if self.is_void(v.ty) {
                 fx.frames.push(vec![]);
@@ -1386,6 +1440,148 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     // ============================================================ statements
 
+    fn stmts(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) {
+        let mut i = 0;
+        while i < ss.len() {
+            if let Some(n) = self.split_unpack(fx, &ss[i..]) {
+                i += n;
+                continue;
+            }
+            self.stmt(fx, &ss[i]);
+            i += 1;
+        }
+    }
+
+    /// `a,b,c=s.split(sep)` on local strings, which the checker lowers to `t=s.split(sep)`,
+    /// `if t.len!=3: panic(...)` and `a=t[0]` ...: each piece goes straight into its variable,
+    /// reusing the variable's buffer when nothing else holds it, and no list is built. Returns
+    /// how many statements it replaced.
+    fn split_unpack(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) -> Option<usize> {
+        let TStmt::Assign(
+            TPlace {
+                kind: TPlaceKind::Local(tmp),
+                ..
+            },
+            value,
+        ) = ss.first()?
+        else {
+            return None;
+        };
+        let (src, sep) = match &value.kind {
+            TExprKind::Builtin(Builtin::Split, a) => (&a[0], None),
+            TExprKind::Builtin(Builtin::SplitSep, a) => (&a[0], Some(&a[1])),
+            _ => return None,
+        };
+        let TStmt::If(arms, None) = ss.get(1)? else {
+            return None;
+        };
+        let [(cond, body)] = arms.as_slice() else {
+            return None;
+        };
+        let is_tmp = |e: &TExpr| matches!(e.kind, TExprKind::Local(x) if x == *tmp);
+        let TExprKind::Binary(BinOp::Ne, len, want) = &cond.kind else {
+            return None;
+        };
+        let n = match (&len.kind, &want.kind) {
+            (TExprKind::Builtin(Builtin::Len, la), TExprKind::Int(n)) if is_tmp(&la[0]) => {
+                usize::try_from(*n).ok()?
+            }
+            _ => return None,
+        };
+        let ([fail @ TStmt::Expr(f)], None) = (body.stmts.as_slice(), &body.value) else {
+            return None;
+        };
+        if !matches!(&f.kind, TExprKind::Builtin(Builtin::Panic, pa) if matches!(pa[0].kind, TExprKind::Str(_)))
+        {
+            return None;
+        }
+        let mut targets: Vec<LocalId> = Vec::with_capacity(n);
+        for (k, st) in ss.get(2..2 + n)?.iter().enumerate() {
+            let TStmt::Assign(
+                TPlace {
+                    kind: TPlaceKind::Local(t),
+                    ..
+                },
+                get,
+            ) = st
+            else {
+                return None;
+            };
+            let TExprKind::Index(b, idx) = &get.kind else {
+                return None;
+            };
+            let at_k = matches!(idx.kind, TExprKind::Int(j) if j == k as i128);
+            if !is_tmp(b)
+                || !at_k
+                || *t == *tmp
+                || targets.contains(t)
+                || fx.inout.contains(t)
+                || self.kind(fx.f.locals[*t as usize].1) != TyKind::Str
+            {
+                return None;
+            }
+            targets.push(*t);
+        }
+        // The hidden list is read nowhere else.
+        let mut uses = 0;
+        visit_block(&fx.f.body, &mut |nd| match nd {
+            Node::Expr(e) if is_tmp(e) => uses += 1,
+            Node::Place(p) if matches!(p.kind, TPlaceKind::Local(x) if x == *tmp) => uses += 1,
+            _ => {}
+        });
+        if uses != n + 2 {
+            return None;
+        }
+        let line = self.line(value.span);
+        fx.frames.push(vec![]);
+        // Held, so that writing a piece into a target cannot change the string being split. A
+        // local that is no target needs no hold: a piece is written into a target's buffer only
+        // when nothing else holds it, so never into the string the local holds.
+        let sv = self.expr(fx, src);
+        let sv = match src.kind {
+            TExprKind::Local(l) if !targets.contains(&l) => sv,
+            _ => self.hold(fx, sv, Ty::STR),
+        };
+        let byte = sep.and_then(byte_literal);
+        let sepv = match (sep, &byte) {
+            (Some(e), None) => {
+                let v = self.expr(fx, e);
+                Some(self.hold(fx, v, Ty::STR).c)
+            }
+            _ => None,
+        };
+        if let Some(sp) = &sepv {
+            fx.line(&format!(
+                "if (str_bytes({sp}) == 0) rt_panic({line}, \"split separator is empty\");"
+            ));
+        }
+        let pos = fx.tmp_plain("int64_t".into());
+        fx.line(&format!("{pos} = 0;"));
+        let calls: Vec<String> = targets
+            .iter()
+            .map(|t| match (&sepv, &byte) {
+                (_, Some(c)) => {
+                    format!("str_next_byte_into({}, {c}, &{pos}, &{})", sv.c, fx.lv(*t))
+                }
+                (None, None) => format!("str_next_ws_into({}, &{pos}, &{})", sv.c, fx.lv(*t)),
+                (Some(sp), None) => {
+                    format!("str_next_sep_into({}, {sp}, &{pos}, &{})", sv.c, fx.lv(*t))
+                }
+            })
+            .collect();
+        let more = match sep {
+            None => format!("str_more_ws({}, {pos})", sv.c),
+            Some(_) => format!("{pos} >= 0"),
+        };
+        fx.line(&format!("if (!({}) || {more}) {{", calls.join(" && ")));
+        fx.indent += 1;
+        self.stmt(fx, fail);
+        fx.indent -= 1;
+        fx.line("}");
+        self.pop_frame(fx);
+        Some(n + 2)
+    }
+
     fn stmt(&mut self, fx: &mut Fx<'a>, s: &'a TStmt) {
         fx.frames.push(vec![]);
         match s {
@@ -1393,7 +1589,30 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 let v = self.expr(fx, e);
                 fx.discard(v);
             }
-            TStmt::Assign(place, value) => self.assign(fx, place, value),
+            TStmt::Assign(place, value) => match (&place.kind, &value.kind) {
+                (TPlaceKind::Local(l), TExprKind::Builtin(_, args))
+                    if fx.folds.contains_key(l) && folds::foldable(value) =>
+                {
+                    let l = *l;
+                    if !fx.fold_vars.contains_key(&l) {
+                        let st = fx.folds[&l].sum.unwrap_or(Ty::INT);
+                        let v = FoldVars {
+                            len: fx.tmp_plain("int64_t".into()),
+                            sum: fx.tmp_plain(self.cty(st)),
+                            bad: fx.tmp_plain("bool".into()),
+                            bad_el: fx.tmp_plain(self.cty(st)),
+                        };
+                        fx.fold_vars.insert(l, v);
+                    }
+                    fx.fold_sink = Some((l, args.as_ptr() as usize));
+                    self.assign(fx, place, value);
+                    // Not emitted through the sink: the list was built, and its uses read it.
+                    if fx.fold_sink.take().is_some() {
+                        fx.fold_vars.remove(&l);
+                    }
+                }
+                _ => self.assign(fx, place, value),
+            },
             TStmt::Compound(place, op, value) => self.compound(fx, place, *op, value),
             TStmt::If(arms, els) => self.if_stmt(fx, arms, els.as_ref(), None),
             TStmt::While(cond, body) => {
@@ -1406,9 +1625,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 self.pop_frame(fx);
                 fx.line(&format!("if (!{cv}) break;"));
                 fx.loops.push(fx.frames.len());
-                for st in &body.stmts {
-                    self.stmt(fx, st);
-                }
+                self.stmts(fx, &body.stmts);
                 fx.loops.pop();
                 fx.indent -= 1;
                 fx.line("}");
@@ -1427,11 +1644,20 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         self.key(*t)
                     ));
                 }
-                fx.line(if matches!(s, TStmt::Break) {
-                    "break;"
-                } else {
-                    "continue;"
-                });
+                let level = fx.loops.len();
+                let switch = fx.switches.iter_mut().find(|sw| sw.0 == level);
+                match switch {
+                    Some(sw) if matches!(s, TStmt::Break) => {
+                        sw.2 = true;
+                        let jump = format!("goto {};", sw.1);
+                        fx.line(&jump);
+                    }
+                    _ => fx.line(if matches!(s, TStmt::Break) {
+                        "break;"
+                    } else {
+                        "continue;"
+                    }),
+                }
             }
             TStmt::Return(value) => {
                 let rv = match value {
@@ -1536,7 +1762,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         fx.moving = None;
         // place_ptr evaluates every key in order. Keep v in its frame until all keys have
         // completed: an error or loop exit in a key still has to clean it up.
+        fx.borrow_keys = !place_mutates(place);
         let p = self.place_ptr(fx, place);
+        fx.borrow_keys = false;
         self.store_at(fx, &p, v, place.ty);
     }
 
@@ -1674,6 +1902,36 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.line(&format!("rt_ch_add(&{s}, {c});"));
                 true
             }
+            // `s+=a+b`: every operand is evaluated, in order, then each is appended; the
+            // concatenation is never built.
+            TExprKind::Binary(BinOp::Add, ..) => {
+                let mut leaves = Vec::new();
+                let mut stack = vec![value];
+                while let Some(e) = stack.pop() {
+                    match &e.kind {
+                        TExprKind::Binary(BinOp::Add, a, b) if self.kind(e.ty) == TyKind::Str => {
+                            stack.push(b);
+                            stack.push(a);
+                        }
+                        _ => leaves.push(e),
+                    }
+                }
+                if !leaves.iter().all(|e| plain_operand(e)) {
+                    return false;
+                }
+                let vals: Vec<String> = leaves
+                    .iter()
+                    .map(|e| {
+                        let v = self.expr(fx, e);
+                        self.stable(fx, v, e.ty).c
+                    })
+                    .collect();
+                let s = fx.lv(l);
+                for v in vals {
+                    fx.line(&format!("str_append(&{s}, {v});"));
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -1714,7 +1972,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         // A map slot is created by a write, not by reading its default. The RHS can
         // observe the map, or leave before the write (e.g. a recovery that continues).
         let defer_write = contains_mutation(value) || (!is_pure(value) && self.has_map_slot(place));
+        fx.borrow_keys = !place_mutates(place) && !contains_mutation(value);
         let (pp, read) = self.place_access(fx, place, defer_write);
+        fx.borrow_keys = false;
         let old = read.map(|v| self.hold(fx, Val::b(v), place.ty));
         let p = match &old {
             Some(v) => format!("(&{})", v.c),
@@ -1834,7 +2094,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     fx.line(&format!("(void)({prior});"));
                 }
                 let value = if read { value } else { None };
-                let i = self.owned_tmp(fx, idx);
+                let i = match idx.kind {
+                    TExprKind::Local(_) if fx.borrow_keys => self.expr(fx, idx).c,
+                    _ => self.owned_tmp(fx, idx),
+                };
                 if let TPlaceKind::Local(id) = base.kind {
                     if fx.guarded_list == Some(id) {
                         let list = fx.lv(id);
@@ -1892,9 +2155,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     /// Emit a branch body; when `result` is set, move the body's value into it.
     fn branch(&mut self, fx: &mut Fx<'a>, b: &'a TBlock, result: Option<(&str, Ty)>) {
-        for s in &b.stmts {
-            self.stmt(fx, s);
-        }
+        self.stmts(fx, &b.stmts);
         if let Some(v) = &b.value {
             fx.frames.push(vec![]);
             let val = self.expr(fx, v);
@@ -1960,7 +2221,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 };
                 if let Some(p) = proof {
                     let list = fx.lv(p.local);
-                    fx.line(&format!("/* guarded list loop */ if ({list} && {list}->rc == 1 && {list}->len >= INT64_C({})) {{",p.length));
+                    // Run-time bounds: every value of the counter is in [start, end), within the list.
+                    let dynamic = if p.dynamic {
+                        format!(" && {st} > 0 && {i} >= 0 && {hi} <= {list}->len")
+                    } else {
+                        String::new()
+                    };
+                    fx.line(&format!("/* guarded list loop */ if ({list} && {list}->rc == 1 && {list}->len >= INT64_C({}){dynamic}) {{",p.length));
                     fx.indent += 1;
                     fx.versioned = true;
                     fx.guarded_list = Some(p.local);
@@ -2024,6 +2291,63 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 ));
                 let v = lname(fx, *var);
                 fx.line(&format!("release_str({v}); {v} = {piece};"));
+                self.loop_body(fx, body);
+            }
+            TFor::List { vars, list } if self.list_parts(list).is_some() => {
+                // `for x in xs[1:]+[y]`: one loop over the parts in place, without building the
+                // slice or the concatenation. Each part is held and its bounds fixed in source
+                // order, where building it would have read them.
+                let parts = self.list_parts(list).unwrap();
+                let TyKind::List(elem) = self.kind(list.ty) else {
+                    unreachable!()
+                };
+                let k = self.key(list.ty);
+                let mut held: Vec<(String, String, String)> = Vec::new();
+                for p in parts {
+                    if let Some(Seq::Slice { list, lo, hi }) = self.slice_in_place(fx, p) {
+                        held.push((list, lo, hi));
+                    } else {
+                        let src = self.owned_tmp(fx, p);
+                        held.push((src.clone(), "0".into(), format!("len_{k}({src})")));
+                    }
+                }
+                // ends[j]: where part j stops in the combined walk
+                let mut ends: Vec<String> = Vec::new();
+                for (j, (_, lo, hi)) in held.iter().enumerate() {
+                    let e = fx.tmp_plain("int64_t".into());
+                    match j {
+                        0 => fx.line(&format!("{e} = {hi} - {lo};")),
+                        _ => fx.line(&format!("{e} = {} + ({hi} - {lo});", ends[j - 1])),
+                    }
+                    ends.push(e);
+                }
+                let i = fx.tmp_plain("int64_t".into());
+                fx.line(&format!(
+                    "for ({i} = 0; {i} < {}; {i}++) {{",
+                    ends.last().unwrap()
+                ));
+                fx.indent += 1;
+                let el = if held.len() == 1 {
+                    let (src, lo, _) = &held[0];
+                    format!("{src}->data[{lo} + {i}]")
+                } else {
+                    let p = fx.tmp_plain(format!("{} *", self.cty(elem)));
+                    let mut code = String::new();
+                    for (j, (src, lo, _)) in held.iter().enumerate() {
+                        let at = match j {
+                            0 => format!("&{src}->data[{lo} + {i}]"),
+                            _ => format!("&{src}->data[{lo} + {i} - {}]", ends[j - 1]),
+                        };
+                        if j + 1 < held.len() {
+                            code += &format!("{i} < {} ? {at} : ", ends[j]);
+                        } else {
+                            code += &at;
+                        }
+                    }
+                    fx.line(&format!("{p} = {code};"));
+                    format!("(*{p})")
+                };
+                self.bind_vars(fx, vars, &el, elem);
                 self.loop_body(fx, body);
             }
             TFor::List { vars, list } => {
@@ -2092,9 +2416,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     fn loop_body(&mut self, fx: &mut Fx<'a>, body: &'a TBlock) {
         fx.loops.push(fx.frames.len());
-        for st in &body.stmts {
-            self.stmt(fx, st);
-        }
+        self.stmts(fx, &body.stmts);
         fx.loops.pop();
         fx.indent -= 1;
         fx.line("}");
@@ -2294,6 +2616,51 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     // ============================================================ expressions
 
     /// The checked `+` of an integer type, or None for float types.
+    /// The folded local whose assignment emits the `filter` or `map` with these arguments.
+    fn fold_sink_for(&self, fx: &Fx<'a>, args: &[TExpr]) -> Option<LocalId> {
+        match fx.fold_sink {
+            Some((l, at)) if at == args.as_ptr() as usize => Some(l),
+            _ => None,
+        }
+    }
+
+    /// Reset a folded list's measures before the loop that would build it.
+    fn fold_start(&self, fx: &mut Fx<'a>, l: LocalId) {
+        let v = &fx.fold_vars[&l];
+        let line = format!(
+            "/* folded list */ {} = 0; {} = 0; {} = false;",
+            v.len, v.sum, v.bad
+        );
+        fx.line(&line);
+    }
+
+    /// Count and add one element of a folded list, `el`: added in the type of `l.sum` and
+    /// checked as `sum` checks, the first addition that would overflow is kept for the `sum` that
+    /// reads it.
+    fn fold_step(&self, fx: &mut Fx<'a>, l: LocalId, el: &str) {
+        let v = &fx.fold_vars[&l];
+        let uses = fx.folds[&l];
+        let mut code = String::new();
+        if uses.len {
+            write!(code, "{}++;", v.len).unwrap();
+        }
+        if let Some(st) = uses.sum {
+            let ct = self.cty(st);
+            match self.checked_add(st) {
+                Some(_) => write!(
+                    code,
+                    " {{ {ct} e = ({ct})({el}), s; if (!{bad}) {{ if (__builtin_add_overflow({sum}, e, &s)) {{ {bad} = true; {be} = e; }} else {sum} = s; }} }}",
+                    bad = v.bad,
+                    sum = v.sum,
+                    be = v.bad_el
+                )
+                .unwrap(),
+                None => write!(code, " {} += ({ct})({el});", v.sum).unwrap(),
+            }
+        }
+        fx.line(code.trim_start());
+    }
+
     fn checked_add(&self, ty: Ty) -> Option<String> {
         match self.kind(ty) {
             TyKind::Int => Some("rt_add".into()),
@@ -2644,6 +3011,25 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 }
             }
             TExprKind::Slice(base, lo, hi) => {
+                // `xs.sort{key}[:k]`: the sort yields its first k elements itself, in the stable
+                // order, without sorting the others (see `sorttop` in templates.rs).
+                if let (TExprKind::Builtin(Builtin::SortBy(_), args), Some(k)) = (
+                    &base.kind,
+                    hi.as_deref().and_then(|h| match h.kind {
+                        TExprKind::Int(k) if k >= 0 => i64::try_from(k).ok(),
+                        _ => None,
+                    }),
+                ) {
+                    if lo
+                        .as_deref()
+                        .is_none_or(|l| matches!(l.kind, TExprKind::Int(0)))
+                    {
+                        fx.top_k = Some((args.as_ptr() as usize, k));
+                        let v = self.expr(fx, base);
+                        fx.top_k = None;
+                        return v;
+                    }
+                }
                 let b =
                     self.operand_before(fx, base, lo.as_deref().into_iter().chain(hi.as_deref()));
                 let l = lo
@@ -3273,6 +3659,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         Some(Val::b(t))
     }
 
+    /// A tuple literal whose parts are borrowed, in a plain temporary: evaluated here, in order,
+    /// and valid until the parts' own temporaries are released at the end of the scope.
+    fn borrowed_tuple(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
+        let TExprKind::Tuple(items) = &e.kind else {
+            unreachable!("a tuple literal")
+        };
+        let parts: Vec<String> = self.operands(fx, items).into_iter().map(|v| v.c).collect();
+        let t = fx.tmp_plain(self.cty(e.ty));
+        fx.line(&format!(
+            "{t} = (({}){{{}}});",
+            self.cty(e.ty),
+            parts.join(", ")
+        ));
+        Val::b(t)
+    }
+
     fn binary(
         &mut self,
         fx: &mut Fx<'a>,
@@ -3290,6 +3692,49 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
         let unsigned_shift =
             matches!(op, Shl | Shr | WShl) && self.kind(b.ty) == TyKind::Num(Num::U64);
+        // A tuple built only to be compared (`(-v,n)<best`) borrows its parts: it is read once and
+        // dropped, so its strings and lists need no counts. The left one only when the right
+        // operand cannot change a variable the borrowed parts come from.
+        let compared = matches!(op, Eq | Ne | Lt | Gt | Le | Ge);
+        let borrowed = |e: &TExpr| compared && matches!(e.kind, TExprKind::Tuple(_));
+        if borrowed(a) && !contains_mutation(b) || borrowed(b) {
+            let x = if borrowed(a) && !contains_mutation(b) {
+                self.borrowed_tuple(fx, a)
+            } else {
+                let v = self.operand_before(fx, a, std::slice::from_ref(b));
+                self.stable(fx, v, a.ty)
+            };
+            let y = if borrowed(b) {
+                self.borrowed_tuple(fx, b)
+            } else {
+                self.expr(fx, b)
+            };
+            let ak = self.key(a.ty);
+            return Val::b(match op {
+                Eq => format!("eq_{ak}({}, {})", x.c, y.c),
+                Ne => format!("(!eq_{ak}({}, {}))", x.c, y.c),
+                _ => format!("(cmp_{ak}({}, {}) {} 0)", x.c, y.c, op.symbol()),
+            });
+        }
+        // A string against a one-byte ASCII literal: one length and one byte compared.
+        if matches!(op, Eq | Ne) && self.kind(a.ty) == TyKind::Str {
+            let byte = |e: &TExpr| match &e.kind {
+                TExprKind::Str(l) if l.len() == 1 && l.as_bytes()[0] < 0x80 => {
+                    Some(l.as_bytes()[0])
+                }
+                _ => None,
+            };
+            if let Some(c) = byte(b) {
+                let x = self.expr(fx, a).c;
+                let not = if op == Ne { "!" } else { "" };
+                return Val::b(format!("{not}rt_str_is_byte({x}, {c})"));
+            }
+            if let Some(c) = byte(a) {
+                let y = self.expr(fx, b).c;
+                let not = if op == Ne { "!" } else { "" };
+                return Val::b(format!("{not}rt_str_is_byte({y}, {c})"));
+            }
+        }
         let x = self.operand_before(fx, a, std::slice::from_ref(b));
         // The generated unsigned-count check can trap: evaluate a deferred left operand first.
         let x = if unsigned_shift {
@@ -3458,6 +3903,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             fx.line(&format!("{t} = {};", v.c));
             t
         };
+        if let Some(cases) = self.switch_cases(scrut.ty, arms) {
+            self.match_switch(fx, &s, scrut.ty, arms, cases, result);
+            return;
+        }
         let mut closes = 0;
         for arm in arms {
             let test = self.pat_test(&arm.pat, &s, scrut.ty);
@@ -3477,11 +3926,90 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    /// A match on an integer whose arms are literals or alternatives of literals, ending with a
+    /// catch-all (`_` or a name), and with at least three distinct values: each arm's values not
+    /// claimed by an earlier arm (an arm left without any never runs), and None for the catch-all,
+    /// after which no arm runs. None when the match is not of that form.
+    fn switch_cases(&self, ty: Ty, arms: &[TArm]) -> Option<Vec<Option<Vec<i128>>>> {
+        if !matches!(self.kind(ty), TyKind::Int)
+            && !matches!(self.kind(ty), TyKind::Num(n) if n != Num::F32)
+        {
+            return None;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for arm in arms {
+            let values = match &arm.pat {
+                TPat::Int(n) => vec![*n],
+                TPat::Or(ps) => ps
+                    .iter()
+                    .map(|p| match p {
+                        TPat::Int(n) => Some(*n),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<i128>>>()?,
+                TPat::Wild | TPat::Bind(_) => {
+                    out.push(None);
+                    break;
+                }
+                _ => return None,
+            };
+            out.push(Some(
+                values.into_iter().filter(|v| seen.insert(*v)).collect(),
+            ));
+        }
+        (seen.len() >= 3 && matches!(out.last(), Some(None))).then_some(out)
+    }
+
+    /// An integer match as a C `switch`, which the C compiler can turn into a jump table. A
+    /// `break` of the enclosing loop from an arm jumps past the switch to a C `break`.
+    fn match_switch(
+        &mut self,
+        fx: &mut Fx<'a>,
+        s: &str,
+        ty: Ty,
+        arms: &'a [TArm],
+        cases: Vec<Option<Vec<i128>>>,
+        result: Option<(&str, Ty)>,
+    ) {
+        fx.labels += 1;
+        let label = format!("brk{}", fx.labels);
+        fx.switches.push((fx.loops.len(), label, false));
+        fx.line(&format!("switch ({s}) {{"));
+        for (arm, values) in arms.iter().zip(cases) {
+            match values {
+                Some(vs) if vs.is_empty() => continue,
+                Some(vs) => {
+                    for v in vs {
+                        let c = self.int_lit(v, ty);
+                        fx.line(&format!("case {c}:"));
+                    }
+                }
+                None => fx.line("default:"),
+            }
+            fx.line("{");
+            fx.indent += 1;
+            self.pat_bind(fx, &arm.pat, s, ty);
+            self.branch(fx, &arm.body, result);
+            fx.line("break;");
+            fx.indent -= 1;
+            fx.line("}");
+        }
+        fx.line("}");
+        let (_, label, used) = fx.switches.pop().expect("pushed above");
+        if used {
+            fx.line(&format!("if (0) {{ {label}: break; }}"));
+        }
+    }
+
     fn pat_test(&mut self, p: &TPat, path: &str, ty: Ty) -> String {
         match p {
             TPat::Wild | TPat::Bind(_) => "1".into(),
             TPat::Int(n) => format!("({path} == {})", self.int_lit(*n, ty)),
             TPat::Bool(b) => format!("({path} == {b})"),
+            TPat::Str(s) if s.len() == 1 && s.as_bytes()[0] < 0x80 => {
+                format!("rt_str_is_byte({path}, {})", s.as_bytes()[0])
+            }
             TPat::Str(s) => {
                 let l = self.lit(s);
                 format!("str_eq({path}, {l})")
@@ -3607,7 +4135,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     /// The number of items in a sequence, as a C expression.
     fn seq_len(&self, seq: &Seq) -> String {
         match seq {
-            Seq::List(c, ty) => format!("len_{}({c})", self.key(*ty)),
+            Seq::List(c, ty) | Seq::ListRev(c, ty) => format!("len_{}({c})", self.key(*ty)),
+            Seq::Slice { lo, hi, .. } => format!("({hi} - {lo})"),
             Seq::Range { lo, hi, step } => format!("rt_range_len({lo}, {hi}, {step})"),
             Seq::Pieces { .. } => {
                 unreachable!("pieces are walked only by builtins that need no length")
@@ -3625,6 +4154,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     self.key(*ty)
                 ));
                 format!("{c}->data[{i}]")
+            }
+            Seq::ListRev(c, ty) => {
+                let k = self.key(*ty);
+                fx.line(&format!("for ({i} = 0; {i} < len_{k}({c}); {i}++) {{"));
+                format!("{c}->data[len_{k}({c}) - 1 - {i}]")
+            }
+            Seq::Slice { list, lo, hi } => {
+                fx.line(&format!("for ({i} = 0; {i} < {hi} - {lo}; {i}++) {{"));
+                format!("{list}->data[{lo} + {i}]")
             }
             Seq::Range { lo, hi, step } => {
                 let v = fx.tmp_plain("int64_t".into());
@@ -3671,6 +4209,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Seq {
         let src = self.owned_tmp(fx, s);
+        if let Some(c) = sep.and_then(byte_literal) {
+            return Seq::Pieces {
+                kind: "byte",
+                src,
+                sep: Some(c),
+            };
+        }
         let sep = sep.map(|x| {
             let v = self.owned_tmp(fx, x);
             fx.line(&format!(
@@ -3716,6 +4261,27 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             }
             return Some(self.open_pieces(fx, kind, s, sep, line));
         }
+        // `xs.rev`: walked from the end. Min and max by key return an element by its position in
+        // the list they walk, so they keep the copy.
+        if let TExprKind::Builtin(B::Rev, rargs) = &arg.kind {
+            if matches!(self.kind(rargs[0].ty), TyKind::List(_))
+                && !matches!(b, B::MinBy(_) | B::MaxBy(_))
+            {
+                // Held like a materialized `rev` would be: later operands cannot change it.
+                let v = self.expr(fx, &rargs[0]);
+                let v = self.hold(fx, v, rargs[0].ty);
+                return Some(Seq::ListRev(v.c, rargs[0].ty));
+            }
+            return None;
+        }
+        // `xs[i:j]`: walked in place. Min and max by key return an element by its position, so
+        // they keep the copy, as does the first-k sort (`sorttop`) of `xs.sort{key}[:k]`.
+        if let TExprKind::Slice(..) = &arg.kind {
+            if matches!(b, B::MinBy(_) | B::MaxBy(_)) {
+                return None;
+            }
+            return self.slice_in_place(fx, arg);
+        }
         let TExprKind::Builtin(B::Range, rargs) = &arg.kind else {
             return None;
         };
@@ -3734,6 +4300,70 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             ));
         }
         Some(Seq::Range { lo, hi, step })
+    }
+
+    /// A list slice to walk without copying it: the list is held, as the copy would have been,
+    /// so later code cannot change what the walk sees, and the bounds are computed now, where the
+    /// copy would have been made. None for strings and for the first-k sort.
+    fn slice_in_place(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Option<Seq> {
+        let TExprKind::Slice(base, lo, hi) = &e.kind else {
+            return None;
+        };
+        if !matches!(self.kind(base.ty), TyKind::List(_))
+            || matches!(base.kind, TExprKind::Builtin(Builtin::SortBy(_), _))
+        {
+            return None;
+        }
+        let b = self.operand_before(fx, base, lo.as_deref().into_iter().chain(hi.as_deref()));
+        let b = self.hold(fx, b, base.ty);
+        let l = lo
+            .as_deref()
+            .map(|x| self.operand_before(fx, x, hi.as_deref()).c);
+        let h = hi.as_deref().map(|x| self.expr(fx, x).c);
+        let (a, z) = (
+            fx.tmp_plain("int64_t".into()),
+            fx.tmp_plain("int64_t".into()),
+        );
+        fx.line(&format!(
+            "slice_bounds(len_{}({}), {}, {}, {}, {}, &{a}, &{z});",
+            self.key(base.ty),
+            b.c,
+            l.is_some(),
+            l.as_deref().unwrap_or("0"),
+            h.is_some(),
+            h.as_deref().unwrap_or("0")
+        ));
+        Some(Seq::Slice {
+            list: b.c,
+            lo: a,
+            hi: z,
+        })
+    }
+
+    /// The parts of a list `for` can walk in place: `a+b+...` (lists concatenated) and slices
+    /// `xs[i:j]`, left to right. None when there is nothing to save (one part that is no slice).
+    fn list_parts<'e>(&self, e: &'e TExpr) -> Option<Vec<&'e TExpr>> {
+        fn flatten<'e>(this: &Gen<'_>, e: &'e TExpr, out: &mut Vec<&'e TExpr>) {
+            match &e.kind {
+                TExprKind::Binary(BinOp::Add, a, b)
+                    if matches!(this.kind(e.ty), TyKind::List(_)) =>
+                {
+                    flatten(this, a, out);
+                    flatten(this, b, out);
+                }
+                _ => out.push(e),
+            }
+        }
+        let mut parts = Vec::new();
+        flatten(self, e, &mut parts);
+        let in_place = |p: &TExpr| match &p.kind {
+            TExprKind::Slice(base, ..) => {
+                matches!(self.kind(base.ty), TyKind::List(_))
+                    && !matches!(base.kind, TExprKind::Builtin(Builtin::SortBy(_), _))
+            }
+            _ => false,
+        };
+        (parts.len() > 1 || in_place(parts[0])).then_some(parts)
     }
 
     fn close_loop(&mut self, fx: &mut Fx<'a>) {
@@ -3814,6 +4444,43 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         use Builtin as B;
         if let Some(v) = self.char_builtin(fx, b, args, line) {
             return v;
+        }
+        // `len(l)` and `l.sum` of a list that was folded instead of built (see `folds.rs`).
+        if let (
+            B::Len | B::Sum,
+            [TExpr {
+                kind: TExprKind::Local(l),
+                ..
+            }],
+        ) = (b, args)
+        {
+            if let Some(v) = fx.fold_vars.get(l) {
+                if b == B::Len {
+                    return Val::b(v.len.clone());
+                }
+                return Val::b(match self.checked_add(ty) {
+                    Some(add) => format!(
+                        "({} ? {add}({}, {}, {line}) : {})",
+                        v.bad, v.sum, v.bad_el, v.sum
+                    ),
+                    None => v.sum.clone(),
+                });
+            }
+        }
+        // `print(xs.join(sep))` of strings or ints: the pieces go straight to the output. Only
+        // as the sole argument: with others, nothing may be printed before all are evaluated.
+        if let (B::Print, [arg]) = (b, args) {
+            if let TExprKind::Builtin(B::Join, jargs) = &arg.kind {
+                if let TyKind::List(e) = self.kind(jargs[0].ty) {
+                    if matches!(self.kind(e), TyKind::Str | TyKind::Int) {
+                        fx.print_join = Some(jargs.as_ptr() as usize);
+                        let v = self.expr(fx, arg);
+                        debug_assert!(v.c.is_empty() && fx.print_join.is_none());
+                        fx.line("rt_putc('\\n');");
+                        return Val::b("");
+                    }
+                }
+            }
         }
         let fused = match args.first() {
             Some(first) => self.seq_arg(fx, b, first, line),
@@ -3967,11 +4634,24 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 match &seq {
                     Seq::Range { lo, step, .. } => Val::b(format!("({lo} + {best} * {step})")),
                     Seq::List(c, _) => Val::b(format!("{c}->data[{best}]")),
-                    Seq::Pieces { .. } => unreachable!("not walked as pieces"),
+                    Seq::Pieces { .. } | Seq::ListRev(..) | Seq::Slice { .. } => {
+                        unreachable!("not walked as pieces or backwards")
+                    }
                 }
+            }
+            B::Sort if vals[0].owned => {
+                let v = self.take(fx, vals[0].clone(), at(0));
+                owned!(format!("sort_own_{k0}({v})"))
             }
             B::Sort => owned!(format!("sort_{k0}({})", a[0])),
             B::SortBy(f) => {
+                let top = match fx.top_k {
+                    Some((p, k)) if p == args.as_ptr() as usize => {
+                        fx.top_k = None;
+                        Some(k)
+                    }
+                    _ => None,
+                };
                 let kty = self.fns[f as usize].ret;
                 self.ensure_sortperm(kty);
                 let (kc, kk) = (self.cty(kty), self.key(kty));
@@ -3986,12 +4666,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 let rv = self.take(fx, r, kty);
                 fx.line(&format!("{keys}[{i}] = {rv}; {perm}[{i}] = {i};"));
                 self.close_loop(fx);
+                // How many sorted elements the result keeps: all, or k for `[:k]`.
+                let lim = if let Some(k) = top {
+                    let lim = fx.tmp_plain("int64_t".into());
+                    fx.line(&format!(
+                        "{lim} = sorttop_{kk}({keys}, {perm}, {perm} + {n}, {n}, INT64_C({k}));"
+                    ));
+                    lim
+                } else {
+                    fx.line(&format!(
+                        "sortperm_{kk}({keys}, {perm}, {perm} + {n}, {n});"
+                    ));
+                    n.clone()
+                };
+                let res = self.new_owned(fx, ty, &format!("{lim} ? alloc_{rk}({lim}) : NULL"));
                 fx.line(&format!(
-                    "sortperm_{kk}({keys}, {perm}, {perm} + {n}, {n});"
-                ));
-                let res = self.new_owned(fx, ty, &format!("{n} ? alloc_{rk}({n}) : NULL"));
-                fx.line(&format!(
-                    "for (int64_t si = 0; si < {n}; si++) {{ {}->data[si] = retain_{}({}->data[{perm}[si]]); release_{kk}({keys}[si]); }} if ({n}) {}->len = {n}; rt_free({keys}); rt_free({perm});",
+                    "for (int64_t si = 0; si < {lim}; si++) {}->data[si] = retain_{}({}->data[{perm}[si]]); if ({lim}) {}->len = {lim}; for (int64_t si = 0; si < {n}; si++) release_{kk}({keys}[si]); rt_free({keys}); rt_free({perm});",
                     res.c,
                     self.key(self.elem(at(0))),
                     a[0],
@@ -4001,8 +4691,41 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             }
             B::Rev => match self.kind(at(0)) {
                 TyKind::Str => owned!(format!("str_rev({})", a[0])),
+                _ if vals[0].owned => {
+                    let v = self.take(fx, vals[0].clone(), at(0));
+                    owned!(format!("rev_own_{k0}({v})"))
+                }
                 _ => owned!(format!("rev_{k0}({})", a[0])),
             },
+            B::MapF(f) if self.fold_sink_for(fx, args).is_some() => {
+                let l = self.fold_sink_for(fx, args).expect("checked");
+                fx.fold_sink = None;
+                self.fold_start(fx, l);
+                let clo = self.addressable(fx, vals[1].clone(), at(1));
+                let (_, el) = self.open_seq(fx, &seq);
+                let r = self.lambda_call(fx, f, &clo, &[el]);
+                let rv = self.take(fx, r, self.elem(ty));
+                self.fold_step(fx, l, &rv);
+                self.close_loop(fx);
+                self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)))
+            }
+            B::Filter(f) if self.fold_sink_for(fx, args).is_some() => {
+                let l = self.fold_sink_for(fx, args).expect("checked");
+                fx.fold_sink = None;
+                self.fold_start(fx, l);
+                let clo = self.addressable(fx, vals[1].clone(), at(1));
+                let (_, el) = self.open_seq(fx, &seq);
+                let rt = self.fns[f as usize].ret;
+                let r = self.lambda_call(fx, f, &clo, std::slice::from_ref(&el));
+                let c = self.cond_of(&r, rt);
+                fx.line(&format!("if ({c}) {{"));
+                fx.indent += 1;
+                self.fold_step(fx, l, &el);
+                fx.indent -= 1;
+                fx.line("}");
+                self.close_loop(fx);
+                self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)))
+            }
             B::MapF(f) => {
                 let sized = !matches!(seq, Seq::Pieces { .. });
                 let res = if sized {
@@ -4200,6 +4923,17 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 ));
                 res
             }
+            B::Join if fx.print_join == Some(args.as_ptr() as usize) => {
+                fx.print_join = None;
+                let ek = self.key(self.elem(at(0)));
+                let (i, el) = self.open_seq(fx, &seq);
+                if args.len() == 2 {
+                    fx.line(&format!("if ({i}) print_str({});", a[1]));
+                }
+                fx.line(&format!("print_{ek}({el});"));
+                self.close_loop(fx);
+                Val::b("")
+            }
             B::Join => {
                 let sb = self.new_owned(fx, Ty::STR, "NULL");
                 let ek = self.key(self.elem(at(0)));
@@ -4286,17 +5020,26 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.line(&format!("rt_user_panic({}, {line});", a[0]));
                 Val::b("")
             }
-            B::Split => owned!(format!("from_strs_{rk}(str_split_ws({}))", a[0])),
-            B::SplitSep => owned!(format!(
-                "from_strs_{rk}(str_split_sep({}, {}, {line}))",
-                a[0], a[1]
-            )),
-            B::Lines => owned!(format!("from_strs_{rk}(str_lines({}))", a[0])),
-            B::Words => owned!(format!("from_strs_{rk}(str_words({}))", a[0])),
-            B::Chars => owned!(format!("from_strs_{rk}(str_chars({}))", a[0])),
+            B::Split => owned!(format!("pieces_ws_{rk}({})", a[0])),
+            B::SplitSep => match byte_literal(&args[1]) {
+                Some(c) => owned!(format!("pieces_byte_{rk}({}, {c})", a[0])),
+                None => owned!(format!("pieces_sep_{rk}({}, {}, {line})", a[0], a[1])),
+            },
+            B::Lines => owned!(format!("pieces_line_{rk}({})", a[0])),
+            B::Words => owned!(format!("pieces_word_{rk}({})", a[0])),
+            B::Chars => owned!(format!("pieces_char_{rk}({})", a[0])),
             B::Trim => owned!(format!("str_trim({})", a[0])),
-            B::Upper => owned!(format!("str_case({}, true)", a[0])),
-            B::Lower => owned!(format!("str_case({}, false)", a[0])),
+            B::Upper | B::Lower => {
+                let up = matches!(b, B::Upper);
+                // A temporary nothing else holds, such as `stdin` in `stdin.lower`, changes in
+                // place: no second copy of a large input.
+                if vals[0].owned {
+                    let v = self.take(fx, vals[0].clone(), at(0));
+                    owned!(format!("str_case_own({v}, {up})"))
+                } else {
+                    owned!(format!("str_case({}, {up})", a[0]))
+                }
+            }
             B::Replace => owned!(format!("str_replace({}, {}, {})", a[0], a[1], a[2])),
             B::Starts => Val::b(format!("str_starts({}, {})", a[0], a[1])),
             B::Ends => Val::b(format!("str_ends({}, {})", a[0], a[1])),
@@ -4371,7 +5114,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        fx.borrow_keys = !place_mutates(place) && !args.iter().any(contains_mutation);
         let p = self.place_ptr(fx, place);
+        fx.borrow_keys = false;
         if indexed_place(place) && args.iter().any(|arg| !is_pure(arg)) {
             // Resolve the receiver before its arguments (including its bounds checks), but do
             // not keep a pointer to a container slot across a call that could move that slot.
@@ -4538,6 +5283,15 @@ fn c_escape(s: &str) -> String {
         }
     }
     out
+}
+
+/// Whether evaluating a place's subscripts can change a variable.
+fn place_mutates(p: &TPlace) -> bool {
+    match &p.kind {
+        TPlaceKind::Index(base, i) => contains_mutation(i) || place_mutates(base),
+        TPlaceKind::Field(base, _) => place_mutates(base),
+        TPlaceKind::Local(_) | TPlaceKind::Global(_) => false,
+    }
 }
 
 fn indexed_place(p: &TPlace) -> bool {

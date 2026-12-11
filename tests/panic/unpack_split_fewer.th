@@ -1,0 +1,4 @@
+# panic: expected exactly 3 items to unpack
+for l in ["a b c","a b"]:
+ x,y,z=l.split
+ print(x,y,z)

@@ -1,0 +1,5 @@
+# panic: u64 overflow in +
+xs:[u64]=[18446744073709551615,1]
+p=xs.map{_}
+print(p.len)
+print(p.sum)

@@ -1,0 +1,11 @@
+# pop from a list held once, a list held twice and a list of strings
+a=[1,2,3]
+b=a
+print(a.pop,a,b)
+print(a.pop,a.pop,a)
+s=["x","yy"]
+t=s.pop
+print(t,s)
+st=[]
+for i in range(5):st.push(i*i)
+while st:print(st.pop)

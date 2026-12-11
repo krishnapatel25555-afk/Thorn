@@ -1,0 +1,14 @@
+# folded lists of fixed-width numbers: the same len and sum as the built lists (`sum` adds
+# narrower integers in `int`)
+xs:[i32]=[2000000000,2000000000,-5,7]
+p=xs.filter{_!=7}
+print(p.len,p.sum)
+ys:[u8]=[200,50,10]
+q=ys.map{_}
+print(q.sum)
+zs:[f32]=[0.1,0.2,0.3]
+r=zs.map{_*3}
+print(r.len,r.sum)
+us:[u64]=[18446744073709551615,0]
+u=us.filter{_>=0}
+print(u.sum,u.len)

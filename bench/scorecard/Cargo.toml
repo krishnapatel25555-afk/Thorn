@@ -11,3 +11,7 @@ name = "scorecard"
 path = "src/main.rs"
 
 [dependencies]
+
+[[bin]]
+name = "gen-inputs"
+path = "src/gen_inputs.rs"

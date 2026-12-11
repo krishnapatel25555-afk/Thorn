@@ -1,11 +1,16 @@
-//! Phase 4 scorecard: the run time and peak memory of every benchmark task, built by one or more
-//! Thorn compilers and by the C++ and Rust baselines, measured as whole processes on the large input.
+//! Phase 4 scorecard: the run time, peak memory and build time of every benchmark task, built by
+//! one or more Thorn compilers and by the C++ and Rust baselines, with runs measured as whole
+//! processes on the large input.
 //!
 //! ```text
 //! cargo build --release -p thorn-scorecard
-//! nice -n 10 taskset -c 2 target/release/scorecard [--rounds 11] [-t 07 ...]
-//!     [--thorn LABEL=PATH[,FLAG...] ...] [--no-rust] [--json OUT.json] [--md OUT.md]
+//! nice -n 10 target/release/scorecard --pin 4 [--rounds 11] [--build-rounds 3] [-t 07 ...]
+//!     [--suite phase1|phase4] [--thorn LABEL=PATH[,FLAG...] ...] [--no-rust] [--json OUT.json]
+//!     [--md OUT.md]
 //! ```
+//!
+//! Tasks come from `bench/tasks` (suite `phase1`, the frozen Phase 1 corpus) and
+//! `bench/tasks-phase4` (suite `phase4`, larger tasks added in Phase 4); `--suite` picks one.
 //!
 //! Builds use the same commands as `bench/run.py`: `thorn build`, `$CXX` (else clang++ or g++)
 //! with `-O2 -std=c++17`, and `rustc -C opt-level=3`. Without `--thorn`, the Thorn build is this
@@ -13,6 +18,11 @@
 //! compiler, and flags after a comma go to its `thorn build` (`new=target/release/thorn,--v1`).
 //! `--exe-dir LABEL=DIR` adds executables built some other way, one per task named after it
 //! (`DIR/07-anagrams`), for experiments such as hand-edited generated C.
+//!
+//! Each program is built `--build-rounds` times (default 3) in a fresh random order, every Thorn
+//! build with an empty cache, and the median wall time of its builds is its build time. `rustc`
+//! may use several threads, so builds run before `--pin` pins this process, and so every run, to
+//! one CPU; `taskset` instead would pin the builds too.
 //!
 //! Every build of a task runs once as a warmup, then once per round in a fresh random order.
 //! Each run reads `tests/3.in` as a file and writes its output to a file, which must match
@@ -22,8 +32,8 @@
 //! resident set size for the child (`wait4`). The child is forked, not spawned with vfork, and
 //! this process holds no large buffers, so the peak counts the benchmark's own pages rather than
 //! this process's; `true` is measured first as the floor for a dynamically linked C program.
-//! A task meets C++ on time when its median wall time is at most C++'s, and on memory when its
-//! median peak is at most C++'s. Only Unix is supported.
+//! A task meets a baseline on time when its median wall time is at most the baseline's, on memory
+//! when its median peak is, and on build time when its median build is. Only Unix is supported.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -31,6 +41,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Instant;
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -47,6 +58,11 @@ struct Args {
     json: Option<PathBuf>,
     md: Option<PathBuf>,
     max_busy: f64,
+    /// Cold builds of each program; 0 builds once without timing.
+    build_rounds: usize,
+    suites: Vec<String>,
+    /// The CPU the runs are pinned to, after the builds.
+    pin: Option<usize>,
 }
 
 #[derive(Clone)]
@@ -58,8 +74,9 @@ struct ThornBuild {
 
 fn usage() -> ! {
     eprintln!(
-        "usage: scorecard [--rounds N] [--seed N] [-t TASK]... [--thorn LABEL=PATH[,FLAG...]]...\n\
-         \x20                [--exe-dir LABEL=DIR]... [--no-rust] [--json OUT] [--md OUT] [--max-busy PERCENT]"
+        "usage: scorecard [--rounds N] [--build-rounds N] [--seed N] [-t TASK]... [--suite NAME]...\n\
+         \x20                [--thorn LABEL=PATH[,FLAG...]]... [--exe-dir LABEL=DIR]... [--no-rust]\n\
+         \x20                [--pin CPU] [--json OUT] [--md OUT] [--max-busy PERCENT]"
     );
     std::process::exit(2)
 }
@@ -75,6 +92,9 @@ fn parse_args() -> Args {
         json: None,
         md: None,
         max_busy: 25.0,
+        build_rounds: 3,
+        suites: Vec::new(),
+        pin: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -103,6 +123,9 @@ fn parse_args() -> Args {
             "--json" => a.json = Some(PathBuf::from(value())),
             "--md" => a.md = Some(PathBuf::from(value())),
             "--max-busy" => a.max_busy = value().parse().unwrap_or_else(|_| usage()),
+            "--build-rounds" => a.build_rounds = value().parse().unwrap_or_else(|_| usage()),
+            "--suite" => a.suites.push(value()),
+            "--pin" => a.pin = Some(value().parse().unwrap_or_else(|_| usage())),
             _ => usage(),
         }
     }
@@ -218,6 +241,31 @@ mod child {
         fn wait4(pid: i32, status: *mut i32, options: i32, rusage: *mut Rusage) -> i32;
     }
 
+    #[cfg(target_os = "linux")]
+    extern "C" {
+        fn sched_setaffinity(pid: i32, size: usize, mask: *const u64) -> i32;
+    }
+
+    /// Pin this process, and so every process it starts afterwards, to one CPU.
+    #[cfg(target_os = "linux")]
+    pub fn pin(cpu: usize) -> io::Result<()> {
+        if cpu >= 1024 {
+            return Err(io::Error::other("CPU number too large"));
+        }
+        let mut mask = [0u64; 16];
+        mask[cpu / 64] |= 1 << (cpu % 64);
+        // SAFETY: the mask is a valid 1024-bit cpu_set_t, and pid 0 is this process.
+        if unsafe { sched_setaffinity(0, std::mem::size_of_val(&mask), mask.as_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    pub fn pin(_: usize) -> io::Result<()> {
+        Err(io::Error::other("--pin needs Linux; use taskset instead"))
+    }
+
     /// Run `exe` with stdin from `input` and stdout to `output`; Err on a nonzero exit.
     pub fn run(exe: &Path, input: &Path, output: &Path) -> io::Result<Sample> {
         let mut cmd = Command::new(exe);
@@ -278,6 +326,9 @@ mod child {
         Err(io::Error::other(
             "the scorecard measures peak memory on Unix only",
         ))
+    }
+    pub fn pin(_: usize) -> io::Result<()> {
+        Err(io::Error::other("the scorecard runs on Unix only"))
     }
 }
 
@@ -371,46 +422,62 @@ fn cxx() -> String {
 
 struct Task {
     name: String,
+    suite: &'static str,
     dir: PathBuf,
     input: PathBuf,
     expected: (u64, u64),
 }
 
-fn tasks(selected: &[String]) -> Result<Vec<Task>, String> {
-    let dir = root().join("bench/tasks");
-    let mut names: Vec<String> = fs::read_dir(&dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_dir())
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|n| selected.is_empty() || selected.iter().any(|s| n.starts_with(s.as_str())))
-        .collect();
-    names.sort();
-    names
-        .into_iter()
-        .map(|name| {
+/// The task directories: (suite, directory, how to make its large inputs).
+const SUITES: [(&str, &str, &str); 2] = [
+    ("phase1", "bench/tasks", "python bench/prepare_large.py"),
+    (
+        "phase4",
+        "bench/tasks-phase4",
+        "cargo run --release -p thorn-scorecard --bin gen-inputs",
+    ),
+];
+
+fn tasks(selected: &[String], suites: &[String]) -> Result<Vec<Task>, String> {
+    let mut out = Vec::new();
+    for (suite, rel, prepare) in SUITES {
+        if !suites.is_empty() && !suites.iter().any(|s| s == suite) {
+            continue;
+        }
+        let dir = root().join(rel);
+        if !dir.is_dir() {
+            continue;
+        }
+        let mut names: Vec<String> = fs::read_dir(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().join("sol.th").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| selected.is_empty() || selected.iter().any(|s| n.starts_with(s.as_str())))
+            .collect();
+        names.sort();
+        for name in names {
             let d = dir.join(&name);
             let input = d.join("tests/3.in");
-            let out = d.join("tests/3.out");
-            if !input.is_file() || !out.is_file() {
+            let out_file = d.join("tests/3.out");
+            if !input.is_file() || !out_file.is_file() {
                 return Err(format!(
-                    "{name}: missing tests/3.in or 3.out; run python bench/prepare_large.py"
+                    "{name}: missing tests/3.in or 3.out; run {prepare}"
                 ));
             }
-            let expected = fingerprint(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-            Ok(Task {
+            let expected =
+                fingerprint(&out_file).map_err(|e| format!("{}: {e}", out_file.display()))?;
+            out.push(Task {
                 name,
+                suite,
                 dir: d,
                 input,
                 expected,
-            })
-        })
-        .collect()
+            });
+        }
+    }
+    Ok(out)
 }
-
-/// Per Thorn build: time and memory ratios to C++, the tasks at or below C++ on both, and how
-/// many tasks meet C++ on time and on memory.
-type Summary = (Vec<f64>, Vec<f64>, Vec<String>, usize, usize);
 
 struct Stats {
     median: f64,
@@ -465,7 +532,7 @@ fn main() {
 
 fn real_main() -> Result<(), String> {
     let args = parse_args();
-    let tasks = tasks(&args.tasks)?;
+    let tasks = tasks(&args.tasks, &args.suites)?;
     if tasks.is_empty() {
         return Err("no matching tasks".into());
     }
@@ -487,37 +554,102 @@ fn real_main() -> Result<(), String> {
     result
 }
 
-/// The builds compared with C++: every Thorn compiler, then every prebuilt directory.
+/// The builds compared with the baselines: every Thorn compiler, then every prebuilt directory.
 fn compared(args: &Args) -> Vec<String> {
     let mut v: Vec<String> = args.thorns.iter().map(|t| t.label.clone()).collect();
     v.extend(args.prebuilt.iter().map(|(l, _)| l.clone()));
     v
 }
 
+/// One Thorn build against one baseline, over all tasks.
+#[derive(Default)]
+struct Versus {
+    time: Vec<f64>,
+    memory: Vec<f64>,
+    build: Vec<f64>,
+    /// At or below the baseline on run time and peak memory.
+    both: Vec<String>,
+    /// ... and on build time.
+    all: Vec<String>,
+    time_ok: usize,
+    memory_ok: usize,
+    build_ok: usize,
+    worst_time: (f64, String),
+    worst_memory: (f64, String),
+}
+
+fn baseline_name(b: &str) -> &'static str {
+    if b == "cpp" {
+        "C++"
+    } else {
+        "Rust"
+    }
+}
+
+fn build_command(
+    args: &Args,
+    cxx: &str,
+    label: &str,
+    task: &Task,
+    exe: &Path,
+    cache: &Path,
+) -> Command {
+    match label {
+        "cpp" => {
+            let mut c = Command::new(cxx);
+            c.args(["-O2", "-std=c++17", "-o"])
+                .arg(exe)
+                .arg(task.dir.join("sol.cpp"));
+            c
+        }
+        "rs" => {
+            let mut c = Command::new("rustc");
+            c.args(["--edition", "2021", "-C", "opt-level=3", "-o"])
+                .arg(exe)
+                .arg(task.dir.join("sol.rs"));
+            c
+        }
+        _ => {
+            let t = args
+                .thorns
+                .iter()
+                .find(|t| t.label == label)
+                .expect("every compiled label is a Thorn build or a baseline");
+            let mut c = Command::new(&t.compiler);
+            c.arg("build")
+                .args(&t.flags)
+                .arg(task.dir.join("sol.th"))
+                .arg("-o")
+                .arg(exe)
+                .env("THORN_CACHE", cache);
+            c
+        }
+    }
+}
+
 fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
     let cxx = cxx();
-    // Builds: label -> how to make it from a task directory.
+    // Builds made here, then all builds: label -> executable per task.
+    let mut compiled: Vec<String> = args.thorns.iter().map(|t| t.label.clone()).collect();
+    compiled.push("cpp".into());
+    if args.rust {
+        compiled.push("rs".into());
+    }
     let mut labels: Vec<String> = args.thorns.iter().map(|t| t.label.clone()).collect();
     labels.extend(args.prebuilt.iter().map(|(l, _)| l.clone()));
     labels.push("cpp".into());
     if args.rust {
         labels.push("rs".into());
     }
+    let baselines: Vec<&str> = if args.rust {
+        vec!["cpp", "rs"]
+    } else {
+        vec!["cpp"]
+    };
+    let mut rng = Rng(args.seed | 1);
     let mut exes: BTreeMap<(usize, String), PathBuf> = BTreeMap::new();
+    let mut build_ms: BTreeMap<(usize, String), Vec<f64>> = BTreeMap::new();
     for (i, task) in tasks.iter().enumerate() {
-        for t in &args.thorns {
-            let exe = work.join(format!("{i}-{}", t.label));
-            let cache = work.join(format!("cache-{i}-{}", t.label));
-            let mut cmd = Command::new(&t.compiler);
-            cmd.arg("build")
-                .args(&t.flags)
-                .arg(task.dir.join("sol.th"))
-                .arg("-o")
-                .arg(&exe)
-                .env("THORN_CACHE", &cache);
-            checked(&mut cmd, &format!("{}/{}", task.name, t.label))?;
-            exes.insert((i, t.label.clone()), exe);
-        }
         for (label, dir) in &args.prebuilt {
             let exe = dir.join(&task.name);
             if !exe.is_file() {
@@ -525,26 +657,28 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
             }
             exes.insert((i, label.clone()), exe);
         }
-        let exe = work.join(format!("{i}-cpp"));
-        checked(
-            Command::new(&cxx)
-                .args(["-O2", "-std=c++17", "-o"])
-                .arg(&exe)
-                .arg(task.dir.join("sol.cpp")),
-            &format!("{}/cpp", task.name),
-        )?;
-        exes.insert((i, "cpp".into()), exe);
-        if args.rust {
-            let exe = work.join(format!("{i}-rs"));
-            checked(
-                Command::new("rustc")
-                    .args(["--edition", "2021", "-C", "opt-level=3", "-o"])
-                    .arg(&exe)
-                    .arg(task.dir.join("sol.rs")),
-                &format!("{}/rs", task.name),
-            )?;
-            exes.insert((i, "rs".into()), exe);
+        // Each build starts from nothing (a fresh Thorn cache), in a fresh random order.
+        let mut order = compiled.clone();
+        for round in 0..args.build_rounds.max(1) {
+            rng.shuffle(&mut order);
+            for label in &order {
+                let exe = work.join(format!("{i}-{label}"));
+                let cache = work.join(format!("cache-{i}-{label}-{round}"));
+                let mut cmd = build_command(args, &cxx, label, task, &exe, &cache);
+                let start = Instant::now();
+                checked(&mut cmd, &format!("{}/{label}", task.name))?;
+                if args.build_rounds > 0 {
+                    build_ms
+                        .entry((i, label.clone()))
+                        .or_default()
+                        .push(start.elapsed().as_secs_f64() * 1e3);
+                }
+                exes.insert((i, label.clone()), exe);
+            }
         }
+    }
+    if let Some(cpu) = args.pin {
+        child::pin(cpu).map_err(|e| format!("cannot pin the runs to CPU {cpu}: {e}"))?;
     }
     let busy_before: Vec<f64> = (0..3).filter_map(|_| busy_percent(1000)).collect();
     if args.max_busy > 0.0 && busy_before.iter().any(|&b| b > args.max_busy) {
@@ -556,21 +690,19 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
     let floor = child::run(Path::new("/bin/true"), &tasks[0].input, &output)
         .map(|s| s.rss_kib)
         .unwrap_or(0);
-    let mut rng = Rng(args.seed | 1);
     let mut md = String::new();
     let _ = writeln!(
         md,
         "| task | {} |",
         labels
             .iter()
-            .map(|l| format!("{l} ms | {l} MiB"))
+            .map(|l| format!("{l} ms | {l} MiB | {l} build ms"))
             .collect::<Vec<_>>()
             .join(" | ")
     );
-    let _ = writeln!(md, "|---|{}", "---:|".repeat(labels.len() * 2));
+    let _ = writeln!(md, "|---|{}", "---:|".repeat(labels.len() * 3));
     let mut json_tasks = Vec::new();
-    // per thorn label: (time ratios, memory ratios, tasks meeting both)
-    let mut summary: BTreeMap<String, Summary> = BTreeMap::new();
+    let mut summary: BTreeMap<(String, String), Versus> = BTreeMap::new();
     for (i, task) in tasks.iter().enumerate() {
         let mut samples: BTreeMap<String, Vec<Sample>> = BTreeMap::new();
         let run_one = |label: &str| -> Result<Sample, String> {
@@ -605,69 +737,84 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
                 .map(|s| s.rss_kib as f64 / 1024.0)
                 .collect()
         };
+        let med_t = |l: &str| stats(&wall(l)).median;
+        let med_m = |l: &str| stats(&rss(l)).median;
+        let med_b = |l: &str| build_ms.get(&(i, l.to_string())).map(|v| stats(v).median);
         let mut row = format!("| {} |", task.name);
         for l in &labels {
-            let _ = write!(
-                row,
-                " {:.2} | {:.2} |",
-                stats(&wall(l)).median,
-                stats(&rss(l)).median
-            );
+            let b = med_b(l)
+                .map(|b| format!("{b:.0}"))
+                .unwrap_or_else(|| "-".into());
+            let _ = write!(row, " {:.2} | {:.2} | {b} |", med_t(l), med_m(l));
         }
-        let cpp_t = stats(&wall("cpp")).median;
-        let cpp_m = stats(&rss("cpp")).median;
         let mut line = format!("{:18}", task.name);
         for label in compared(args) {
-            let t = ThornBuild {
-                label: label.clone(),
-                compiler: PathBuf::new(),
-                flags: Vec::new(),
-            };
-            let tw = stats(&wall(&t.label));
-            let tm = stats(&rss(&t.label)).median;
-            let faster = samples[&t.label]
-                .iter()
-                .zip(&samples["cpp"])
-                .filter(|(a, b)| a.wall_ns <= b.wall_ns)
-                .count();
-            let e = summary.entry(t.label.clone()).or_default();
-            e.0.push(tw.median / cpp_t);
-            e.1.push(tm / cpp_m);
-            let time_ok = tw.median <= cpp_t;
-            let mem_ok = tm <= cpp_m;
-            e.3 += time_ok as usize;
-            e.4 += mem_ok as usize;
-            if time_ok && mem_ok {
-                e.2.push(task.name.clone());
+            let (t, m, bt) = (med_t(&label), med_m(&label), med_b(&label));
+            let _ = write!(line, " {label}: {t:7.2} ms {m:6.2} MiB");
+            if let Some(bt) = bt {
+                let _ = write!(line, " {bt:4.0} ms build");
             }
+            for base in &baselines {
+                let (ct, cm, cb) = (med_t(base), med_m(base), med_b(base));
+                let v = summary
+                    .entry((label.clone(), base.to_string()))
+                    .or_default();
+                let (tr, mr) = (t / ct, m / cm);
+                v.time.push(tr);
+                v.memory.push(mr);
+                let (time_ok, memory_ok) = (t <= ct, m <= cm);
+                v.time_ok += time_ok as usize;
+                v.memory_ok += memory_ok as usize;
+                if tr > v.worst_time.0 {
+                    v.worst_time = (tr, task.name.clone());
+                }
+                if mr > v.worst_memory.0 {
+                    v.worst_memory = (mr, task.name.clone());
+                }
+                let mut build_text = String::new();
+                let mut build_ok = None;
+                if let (Some(bt), Some(cb)) = (bt, cb) {
+                    v.build.push(bt / cb);
+                    v.build_ok += (bt <= cb) as usize;
+                    build_ok = Some(bt <= cb);
+                    build_text = format!(" {:.2}x build", bt / cb);
+                }
+                let mark = if time_ok && memory_ok {
+                    v.both.push(task.name.clone());
+                    if build_ok == Some(true) {
+                        v.all.push(task.name.clone());
+                        " ALL"
+                    } else {
+                        " BOTH"
+                    }
+                } else {
+                    ""
+                };
+                let _ = write!(
+                    line,
+                    " | vs {} {tr:.2}x {mr:.2}x{build_text}{mark}",
+                    baseline_name(base)
+                );
+            }
+        }
+        for base in &baselines {
+            let b = med_b(base)
+                .map(|b| format!(" {b:.0} ms build"))
+                .unwrap_or_default();
             let _ = write!(
                 line,
-                " {}: {:8.2} ms ({:5.2}x C++, faster in {faster}/{}) {:7.2} MiB ({:5.2}x){}",
-                t.label,
-                tw.median,
-                tw.median / cpp_t,
-                args.rounds,
-                tm,
-                tm / cpp_m,
-                if time_ok && mem_ok { " BOTH" } else { "" }
+                " | {base} {:.2} ms {:.2} MiB{b}",
+                med_t(base),
+                med_m(base)
             );
         }
-        let _ = write!(
-            line,
-            " | cpp {cpp_t:8.2} ms {cpp_m:7.2} MiB{}",
-            if args.rust {
-                format!(
-                    " | rs {:8.2} ms {:7.2} MiB",
-                    stats(&wall("rs")).median,
-                    stats(&rss("rs")).median
-                )
-            } else {
-                String::new()
-            }
-        );
         println!("{line}");
         let _ = writeln!(md, "{row}");
-        let mut j = format!("{{\"task\": {}, \"orders\": [", json_str(&task.name));
+        let mut j = format!(
+            "{{\"task\": {}, \"suite\": {}, \"orders\": [",
+            json_str(&task.name),
+            json_str(task.suite)
+        );
         j.push_str(
             &orders
                 .iter()
@@ -689,10 +836,18 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
                     s.iter().map(|x| f(x).to_string()).collect::<Vec<_>>().join(", ")
                 };
                 let st = stats(&wall(l));
+                let build = match build_ms.get(&(i, l.clone())) {
+                    Some(v) => format!(
+                        ", \"build_ms_median\": {:.2}, \"build_ms\": [{}]",
+                        stats(v).median,
+                        v.iter().map(|x| format!("{x:.2}")).collect::<Vec<_>>().join(", ")
+                    ),
+                    None => String::new(),
+                };
                 format!(
                     "{}: {{\"wall_ms_median\": {:.4}, \"wall_ms_min\": {:.4}, \"wall_ms_p25\": {:.4}, \
                      \"wall_ms_p75\": {:.4}, \"rss_mib_median\": {:.4}, \"wall_ns\": [{}], \
-                     \"cpu_ns\": [{}], \"rss_kib\": [{}]}}",
+                     \"cpu_ns\": [{}], \"rss_kib\": [{}]{build}}}",
                     json_str(l),
                     st.median,
                     st.min,
@@ -714,41 +869,75 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
         "\nfloor: /bin/true peaks at {:.2} MiB; machine busy {busy_before:.1?} before, {busy_after:.1?} after",
         floor as f64 / 1024.0
     );
+    let n = tasks.len();
     let mut sums = Vec::new();
     for label in compared(args) {
-        let t = ThornBuild {
-            label,
-            compiler: PathBuf::new(),
-            flags: Vec::new(),
-        };
-        let (tr, mr, both, tok, mok) = &summary[&t.label];
-        let s = format!(
-            "{}: at or below C++ on both time and memory in {}/{} tasks ({}); time {}/{}, memory {}/{}; \
-             geometric mean {:.3}x C++ time, {:.3}x C++ memory",
-            t.label,
-            both.len(),
-            tasks.len(),
-            both.join(", "),
-            tok,
-            tasks.len(),
-            mok,
-            tasks.len(),
-            geomean(tr),
-            geomean(mr)
-        );
-        println!("{s}");
-        let _ = writeln!(md, "\n{s}");
-        sums.push(format!(
-            "{}: {{\"both\": [{}], \"time_ok\": {tok}, \"memory_ok\": {mok}, \
-             \"geomean_time_vs_cpp\": {:.5}, \"geomean_memory_vs_cpp\": {:.5}}}",
-            json_str(&t.label),
-            both.iter()
-                .map(|b| json_str(b))
-                .collect::<Vec<_>>()
-                .join(", "),
-            geomean(tr),
-            geomean(mr)
-        ));
+        let mut per_base = Vec::new();
+        for base in &baselines {
+            let v = &summary[&(label.clone(), base.to_string())];
+            let name = baseline_name(base);
+            let mut s = format!(
+                "{label} vs {name}: at or below on time and memory in {}/{n} tasks ({}); time {}/{n}, \
+                 memory {}/{n}",
+                v.both.len(),
+                v.both.join(", "),
+                v.time_ok,
+                v.memory_ok
+            );
+            if !v.build.is_empty() {
+                let _ = write!(
+                    s,
+                    "; build time {}/{n}; all three in {}/{n}",
+                    v.build_ok,
+                    v.all.len()
+                );
+            }
+            let _ = write!(
+                s,
+                "; geometric mean {:.3}x time, {:.3}x memory",
+                geomean(&v.time),
+                geomean(&v.memory)
+            );
+            if !v.build.is_empty() {
+                let _ = write!(s, ", {:.3}x build time", geomean(&v.build));
+            }
+            let _ = write!(
+                s,
+                "; worst {:.2}x time ({}), {:.2}x memory ({})",
+                v.worst_time.0, v.worst_time.1, v.worst_memory.0, v.worst_memory.1
+            );
+            println!("{s}");
+            let _ = writeln!(md, "\n{s}");
+            let names = |xs: &[String]| {
+                xs.iter()
+                    .map(|b| json_str(b))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            per_base.push(format!(
+                "{}: {{\"both\": [{}], \"all\": [{}], \"time_ok\": {}, \"memory_ok\": {}, \
+                 \"build_ok\": {}, \"geomean_time\": {:.5}, \"geomean_memory\": {:.5}, \
+                 \"geomean_build\": {}, \"worst_time\": [{:.4}, {}], \"worst_memory\": [{:.4}, {}]}}",
+                json_str(base),
+                names(&v.both),
+                names(&v.all),
+                v.time_ok,
+                v.memory_ok,
+                v.build_ok,
+                geomean(&v.time),
+                geomean(&v.memory),
+                if v.build.is_empty() {
+                    "null".to_string()
+                } else {
+                    format!("{:.5}", geomean(&v.build))
+                },
+                v.worst_time.0,
+                json_str(&v.worst_time.1),
+                v.worst_memory.0,
+                json_str(&v.worst_memory.1)
+            ));
+        }
+        sums.push(format!("{}: {{{}}}", json_str(&label), per_base.join(", ")));
     }
     if let Some(path) = &args.md {
         fs::write(path, &md).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -772,11 +961,13 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
             })
             .collect();
         let doc = format!(
-            "{{\"schema\": 1, \"rounds\": {}, \"seed\": {}, \"floor_true_kib\": {floor}, \
-             \"busy_before\": {busy_before:?}, \"busy_after\": {busy_after:?}, \
+            "{{\"schema\": 2, \"rounds\": {}, \"build_rounds\": {}, \"seed\": {}, \"pinned_cpu\": {}, \
+             \"floor_true_kib\": {floor}, \"busy_before\": {busy_before:?}, \"busy_after\": {busy_after:?}, \
              \"cxx\": {}, \"rustc\": {}, \"thorn\": {{{}}}, \"summary\": {{{}}}, \"tasks\": [\n{}\n]}}\n",
             args.rounds,
+            args.build_rounds,
             args.seed,
+            args.pin.map(|c| c.to_string()).unwrap_or_else(|| "null".into()),
             json_str(&format!("{cxx}: {}", version(&[&cxx]))),
             json_str(&version(&["rustc"])),
             thorns.join(", "),

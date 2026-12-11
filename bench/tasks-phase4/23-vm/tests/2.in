@@ -1,0 +1,137 @@
+# Thorn Phase 4 benchmark program
+# r1 counter, r2 total, r5 hash, r6 limit
+push 1
+store r1
+push 0
+store r2
+collatz_loop:
+load r1
+push 301
+lt
+jz collatz_done
+load r1
+call collatz
+load r2
+add
+store r2
+load r1
+push 1
+add
+store r1
+jmp collatz_loop
+collatz_done:
+load r2
+print
+
+# hash: h = (h*31 + i*i + 7) mod 1000003 for i in 0..2000
+push 0
+store r5
+push 0
+store r1
+hash_loop:
+load r1
+push 2000
+eq
+jnz hash_done
+load r5
+push 31
+mul
+load r1
+dup
+mul
+add
+push 7
+add
+push 1000003
+mod
+store r5
+load r1
+push 1
+add
+store r1
+jmp hash_loop
+hash_done:
+load r5
+print
+
+# gcd sum: sum of gcd(i, 360) for i in 1..1500, then its difference from the hash
+push 0
+store r2
+push 1
+store r1
+gcd_loop:
+load r1
+push 1500
+gt
+jnz gcd_done
+push 360
+load r1
+call gcd
+load r2
+add
+store r2
+load r1
+push 1
+add
+store r1
+jmp gcd_loop
+gcd_done:
+load r2
+dup
+print
+load r5
+swap
+sub
+push -7
+div
+print
+halt
+
+# collatz: n -> the number of steps to reach 1
+collatz:
+store r3
+push 0
+store r4
+c_loop:
+load r3
+push 1
+gt
+jz c_end
+load r3
+push 2
+mod
+jz c_even
+load r3
+push 3
+mul
+push 1
+add
+store r3
+jmp c_next
+c_even:
+load r3
+push 2
+div
+store r3
+c_next:
+load r4
+push 1
+add
+store r4
+jmp c_loop
+c_end:
+load r4
+ret
+
+# gcd: a b -> gcd(a, b)
+gcd:
+g_loop:
+dup
+jz g_end
+swap
+over
+mod
+jmp g_loop
+g_end:
+pop
+ret
