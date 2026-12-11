@@ -792,3 +792,25 @@ static $E hp_pop_$K(Hp_$K *h, int line) {
     return hp_decode_$K(top);
 }
 "#;
+
+pub const MAP_STR_SPAN_SLOT: &str = r#"
+static inline $VT *slot_span_$K($M *p, Str src, int64_t off, int64_t n) {
+    const char *s = str_ptr(src) + off;
+    $M m = *p;
+    if (m && m->rc == 1) {
+        uint64_t h = n ? (rt_hash_bytes(s, n) | UINT64_C(1)) : UINT64_C(0x51ed270b27a5d0c7);
+        for (uint64_t i = h & m->mask;; i = (i + 1) & m->mask) {
+            int32_t j = m->idx[i];
+            if (j == 0) break;
+            if (j > 0 && m->e[j - 1].h == h) {
+                Str k = m->e[j - 1].k;
+                if (str_bytes(k) == n && rt_bytes_eq(str_ptr(k), s, n)) return &m->e[j - 1].v;
+            }
+        }
+    }
+    Str owned = rt_piece(src, s, n);
+    $VT *out = slot_$K(p, owned);
+    release_str(owned);
+    return out;
+}
+"#;
