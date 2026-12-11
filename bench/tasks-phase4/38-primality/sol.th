@@ -1,0 +1,36 @@
+pw(b,e,m)=
+ r=1
+ b%=m
+ while e>0:
+  if e%2==1:r=r*b%m
+  b=b*b%m
+  e//=2
+ r
+pr(n)=
+ if n<2:return false
+ for p in [2,3,5,7]:
+  if n%p==0:return n==p
+ d=n-1;s=0
+ while d%2==0:d//=2;s+=1
+ for a in [2,3,5,7]:
+  x=pw(a,d,n)
+  if x==1||x==n-1:continue
+  ok=false
+  for _ in range(s-1):
+   x=x*x%n
+   if x==n-1:
+    ok=true
+    break
+  if !ok:return false
+ true
+l=stdin.lines
+c=0;t=0;m=0
+for x in l[1:int(l[0])+1]:
+ n=int(x)
+ if pr(n):
+  c+=1
+  t+=n
+  m=max(m,n)
+print("primes",c)
+print("sum",t)
+print("max",m)

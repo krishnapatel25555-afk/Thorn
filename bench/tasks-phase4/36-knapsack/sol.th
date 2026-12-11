@@ -1,0 +1,10 @@
+l=stdin.lines
+n,W=l[0].split.map{int(_)}
+d=[0]*(W+1)
+for x in l[1:n+1]:
+ w,v=x.split.map{int(_)}
+ for c in range(W,w-1,-1):
+  q=d[c-w]+v
+  if q>d[c]:d[c]=q
+print("best",d[W])
+print("sum",d.sum)

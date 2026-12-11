@@ -1,0 +1,15 @@
+l=stdin.lines
+n=int(l[0])
+a=l[1:n+1].map{_.split.map{int(_)}}
+b=l[n+1:2*n+1].map{_.split.map{int(_)}}
+c=[]
+for i in range(n):
+ r=[0]*n
+ for k in range(n):
+  x=a[i][k]
+  y=b[k]
+  for j in range(n):r[j]+=x*y[j]
+ c.push(r)
+print("trace",range(n).sum{c[_][_]})
+print("sum",c.map{_.sum}.sum)
+print("row",c[0][:10].map{str(_)}.join(" "))

@@ -1,0 +1,41 @@
+B=1000000000
+mul(a,m)=
+ c=0
+ for i in range(a.len):
+  v=a[i]*m+c
+  a[i]=v%B
+  c=v//B
+ while c:
+  a.push(c%B)
+  c//=B
+ a
+add(a,b)=
+ r=[]
+ c=0
+ for i in range(max(a.len,b.len)):
+  v=(i<a.len?a[i]:0)+(i<b.len?b[i]:0)+c
+  r.push(v%B)
+  c=v//B
+ if c:r.push(c)
+ r
+l=stdin.lines
+for x in l[1:int(l[0])+1]:
+ p=x.split
+ v=[1]
+ if p[0]=="fact":
+  for i in range(2,int(p[1])+1):v=mul(v,i)
+ elif p[0]=="fib":
+  a=[0]
+  b=[1]
+  for i in range(int(p[1])):a,b=b,add(a,b)
+  v=a
+ else:
+  for i in range(int(p[2])):v=mul(v,int(p[1]))
+ s=str(v[-1])
+ t=s.chars.map{int(_)}.sum
+ for i in range(v.len-1):
+  n=v[i]
+  for j in range(9):
+   t+=n%10
+   n//=10
+ print("digits",s.len+9*(v.len-1),"sum",t)

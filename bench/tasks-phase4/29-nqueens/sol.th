@@ -1,0 +1,16 @@
+q(f,c,a,b)=
+ if c==f:return 1
+ t=0
+ p=f^(c|a|b)
+ while p:
+  x=p&-p
+  p-=x
+  t+=q(f,c|x,((a|x)<<1)&f,(b|x)>>1)
+ t
+l=stdin.lines
+t=0
+for x in l[1:int(l[0])+1]:
+ r=q((1<<int(x))-1,0,0,0)
+ t+=r
+ print(r)
+print("total",t)

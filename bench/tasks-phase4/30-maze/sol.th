@@ -1,0 +1,20 @@
+l=stdin.lines
+h,w=l[0].split.map{int(_)}
+g=l[1:h+1].join("")
+d=[-1]*(h*w)
+s=g.find("S")
+d[s]=0
+q=[s]
+i=0
+while i<q.len:
+ v=q[i]
+ i+=1
+ y=v//w
+ x=v%w
+ for n in [y>0?v-w:-1,y<h-1?v+w:-1,x>0?v-1:-1,x<w-1?v+1:-1]:
+  if n>=0&&d[n]<0&&g[n]!="#":
+   d[n]=d[v]+1
+   q.push(n)
+for j in range(h*w):
+ if g[j]=="T":print(d[j])
+print("reachable",q.len)

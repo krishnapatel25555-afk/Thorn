@@ -1,0 +1,10 @@
+9
+fact 25
+fib 90
+pow 2 64
+fact 300
+fib 1000
+pow 999999999 40
+fact 1
+fib 0
+pow 7 0

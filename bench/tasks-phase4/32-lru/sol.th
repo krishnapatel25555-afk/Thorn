@@ -1,0 +1,50 @@
+l=stdin.lines
+c,n=l[0].split.map{int(_)}
+m={}
+ks=[0]*(c+1)
+vs=[0]*(c+1)
+pr=[0]*(c+1)
+nx=[0]*(c+1)
+u=0
+h=0;s=0;e=0;ms=0
+for x in l[1:n+1]:
+ p=x.split
+ k=int(p[1])
+ if k in m:
+  i=m[k]
+  if p[0]=="get":
+   h+=1
+   s+=vs[i]
+  else:vs[i]=int(p[2])
+  nx[pr[i]]=nx[i]
+  pr[nx[i]]=pr[i]
+ elif p[0]=="get":
+  ms+=1
+  continue
+ else:
+  if u<c:
+   u+=1
+   i=u
+  else:
+   i=pr[0]
+   nx[pr[i]]=0
+   pr[0]=pr[i]
+   m.pop(ks[i])
+   e+=1
+  ks[i]=k
+  vs[i]=int(p[2])
+  m[k]=i
+ nx[i]=nx[0]
+ pr[i]=0
+ pr[nx[0]]=i
+ nx[0]=i
+r=[]
+i=nx[0]
+while i&&r.len<10:
+ r.push(str(ks[i]))
+ i=nx[i]
+print("hits",h)
+print("misses",ms)
+print("sum",s)
+print("evictions",e)
+print("recent",r.join(" "))

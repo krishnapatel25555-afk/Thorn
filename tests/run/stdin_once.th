@@ -1,0 +1,6 @@
+# The program reads stdin once, outside every loop: the input is handed over, lower-cased in place
+w=stdin.lower.words
+print(w.len,w)
+for x in w[:3]:print(x.upper)
+f(s)=s.len
+print(f("abc"))

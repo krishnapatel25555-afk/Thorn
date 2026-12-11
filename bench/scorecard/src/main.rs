@@ -19,10 +19,14 @@
 //! `--exe-dir LABEL=DIR` adds executables built some other way, one per task named after it
 //! (`DIR/07-anagrams`), for experiments such as hand-edited generated C.
 //!
-//! Each program is built `--build-rounds` times (default 3) in a fresh random order, every Thorn
-//! build with an empty cache, and the median wall time of its builds is its build time. `rustc`
-//! may use several threads, so builds run before `--pin` pins this process, and so every run, to
-//! one CPU; `taskset` instead would pin the builds too.
+//! Each program is built `--build-rounds` times (default 3) in a fresh random order, and the
+//! median wall time of its builds is its build time. Every Thorn build starts with an empty
+//! executable cache but keeps the compiled runtime, which a compiler that has one builds once per
+//! C compiler and flags, as Rust's and C++'s standard libraries come compiled. Each Thorn compiler
+//! first builds the first task once with both caches empty; that time, which includes compiling
+//! the runtime, is reported as `first_build_ms`. `rustc` may use several threads, so builds run
+//! before `--pin` pins this process, and so every run, to one CPU; `taskset` instead would pin the
+//! builds too.
 //!
 //! Every build of a task runs once as a warmup, then once per round in a fresh random order.
 //! Each run reads `tests/3.in` as a file and writes its output to a file, which must match
@@ -649,6 +653,21 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
     let mut rng = Rng(args.seed | 1);
     let mut exes: BTreeMap<(usize, String), PathBuf> = BTreeMap::new();
     let mut build_ms: BTreeMap<(usize, String), Vec<f64>> = BTreeMap::new();
+    // Each Thorn compiler's cache; its first build, from nothing, also compiles the runtime.
+    let cache_of = |label: &str| work.join(format!("cache-{label}"));
+    let mut first_build_ms: BTreeMap<String, f64> = BTreeMap::new();
+    for t in &args.thorns {
+        let cache = cache_of(&t.label);
+        let _ = fs::remove_dir_all(&cache);
+        let exe = work.join(format!("first-{}", t.label));
+        let mut cmd = build_command(args, &cxx, &t.label, &tasks[0], &exe, &cache);
+        let start = Instant::now();
+        checked(
+            &mut cmd,
+            &format!("{}/{} (first build)", tasks[0].name, t.label),
+        )?;
+        first_build_ms.insert(t.label.clone(), start.elapsed().as_secs_f64() * 1e3);
+    }
     for (i, task) in tasks.iter().enumerate() {
         for (label, dir) in &args.prebuilt {
             let exe = dir.join(&task.name);
@@ -659,11 +678,12 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
         }
         // Each build starts from nothing (a fresh Thorn cache), in a fresh random order.
         let mut order = compiled.clone();
-        for round in 0..args.build_rounds.max(1) {
+        for _ in 0..args.build_rounds.max(1) {
             rng.shuffle(&mut order);
             for label in &order {
                 let exe = work.join(format!("{i}-{label}"));
-                let cache = work.join(format!("cache-{i}-{label}-{round}"));
+                let cache = cache_of(label);
+                let _ = fs::remove_dir_all(cache.join("build-v2"));
                 let mut cmd = build_command(args, &cxx, label, task, &exe, &cache);
                 let start = Instant::now();
                 checked(&mut cmd, &format!("{}/{label}", task.name))?;
@@ -948,7 +968,7 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
             .iter()
             .map(|t| {
                 format!(
-                    "{}: {{\"compiler\": {}, \"flags\": [{}], \"version\": {}}}",
+                    "{}: {{\"compiler\": {}, \"flags\": [{}], \"version\": {}, \"first_build_ms\": {:.2}}}",
                     json_str(&t.label),
                     json_str(&t.compiler.display().to_string()),
                     t.flags
@@ -956,7 +976,8 @@ fn measure(args: &Args, tasks: &[Task], work: &Path) -> Result<(), String> {
                         .map(|f| json_str(f))
                         .collect::<Vec<_>>()
                         .join(", "),
-                    json_str(&version(&[&t.compiler.display().to_string()]))
+                    json_str(&version(&[&t.compiler.display().to_string()])),
+                    first_build_ms.get(&t.label).copied().unwrap_or(f64::NAN)
                 )
             })
             .collect();

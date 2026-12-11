@@ -1,0 +1,7 @@
+app: lib util
+lib: core
+util: core log
+log:
+web: app lib
+x: y
+y: x

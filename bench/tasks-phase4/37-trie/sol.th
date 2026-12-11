@@ -1,0 +1,27 @@
+l=stdin.lines
+n,q=l[0].split.map{int(_)}
+nx=[0]*26
+ct=[0]
+for w in l[1:n+1]:
+ v=0
+ for ch in w:
+  i=v*26+ord(ch)-97
+  if nx[i]==0:
+   nx[i]=ct.len
+   ct.push(0)
+   nx+=[0]*26
+  v=nx[i]
+  ct[v]+=1
+t=0;m=0;z=0
+for p in l[n+1:n+q+1]:
+ v=0
+ for ch in p:
+  v=nx[v*26+ord(ch)-97]
+  if v==0:break
+ r=v>0?ct[v]:0
+ t+=r
+ m=max(m,r)
+ if r==0:z+=1
+print("total",t)
+print("max",m)
+print("none",z)

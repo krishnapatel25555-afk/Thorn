@@ -1,0 +1,19 @@
+# Loops over a list literal of numbers walk a C array: elements evaluated first, in order
+f(x)=
+ print("f",x)
+ x
+t=0
+for p in [2,3,5,7]:
+ if p==5:continue
+ t+=p
+print(t)
+for q in [f(1),f(2),f(3)]:print("q",q)
+for b in [true,false]:print(b)
+for z in [1.5,2.5]:
+ if z>2:break
+ print(z)
+g(n)=
+ for p in [2,3,5,7]:
+  if n%p==0:return p
+ 0
+print(g(35),g(49),g(11))

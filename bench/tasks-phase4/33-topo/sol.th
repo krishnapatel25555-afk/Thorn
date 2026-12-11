@@ -1,0 +1,30 @@
+ix={}
+nm=[]
+us=[]
+nd=[]
+for x in stdin.lines:
+ if !x:continue
+ a,b=x.split(":")
+ for w in [a]+b.split:
+  if w !in ix:
+   ix[w]=nm.len
+   nm.push(w)
+   us.push([])
+   nd.push(0)
+ p=ix[a]
+ for w in b.split:
+  us[ix[w]].push(p)
+  nd[p]+=1
+h=[]
+for i in range(nm.len):
+ if nd[i]==0:h.heappush(nm[i])
+o=[]
+while h:
+ w=h.heappop
+ o.push(w)
+ for u in us[ix[w]]:
+  nd[u]-=1
+  if nd[u]==0:h.heappush(nm[u])
+print("installed",o.len)
+for i in range(0,o.len,max(1,o.len//20)):print(o[i])
+if o.len<nm.len:print("stuck",nm.len-o.len)

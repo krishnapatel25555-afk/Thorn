@@ -31,22 +31,52 @@
 #define RT_NORETURN __attribute__((noreturn))
 #define RT_COLD __attribute__((cold, noinline))
 
+/* The runtime is used in one of three ways.
+   - Pasted whole into a program's C file (no mode macro): every function and global is static.
+   - THORN_RT_DECL: a program built against the precompiled runtime. Inline functions are defined
+     here; the out-of-line ones (RT_FN) are only declared, and globals (RT_GLOBAL) are extern.
+   - THORN_RT_IMPL: the translation unit that defines the out-of-line functions and the globals
+     with external linkage, compiled once per C compiler and flags (driver.rs). */
+#if defined(THORN_RT_DECL)
+/* leaf: an out-of-line runtime function returns to the program only by returning; it never calls
+   back into it. So the C compiler knows that a call to one leaves the program's own static
+   variables as they were (a loop that may grow a list can keep a divisor in a register). */
+#define RT_FN __attribute__((leaf))
+#elif defined(THORN_RT_IMPL)
+#define RT_FN
+#else
+#define RT_FN static
+#endif
+#if defined(THORN_RT_DECL)
+#define RT_GLOBAL(decl, ...) extern decl
+#elif defined(THORN_RT_IMPL)
+#define RT_GLOBAL(decl, ...) decl __VA_ARGS__
+#else
+#define RT_GLOBAL(decl, ...) static decl __VA_ARGS__
+#endif
+
 /* ------------------------------------------------------------------ output buffer and panics */
 
-static char rt_out[1 << 16];
-static size_t rt_out_len;
-static const char *rt_file = "program";
+RT_GLOBAL(char rt_out[1 << 16], );
+RT_GLOBAL(size_t rt_out_len, );
+RT_GLOBAL(const char *rt_file, = "program");
 /* A program of several files (v1 modules): line numbers count through the files in order, and
    `rt_where` turns one back into a file and a line. */
-static int rt_nfiles = 0;
-static const char *const *rt_fnames;
-static const int *rt_ffirst;
-static void rt_set_files(int n, const char *const *names, const int *first) {
+RT_GLOBAL(int rt_nfiles, = 0);
+RT_GLOBAL(const char *const *rt_fnames, );
+RT_GLOBAL(const int *rt_ffirst, );
+#ifdef THORN_RT_DECL
+RT_FN void rt_set_files(int n, const char *const *names, const int *first);
+RT_FN void rt_where(int line);
+RT_FN void rt_flush(void);
+RT_FN void rt_write(const char *p, size_t n);
+#else
+RT_FN void rt_set_files(int n, const char *const *names, const int *first) {
     rt_nfiles = n;
     rt_fnames = names;
     rt_ffirst = first;
 }
-static void rt_where(int line) {
+RT_FN void rt_where(int line) {
     const char *file = rt_file;
     for (int i = rt_nfiles - 1; i >= 0; i--) {
         if (line >= rt_ffirst[i]) {
@@ -58,7 +88,7 @@ static void rt_where(int line) {
     fprintf(stderr, "%s:%d", file, line);
 }
 
-static void rt_flush(void) {
+RT_FN void rt_flush(void) {
     if (rt_out_len) {
         fwrite(rt_out, 1, rt_out_len, stdout);
         rt_out_len = 0;
@@ -66,7 +96,7 @@ static void rt_flush(void) {
     fflush(stdout);
 }
 
-static void rt_write(const char *p, size_t n) {
+RT_FN void rt_write(const char *p, size_t n) {
     if (n >= sizeof rt_out) {
         rt_flush();
         fwrite(p, 1, n, stdout);
@@ -76,13 +106,20 @@ static void rt_write(const char *p, size_t n) {
     memcpy(rt_out + rt_out_len, p, n);
     rt_out_len += n;
 }
+#endif
+
 
 static inline void rt_putc(char c) {
     if (rt_out_len == sizeof rt_out) rt_flush();
     rt_out[rt_out_len++] = c;
 }
 
-RT_NORETURN RT_COLD static void rt_panic(int line, const char *fmt, ...) {
+#ifdef THORN_RT_DECL
+RT_NORETURN RT_COLD RT_FN void rt_panic(int line, const char *fmt, ...);
+RT_NORETURN RT_COLD RT_FN void rt_oom(void);
+RT_NORETURN RT_FN void rt_exit(int64_t code);
+#else
+RT_NORETURN RT_COLD RT_FN void rt_panic(int line, const char *fmt, ...) {
     rt_flush();
     rt_where(line);
     fputs(": runtime error: ", stderr);
@@ -94,16 +131,17 @@ RT_NORETURN RT_COLD static void rt_panic(int line, const char *fmt, ...) {
     exit(101);
 }
 
-RT_NORETURN RT_COLD static void rt_oom(void) {
+RT_NORETURN RT_COLD RT_FN void rt_oom(void) {
     rt_flush();
     fputs("runtime error: out of memory\n", stderr);
     exit(101);
 }
 
-RT_NORETURN static void rt_exit(int64_t code) {
+RT_NORETURN RT_FN void rt_exit(int64_t code) {
     rt_flush();
     exit((int)code);
 }
+#endif
 
 /* Count elements and the header in bytes before allocating. The overflow builtins also
    reject narrowing on platforms where size_t is smaller than a Thorn int. */
@@ -126,14 +164,22 @@ static inline int64_t rt_len_add(int64_t n, int64_t extra) {
 #ifdef THORN_DEBUG_ALLOC
 #define RT_DEAD INT64_C(0x5EADBEEF5EADBEEF)
 typedef struct { size_t size; int64_t state; } RtHdr; /* 16 bytes, keeps the block aligned */
-static int64_t rt_live, rt_forever;
-RT_NORETURN RT_COLD static void rt_debug_fail(const char *what) {
+RT_GLOBAL(int64_t rt_live, );
+RT_GLOBAL(int64_t rt_forever, );
+#ifdef THORN_RT_DECL
+RT_NORETURN RT_COLD RT_FN void rt_debug_fail(const char *what);
+#else
+RT_NORETURN RT_COLD RT_FN void rt_debug_fail(const char *what) {
     rt_flush();
     fprintf(stderr, "thorn debug: %s\n", what);
     exit(102);
 }
+#endif
 #define RT_CHECK_LIVE(rc) do { if (RT_UNLIKELY((rc) == RT_DEAD)) rt_debug_fail("use of a freed object"); } while (0)
-static void *rt_debug_alloc(size_t n, bool zero) {
+#ifdef THORN_RT_DECL
+RT_FN void *rt_debug_alloc(size_t n, bool zero);
+#else
+RT_FN void *rt_debug_alloc(size_t n, bool zero) {
     size_t total = rt_array_bytes(sizeof(RtHdr) + 8, n, 1);
     RtHdr *h = (RtHdr *)(zero ? calloc(1, total) : malloc(total));
     if (!h) rt_oom();
@@ -142,9 +188,14 @@ static void *rt_debug_alloc(size_t n, bool zero) {
     rt_live++;
     return h + 1;
 }
+#endif
 static inline void *rt_alloc(size_t n) { return rt_debug_alloc(n, false); }
 static inline void *rt_calloc(size_t count, size_t size) { return rt_debug_alloc(rt_array_bytes(0, count, size), true); }
-static void rt_free(void *p) {
+#ifdef THORN_RT_DECL
+RT_FN void rt_free(void *p);
+RT_FN void *rt_realloc(void *p, size_t n);
+#else
+RT_FN void rt_free(void *p) {
     if (!p) return;
     RtHdr *h = (RtHdr *)p - 1;
     if (h->state == RT_DEAD) rt_debug_fail("double free");
@@ -153,7 +204,7 @@ static void rt_free(void *p) {
     h->state = RT_DEAD;
     rt_live--;
 }
-static void *rt_realloc(void *p, size_t n) {
+RT_FN void *rt_realloc(void *p, size_t n) {
     if (!p) return rt_debug_alloc(n, false);
     RtHdr *h = (RtHdr *)p - 1;
     if (h->state == RT_DEAD) rt_debug_fail("use of a freed block");
@@ -164,6 +215,7 @@ static void *rt_realloc(void *p, size_t n) {
     rt_free(p);
     return q;
 }
+#endif
 #else
 #define RT_CHECK_LIVE(rc) ((void)0)
 /* Sanitizer builds use malloc for every block, so that their checks see each one. */
@@ -201,15 +253,20 @@ static inline void rt_free(void *p) { free(p); }
 #define RT_GRAIN 16
 #define RT_SMALL_MAX 512 /* the largest class block, header included */
 #define RT_GROW_MAX 128  /* the largest class block a growing block moves into */
-static void *rt_free_lists[RT_SMALL_MAX / RT_GRAIN + 1];
-static char *rt_chunk_p, *rt_chunk_e;
+RT_GLOBAL(void *rt_free_lists[RT_SMALL_MAX / RT_GRAIN + 1], );
+RT_GLOBAL(char *rt_chunk_p, );
+RT_GLOBAL(char *rt_chunk_e, );
 
 static inline void rt_push_free(void *p, size_t c) {
     *(void **)p = rt_free_lists[c];
     rt_free_lists[c] = p;
 }
 
-RT_COLD static void *rt_carve(size_t c) {
+#ifdef THORN_RT_DECL
+RT_COLD RT_FN void *rt_carve(size_t c);
+RT_FN void *rt_big_alloc(size_t n);
+#else
+RT_COLD RT_FN void *rt_carve(size_t c) {
     size_t bytes = c * RT_GRAIN;
     if ((size_t)(rt_chunk_e - rt_chunk_p) < bytes) {
         /* What is left of the chunk becomes a free block of its own size. */
@@ -229,13 +286,14 @@ RT_COLD static void *rt_carve(size_t c) {
     return b + 1;
 }
 
-static void *rt_big_alloc(size_t n) {
+RT_FN void *rt_big_alloc(size_t n) {
     if (RT_UNLIKELY(n > SIZE_MAX - 8)) rt_oom();
     uint64_t *b = (uint64_t *)malloc(n + 8);
     if (RT_UNLIKELY(!b)) rt_oom();
     b[0] = 0;
     return b + 1;
 }
+#endif
 
 static inline void *rt_alloc(size_t n) {
     if (RT_LIKELY(n <= RT_SMALL_MAX - 8)) {
@@ -272,7 +330,10 @@ static inline void *rt_calloc(size_t count, size_t size) {
     return b + 1;
 }
 
-static void *rt_realloc(void *p, size_t n) {
+#ifdef THORN_RT_DECL
+RT_FN void *rt_realloc(void *p, size_t n);
+#else
+RT_FN void *rt_realloc(void *p, size_t n) {
     if (!p) return rt_alloc(n);
     uint64_t c = ((uint64_t *)p)[-1];
     if (c != 0) {
@@ -290,11 +351,17 @@ static void *rt_realloc(void *p, size_t n) {
 }
 #endif
 #endif
+#endif
 
 /* Tables: the storage of a local `[int]` list that the compiler keeps narrow (codegen/narrow.rs).
    On Linux a table of 2 MiB or more starts on a 2 MiB boundary, so transparent huge pages can
    back it: far fewer page faults and TLB misses for a big table read at random (Collatz). */
-static void *rt_table_alloc(size_t bytes) {
+#ifdef THORN_RT_DECL
+RT_FN void *rt_table_alloc(size_t bytes);
+RT_FN void rt_table_free(void *p);
+RT_FN void *rt_table_realloc(void *p, size_t bytes);
+#else
+RT_FN void *rt_table_alloc(size_t bytes) {
     if (!bytes) return NULL;
 #if defined(__linux__) && !defined(THORN_DEBUG_ALLOC)
     void *p;
@@ -308,14 +375,14 @@ static void *rt_table_alloc(size_t bytes) {
     return rt_alloc(bytes);
 #endif
 }
-static void rt_table_free(void *p) {
+RT_FN void rt_table_free(void *p) {
 #if defined(__linux__) && !defined(THORN_DEBUG_ALLOC)
     free(p);
 #else
     rt_free(p);
 #endif
 }
-static void *rt_table_realloc(void *p, size_t bytes) {
+RT_FN void *rt_table_realloc(void *p, size_t bytes) {
 #if defined(__linux__) && !defined(THORN_DEBUG_ALLOC)
     void *q = realloc(p, bytes);
     if (RT_UNLIKELY(!q)) rt_oom();
@@ -324,6 +391,7 @@ static void *rt_table_realloc(void *p, size_t bytes) {
     return rt_realloc(p, bytes);
 #endif
 }
+#endif
 
 static inline int64_t rt_grow(int64_t cap, int64_t need) {
     int64_t c = 4;
@@ -401,7 +469,10 @@ static inline int64_t rt_mod(int64_t a, int64_t b, int line) {
     if (r != 0 && ((r < 0) != (b < 0))) r += b;
     return r;
 }
-static int64_t rt_pow(int64_t base, int64_t exp, int line) {
+#ifdef THORN_RT_DECL
+RT_FN int64_t rt_pow(int64_t base, int64_t exp, int line);
+#else
+RT_FN int64_t rt_pow(int64_t base, int64_t exp, int line) {
     if (RT_UNLIKELY(exp < 0)) rt_panic(line, "negative exponent for an int (use a float base)");
     int64_t r = 1;
     bool over = false;
@@ -414,6 +485,7 @@ static int64_t rt_pow(int64_t base, int64_t exp, int line) {
     }
     return r;
 }
+#endif
 /* Check an unsigned count before converting to the signed count accepted by the
    shift helpers. For wrapping shifts, all counts at least the width give zero. */
 static inline int64_t rt_shift_count_u64(uint64_t count, int bits, bool wrapping, int line) {
@@ -496,7 +568,10 @@ typedef struct {
 static inline bool rt_fits_i32(int64_t v) { return v >= INT32_MIN && v <= INT32_MAX; }
 
 /* `l=[c]*n`. The old storage is released after the new one is made, as for a list. */
-static void rt_narrow_new(RtNarrow *l, int64_t c, int64_t n) {
+#ifdef THORN_RT_DECL
+RT_FN void rt_narrow_new(RtNarrow *l, int64_t c, int64_t n);
+#else
+RT_FN void rt_narrow_new(RtNarrow *l, int64_t c, int64_t n) {
     if (n < 0) n = 0;
     bool wide = !rt_fits_i32(c);
     void *d = rt_table_alloc(rt_array_bytes(0, (uint64_t)n, wide ? 8 : 4));
@@ -512,6 +587,7 @@ static void rt_narrow_new(RtNarrow *l, int64_t c, int64_t n) {
     l->len = n;
     l->wide = wide;
 }
+#endif
 
 static inline void rt_narrow_free(RtNarrow *l) {
     rt_table_free(l->data);
@@ -522,7 +598,10 @@ static inline void rt_narrow_free(RtNarrow *l) {
 /* Every value to 64 bits, in place from the end: element j moves from bytes [4j, 4j+4) to
    [8j, 8j+8), which hold only elements already moved. memcpy keeps the C compiler from
    reordering the two views of the same bytes. */
-RT_COLD static void rt_narrow_widen(RtNarrow *l) {
+#ifdef THORN_RT_DECL
+RT_COLD RT_FN void rt_narrow_widen(RtNarrow *l);
+#else
+RT_COLD RT_FN void rt_narrow_widen(RtNarrow *l) {
     int64_t n = l->len;
     char *d = (char *)rt_table_realloc(l->data, rt_array_bytes(0, (uint64_t)n, 8));
     for (int64_t j = n - 1; j >= 0; j--) {
@@ -534,6 +613,7 @@ RT_COLD static void rt_narrow_widen(RtNarrow *l) {
     l->data = d;
     l->wide = true;
 }
+#endif
 
 static inline int64_t rt_narrow_get(const RtNarrow *l, int64_t i, int line) {
     int64_t j = rt_index(i, l->len, line);
@@ -669,7 +749,10 @@ static inline void release_str(Str s) {
     }
 }
 
-static Str str_alloc(int64_t cap) {
+#ifdef THORN_RT_DECL
+RT_FN Str str_alloc(int64_t cap);
+#else
+RT_FN Str str_alloc(int64_t cap) {
     Str s = (Str)rt_alloc(rt_array_bytes(sizeof(RtStr) + 1, cap, 1));
     s->rc = 1;
     s->len = 0;
@@ -679,6 +762,7 @@ static Str str_alloc(int64_t cap) {
     s->data[0] = 0;
     return s;
 }
+#endif
 
 /* memmove for the short strings most programs make, without a call: all reads come before any
    write, so the regions may overlap. */
@@ -707,7 +791,11 @@ static inline void rt_copy(char *d, const char *s, int64_t n) {
     memmove(d, s, (size_t)n);
 }
 
-static Str str_new(const char *p, int64_t n) {
+#ifdef THORN_RT_DECL
+RT_FN Str str_new(const char *p, int64_t n);
+RT_FN Str str_immortal(const char *p, int64_t n);
+#else
+RT_FN Str str_new(const char *p, int64_t n) {
     if (n == 0) return NULL;
     Str s = str_alloc(n);
     rt_copy(s->data, p, n);
@@ -716,7 +804,7 @@ static Str str_new(const char *p, int64_t n) {
     return s;
 }
 
-static Str str_immortal(const char *p, int64_t n) {
+RT_FN Str str_immortal(const char *p, int64_t n) {
     Str s = str_new(p, n);
     if (s) s->rc = -1;
 #ifdef THORN_DEBUG_ALLOC
@@ -724,13 +812,17 @@ static Str str_immortal(const char *p, int64_t n) {
 #endif
     return s;
 }
+#endif
 
-static Str rt_char_strs[256];
+RT_GLOBAL(Str rt_char_strs[256], );
 
 static inline Str str_char(unsigned char c) { return rt_char_strs[c]; }
 
 /* Make *sb unique with room for `extra` more bytes, for in-place appends. */
-static void str_reserve_more(Str *sb, int64_t extra) {
+#ifdef THORN_RT_DECL
+RT_FN void str_reserve_more(Str *sb, int64_t extra);
+#else
+RT_FN void str_reserve_more(Str *sb, int64_t extra) {
     Str s = *sb;
     int64_t len = str_bytes(s), need = rt_len_add(len, extra);
     if (s && s->rc == 1 && s->cap >= need) return;
@@ -750,6 +842,7 @@ static void str_reserve_more(Str *sb, int64_t extra) {
     }
     *sb = s;
 }
+#endif
 
 static inline void str_reserve(Str *sb, int64_t extra) {
     Str s = *sb;
@@ -759,6 +852,7 @@ static inline void str_reserve(Str *sb, int64_t extra) {
 
 /* Out of line: inlined, it changed register allocation in hot loops that only end with output
    (Life 9.7 -> 11.9 ms). */
+/* static in every mode: small, and called per character or piece, so worth inlining */
 static __attribute__((noinline)) void sb_add(Str *sb, const char *p, int64_t n) {
     if (n == 0) return;
     str_reserve(sb, n);
@@ -779,10 +873,13 @@ static inline void sb_addstr(Str *sb, Str s) { sb_add(sb, str_ptr(s), str_bytes(
    message is stored there and the function returns `ret`. Under `??` nothing reads the message,
    so the caller's slot holds RT_QUIET and a failure replaces it with RT_QUIET_FAILED instead of
    formatting a message. Neither marker is a string: they are only compared. */
-static uint64_t rt_quiet_words[2];
+RT_GLOBAL(uint64_t rt_quiet_words[2], );
 #define RT_QUIET ((Str)(void *)&rt_quiet_words[0])
 #define RT_QUIET_FAILED ((Str)(void *)&rt_quiet_words[1])
-static Str rt_errf(const char *fmt, ...) {
+#ifdef THORN_RT_DECL
+RT_FN Str rt_errf(const char *fmt, ...);
+#else
+RT_FN Str rt_errf(const char *fmt, ...) {
     char b[512];
     va_list ap;
     va_start(ap, fmt);
@@ -792,6 +889,7 @@ static Str rt_errf(const char *fmt, ...) {
     if (n >= (int)sizeof b) n = (int)sizeof b - 1;
     return str_new(b, n);
 }
+#endif
 #define RT_FAIL(err, line, ret, ...) \
     do { \
         if (err) { \
@@ -803,12 +901,16 @@ static Str rt_errf(const char *fmt, ...) {
     } while (0)
 
 /* `?` in the program body: the error ends the program with exit status 1. */
-RT_NORETURN RT_COLD static void rt_fail_main(Str msg, int line) {
+#ifdef THORN_RT_DECL
+RT_NORETURN RT_COLD RT_FN void rt_fail_main(Str msg, int line);
+#else
+RT_NORETURN RT_COLD RT_FN void rt_fail_main(Str msg, int line) {
     rt_flush();
     rt_where(line);
     fprintf(stderr, ": error: %.*s\n", (int)str_bytes(msg), str_ptr(msg));
     exit(1);
 }
+#endif
 
 static inline int64_t rt_index_e(int64_t i, int64_t n, int line, Str *err) {
     int64_t j = i < 0 ? i + n : i;
@@ -832,7 +934,10 @@ static inline Str str_concat(Str a, Str b) {
 }
 
 /* s = t + s, in place when s is unique. The caller ensures t is not s. */
-static void str_prepend(Str *s, Str t) {
+#ifdef THORN_RT_DECL
+RT_FN void str_prepend(Str *s, Str t);
+#else
+RT_FN void str_prepend(Str *s, Str t) {
     int64_t m = str_bytes(t);
     if (!m) return;
     Str d = *s;
@@ -851,6 +956,7 @@ static void str_prepend(Str *s, Str t) {
     d->hash = 0;
     d->ascii = ascii;
 }
+#endif
 
 /* s = "": keep the buffer when nothing else holds the string, for the appends that follow. */
 static inline void str_clear(Str *s) {
@@ -885,7 +991,12 @@ static inline void str_append(Str *s, Str t) {
 }
 
 /* Whether the bytes are all ASCII: eight at a time, 64 between exits. */
-static bool rt_bytes_ascii(const char *p, int64_t n) {
+#ifdef THORN_RT_DECL
+RT_FN bool rt_bytes_ascii(const char *p, int64_t n);
+RT_FN bool str_is_ascii(Str s);
+RT_FN int64_t str_len(Str s);
+#else
+RT_FN bool rt_bytes_ascii(const char *p, int64_t n) {
     uint64_t any = 0;
     while (n >= 64) {
         for (int k = 0; k < 8; k++) {
@@ -911,19 +1022,20 @@ static bool rt_bytes_ascii(const char *p, int64_t n) {
     return !(any & 0x8080808080808080ULL);
 }
 
-static bool str_is_ascii(Str s) {
+RT_FN bool str_is_ascii(Str s) {
     if (!s) return true;
     if (s->ascii < 0) s->ascii = rt_bytes_ascii(s->data, s->len);
     return s->ascii == 1;
 }
 
 /* Length in code points. */
-static int64_t str_len(Str s) {
+RT_FN int64_t str_len(Str s) {
     if (str_is_ascii(s)) return str_bytes(s);
     int64_t n = 0;
     for (int64_t i = 0; i < s->len; i++) n += ((unsigned char)s->data[i] & 0xC0) != 0x80;
     return n;
 }
+#endif
 
 /* `s.len` in a program: the length of a string already known to be ASCII without a call. (The
    runtime's own callers keep str_len out of line: inlining it there changed register allocation
@@ -931,7 +1043,10 @@ static int64_t str_len(Str s) {
 static inline int64_t rt_str_len(Str s) { return s && s->ascii == 1 ? s->len : str_len(s); }
 
 /* Byte offset of code point `cp` (cp may equal the length). */
-static int64_t str_offset(Str s, int64_t cp) {
+#ifdef THORN_RT_DECL
+RT_FN int64_t str_offset(Str s, int64_t cp);
+#else
+RT_FN int64_t str_offset(Str s, int64_t cp) {
     if (str_is_ascii(s)) return cp;
     int64_t i = 0;
     while (cp > 0 && i < s->len) {
@@ -941,6 +1056,7 @@ static int64_t str_offset(Str s, int64_t cp) {
     }
     return i;
 }
+#endif
 
 static inline int64_t utf8_width(unsigned char c) { return c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4; }
 
@@ -952,7 +1068,10 @@ static inline int64_t utf8_bounded_width(unsigned char lead, int64_t remaining) 
 }
 
 /* s[i] as a one-character string (owned or immortal). */
-static Str str_at_e(Str s, int64_t i, int line, Str *err) {
+#ifdef THORN_RT_DECL
+RT_FN Str str_at_e(Str s, int64_t i, int line, Str *err);
+#else
+RT_FN Str str_at_e(Str s, int64_t i, int line, Str *err) {
     int64_t n = str_is_ascii(s) ? str_bytes(s) : str_len(s);
     int64_t j = rt_index_e(i, n, line, err);
     if (j < 0) return NULL;
@@ -960,6 +1079,7 @@ static Str str_at_e(Str s, int64_t i, int line, Str *err) {
     int64_t off = str_offset(s, j);
     return str_new(s->data + off, utf8_bounded_width((unsigned char)s->data[off], s->len - off));
 }
+#endif
 static inline Str str_at(Str s, int64_t i, int line) {
     if (s && s->ascii == 1) return str_char((unsigned char)s->data[rt_index(i, s->len, line)]);
     return str_at_e(s, i, line, NULL);
@@ -974,13 +1094,17 @@ static inline void slice_bounds(int64_t n, bool has_lo, int64_t lo, bool has_hi,
     *b = hi < lo ? lo : hi;
 }
 
-static Str str_slice(Str s, bool has_lo, int64_t lo, bool has_hi, int64_t hi) {
+#ifdef THORN_RT_DECL
+RT_FN Str str_slice(Str s, bool has_lo, int64_t lo, bool has_hi, int64_t hi);
+#else
+RT_FN Str str_slice(Str s, bool has_lo, int64_t lo, bool has_hi, int64_t hi) {
     int64_t a, b;
     slice_bounds(str_len(s), has_lo, lo, has_hi, hi, &a, &b);
     int64_t x = str_offset(s, a), y = str_offset(s, b);
     if (x == 0 && y == str_bytes(s)) return retain_str(s);
     return str_new(str_ptr(s) + x, y - x);
 }
+#endif
 
 /* Equal bytes; up to 16 bytes compared with overlapping fixed-size loads instead of a memcmp call.
    No load reads outside [p, p+n) or [q, q+n). */
@@ -1061,7 +1185,10 @@ static inline int64_t rt_find_byte(const char *h, int64_t from, int64_t n, char 
     return -1;
 }
 
-static int64_t str_find_bytes(Str hay, Str needle, int64_t from) {
+#ifdef THORN_RT_DECL
+RT_FN int64_t str_find_bytes(Str hay, Str needle, int64_t from);
+#else
+RT_FN int64_t str_find_bytes(Str hay, Str needle, int64_t from) {
     int64_t n = str_bytes(hay), m = str_bytes(needle);
     if (m == 0) return from <= n ? from : -1;
     const char *h = str_ptr(hay), *nd = str_ptr(needle);
@@ -1074,6 +1201,7 @@ static int64_t str_find_bytes(Str hay, Str needle, int64_t from) {
     }
     return -1;
 }
+#endif
 
 static inline bool str_contains(Str hay, Str needle) {
     if (needle && needle->len == 1) return rt_find_byte(str_ptr(hay), 0, str_bytes(hay), needle->data[0]) >= 0;
@@ -1107,7 +1235,14 @@ static inline bool rt_in_lit(Str needle, Str hay, const char *lit, int64_t n) {
 }
 
 /* index in code points, or -1 */
-static int64_t str_find(Str hay, Str needle) {
+#ifdef THORN_RT_DECL
+RT_FN int64_t str_find(Str hay, Str needle);
+RT_FN int64_t str_count(Str hay, Str needle);
+RT_FN Str str_replace(Str s, Str a, Str b);
+RT_FN Str str_repeat(Str s, int64_t k, int line);
+RT_FN void str_append_repeat_more(Str *s, Str t, int64_t k, int line);
+#else
+RT_FN int64_t str_find(Str hay, Str needle) {
     int64_t b = str_find_bytes(hay, needle, 0);
     if (b <= 0 || str_is_ascii(hay)) return b;
     int64_t n = 0;
@@ -1115,7 +1250,7 @@ static int64_t str_find(Str hay, Str needle) {
     return n;
 }
 
-static int64_t str_count(Str hay, Str needle) {
+RT_FN int64_t str_count(Str hay, Str needle) {
     int64_t m = str_bytes(needle);
     if (m == 0) return str_len(hay) + 1;
     int64_t c = 0, i = 0;
@@ -1126,7 +1261,7 @@ static int64_t str_count(Str hay, Str needle) {
     return c;
 }
 
-static Str str_replace(Str s, Str a, Str b) {
+RT_FN Str str_replace(Str s, Str a, Str b) {
     int64_t m = str_bytes(a);
     if (m == 0 || !str_contains(s, a)) return retain_str(s);
     Str r = NULL;
@@ -1140,7 +1275,7 @@ static Str str_replace(Str s, Str a, Str b) {
     return r;
 }
 
-static Str str_repeat(Str s, int64_t k, int line) {
+RT_FN Str str_repeat(Str s, int64_t k, int line) {
     if (k <= 0 || !s) return NULL;
     int64_t total;
     if (__builtin_mul_overflow(str_bytes(s), k, &total)) rt_panic(line, "string repetition is too large");
@@ -1154,7 +1289,7 @@ static Str str_repeat(Str s, int64_t k, int line) {
 }
 
 /* s += t*k without making t*k. */
-static void str_append_repeat_more(Str *s, Str t, int64_t k, int line) {
+RT_FN void str_append_repeat_more(Str *s, Str t, int64_t k, int line) {
     int64_t total;
     if (__builtin_mul_overflow(str_bytes(t), k, &total)) rt_panic(line, "string repetition is too large");
     if (RT_UNLIKELY(t == *s)) {
@@ -1172,6 +1307,7 @@ static void str_append_repeat_more(Str *s, Str t, int64_t k, int line) {
     d->hash = 0;
     d->ascii = d->ascii == 1 && t->ascii == 1 ? 1 : -1;
 }
+#endif
 /* The count is often 0 (roman numerals): no call then. A few copies of a short string go into a
    string that nothing else holds and has room for them without a call. */
 static inline void str_append_repeat(Str *s, Str t, int64_t k, int line) {
@@ -1212,7 +1348,15 @@ static inline int64_t rt_ws_end(const char *p, int64_t j, int64_t n) {
     return j;
 }
 
-static Str str_trim(Str s) {
+#ifdef THORN_RT_DECL
+RT_FN Str str_trim(Str s);
+RT_FN Str str_case(Str s, bool upper);
+RT_FN Str str_case_own(Str s, bool upper);
+RT_FN bool str_starts(Str s, Str p);
+RT_FN bool str_ends(Str s, Str p);
+RT_FN Str str_rev(Str s);
+#else
+RT_FN Str str_trim(Str s) {
     int64_t a = 0, b = str_bytes(s);
     const char *p = str_ptr(s);
     while (a < b && rt_isspace((unsigned char)p[a])) a++;
@@ -1221,7 +1365,7 @@ static Str str_trim(Str s) {
     return str_new(p + a, b - a);
 }
 
-static Str str_case(Str s, bool upper) {
+RT_FN Str str_case(Str s, bool upper) {
     int64_t n = str_bytes(s);
     if (!n) return NULL;
     /* Only ASCII letters change. A string with none to change is shared, not copied. */
@@ -1243,7 +1387,7 @@ static Str str_case(Str s, bool upper) {
 }
 
 /* str_case for a string the caller hands over: one that nothing else holds changes in place. */
-static Str str_case_own(Str s, bool upper) {
+RT_FN Str str_case_own(Str s, bool upper) {
     if (!s || s->rc != 1) {
         Str r = str_case(s, upper);
         release_str(s);
@@ -1261,16 +1405,16 @@ static Str str_case_own(Str s, bool upper) {
     return s;
 }
 
-static bool str_starts(Str s, Str p) {
+RT_FN bool str_starts(Str s, Str p) {
     int64_t n = str_bytes(p);
     return n <= str_bytes(s) && memcmp(str_ptr(s), str_ptr(p), (size_t)n) == 0;
 }
-static bool str_ends(Str s, Str p) {
+RT_FN bool str_ends(Str s, Str p) {
     int64_t n = str_bytes(p), m = str_bytes(s);
     return n <= m && memcmp(str_ptr(s) + m - n, str_ptr(p), (size_t)n) == 0;
 }
 
-static Str str_rev(Str s) {
+RT_FN Str str_rev(Str s) {
     int64_t n = str_bytes(s);
     if (n <= 1) return retain_str(s);
     Str r = str_alloc(n);
@@ -1284,6 +1428,7 @@ static Str str_rev(Str s) {
     }
     return r;
 }
+#endif
 
 typedef bool (*rt_charpred)(unsigned char);
 static inline bool rt_is_digit(unsigned char c) { return c >= '0' && c <= '9'; }
@@ -1334,13 +1479,17 @@ typedef struct {
     Str *p;
     int64_t n, cap;
 } RtStrs;
-static void strs_push(RtStrs *v, Str s) {
+#ifdef THORN_RT_DECL
+RT_FN void strs_push(RtStrs *v, Str s);
+#else
+RT_FN void strs_push(RtStrs *v, Str s) {
     if (v->n == v->cap) {
         v->cap = rt_grow(v->cap, rt_len_add(v->n, 1));
         v->p = (Str *)rt_realloc(v->p, rt_array_bytes(0, v->cap, sizeof(Str)));
     }
     v->p[v->n++] = s;
 }
+#endif
 
 /* Pieces of a string, one at a time. Each `str_next_*` returns false when no piece is left;
    otherwise it stores a new reference to the next piece in *out and advances *pos, which starts
@@ -1386,7 +1535,10 @@ static inline bool str_next_sep(Str s, Str sep, int64_t *pos, Str *out) {
 /* s[i..i+n) into *out in place of its old value: the old buffer is reused when nothing else
    holds it and it is large enough (the caller holds s, so it is never that buffer). A piece of an
    ASCII string is ASCII. */
-static void rt_piece_into(Str *out, Str s, int64_t i, int64_t n) {
+#ifdef THORN_RT_DECL
+RT_FN void rt_piece_into(Str *out, Str s, int64_t i, int64_t n);
+#else
+RT_FN void rt_piece_into(Str *out, Str s, int64_t i, int64_t n) {
     Str d = *out;
     const char *p = str_ptr(s) + i;
     if (n > 0 && d && d->rc == 1 && d->cap >= n) {
@@ -1401,6 +1553,7 @@ static void rt_piece_into(Str *out, Str s, int64_t i, int64_t n) {
     }
     if (d && d->rc > 0) d->ascii = s->ascii == 1 ? 1 : -1;
 }
+#endif
 /* str_next_ws and str_next_sep writing the piece into *out (see rt_piece_into). */
 static inline bool str_next_ws_into(Str s, int64_t *pos, Str *out) {
     int64_t n = str_bytes(s), i = *pos;
@@ -1501,7 +1654,14 @@ static inline bool str_next_char(Str s, int64_t *pos, Str *out) {
     return true;
 }
 
-static RtStrs str_split_ws(Str s) {
+#ifdef THORN_RT_DECL
+RT_FN RtStrs str_split_ws(Str s);
+RT_FN RtStrs str_split_sep(Str s, Str sep, int line);
+RT_FN RtStrs str_lines(Str s);
+RT_FN RtStrs str_words(Str s);
+RT_FN RtStrs str_chars(Str s);
+#else
+RT_FN RtStrs str_split_ws(Str s) {
     RtStrs v = {0};
     int64_t i = 0;
     Str x;
@@ -1509,7 +1669,7 @@ static RtStrs str_split_ws(Str s) {
     return v;
 }
 
-static RtStrs str_split_sep(Str s, Str sep, int line) {
+RT_FN RtStrs str_split_sep(Str s, Str sep, int line) {
     RtStrs v = {0};
     if (str_bytes(sep) == 0) rt_panic(line, "split separator is empty");
     int64_t i = 0;
@@ -1518,7 +1678,7 @@ static RtStrs str_split_sep(Str s, Str sep, int line) {
     return v;
 }
 
-static RtStrs str_lines(Str s) {
+RT_FN RtStrs str_lines(Str s) {
     RtStrs v = {0};
     int64_t i = 0;
     Str x;
@@ -1526,7 +1686,7 @@ static RtStrs str_lines(Str s) {
     return v;
 }
 
-static RtStrs str_words(Str s) {
+RT_FN RtStrs str_words(Str s) {
     RtStrs v = {0};
     int64_t i = 0;
     Str x;
@@ -1534,7 +1694,7 @@ static RtStrs str_words(Str s) {
     return v;
 }
 
-static RtStrs str_chars(Str s) {
+RT_FN RtStrs str_chars(Str s) {
     RtStrs v = {0};
     int64_t i = 0;
     Str x;
@@ -1542,6 +1702,8 @@ static RtStrs str_chars(Str s) {
     return v;
 }
 
+#endif
+/* static in every mode: small, and called per character or piece, so worth inlining */
 static int64_t rt_ord(Str s, int line) {
     if (s && s->len == 1 && (unsigned char)s->data[0] < 0x80) return (unsigned char)s->data[0];
     if (str_len(s) != 1) rt_panic(line, "ord() needs a string of length 1, got length %lld", (long long)str_len(s));
@@ -1561,7 +1723,10 @@ typedef struct {
     int32_t b; /* the byte of an ASCII character, or -1 */
     Str s;     /* otherwise the character */
 } RtCh;
-RT_COLD static RtCh rt_ch_at_slow(Str s, int64_t i, int line) {
+#ifdef THORN_RT_DECL
+RT_COLD RT_FN RtCh rt_ch_at_slow(Str s, int64_t i, int line);
+#else
+RT_COLD RT_FN RtCh rt_ch_at_slow(Str s, int64_t i, int line) {
     Str c = str_at_e(s, i, line, NULL);
     if (c && c->len == 1 && (unsigned char)c->data[0] < 0x80) {
         int32_t b = (unsigned char)c->data[0];
@@ -1570,17 +1735,22 @@ RT_COLD static RtCh rt_ch_at_slow(Str s, int64_t i, int line) {
     }
     return (RtCh){-1, c};
 }
+#endif
 static inline RtCh rt_ch_at(Str s, int64_t i, int line) {
     if (RT_LIKELY(s && s->ascii == 1)) return (RtCh){(unsigned char)s->data[rt_index(i, s->len, line)], NULL};
     return rt_ch_at_slow(s, i, line);
 }
 /* The character as a string again, for the slow paths: borrowed. */
 static inline Str rt_ch_str(RtCh c) { return c.b >= 0 ? str_char((unsigned char)c.b) : c.s; }
-RT_COLD static bool rt_ch_eq_slow(RtCh a, Str b) {
+#ifdef THORN_RT_DECL
+RT_COLD RT_FN bool rt_ch_eq_slow(RtCh a, Str b);
+#else
+RT_COLD RT_FN bool rt_ch_eq_slow(RtCh a, Str b) {
     bool r = str_eq(rt_ch_str(a), b);
     release_str(a.s);
     return r;
 }
+#endif
 /* a == b for two characters */
 static inline bool rt_ch_eq(RtCh a, RtCh b) {
     if (RT_LIKELY((a.b | b.b) >= 0)) return a.b == b.b;
@@ -1654,6 +1824,7 @@ static inline int64_t rt_ch_ord(RtCh a, int line) {
     return r;
 }
 
+/* static in every mode: small, and called per character or piece, so worth inlining */
 static Str rt_chr(int64_t cp, int line) {
     if (cp < 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) rt_panic(line, "chr(%lld) is not a valid code point", (long long)cp);
     if (cp < 0x80) return str_char((unsigned char)cp);
@@ -1709,7 +1880,12 @@ static const char rt_digit_pairs[201] =
     "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
     "8081828384858687888990919293949596979899";
 /* v in decimal: count the digits, then write them two at a time from the end. */
-static int rt_fmt_u64(char *buf, uint64_t v) {
+#ifdef THORN_RT_DECL
+RT_FN int rt_fmt_u64(char *buf, uint64_t v);
+RT_FN int rt_fmt_i64(char *buf, int64_t v);
+RT_FN void rt_print_i64(int64_t v);
+#else
+RT_FN int rt_fmt_u64(char *buf, uint64_t v) {
     int n = 1;
     for (uint64_t t = v; t >= 10; t /= 10) n++;
     char *p = buf + n;
@@ -1727,7 +1903,7 @@ static int rt_fmt_u64(char *buf, uint64_t v) {
     return n;
 }
 
-static int rt_fmt_i64(char *buf, int64_t v) {
+RT_FN int rt_fmt_i64(char *buf, int64_t v) {
     if (v < 0) {
         buf[0] = '-';
         return 1 + rt_fmt_u64(buf + 1, (uint64_t)0 - (uint64_t)v);
@@ -1735,13 +1911,29 @@ static int rt_fmt_i64(char *buf, int64_t v) {
     return rt_fmt_u64(buf, (uint64_t)v);
 }
 
+/* print_int's work in one call: format straight into the output buffer when it has room. */
+RT_FN void rt_print_i64(int64_t v) {
+    if (RT_LIKELY(sizeof rt_out - rt_out_len >= 24)) {
+        rt_out_len += (size_t)rt_fmt_i64(rt_out + rt_out_len, v);
+    } else {
+        char b[24];
+        rt_write(b, (size_t)rt_fmt_i64(b, v));
+    }
+}
+#endif
+
 static inline bool rt_decimal_matches(const char *s, double x, bool single) {
     return single ? (double)strtof(s, NULL) == x : strtod(s, NULL) == x;
 }
 
 /* Increase the positive scientific significand by one unit at this precision.
    's' holds the positive %e spelling of a finite, nonzero IEEE number. */
-static void rt_next_decimal(char *s, size_t capacity) {
+#ifdef THORN_RT_DECL
+RT_FN void rt_next_decimal(char *s, size_t capacity);
+RT_FN int rt_fmt_real(char *out, double x, bool single);
+RT_FN int rt_fmt_float(char *out, double x);
+#else
+RT_FN void rt_next_decimal(char *s, size_t capacity) {
     char *e = strchr(s, 'e');
     for (char *p = e; p != s; ) {
         --p;
@@ -1755,14 +1947,19 @@ static void rt_next_decimal(char *s, size_t capacity) {
 }
 
 /* Python's repr() of a float: the shortest text that round-trips (as an f32 when `single`). */
-static int rt_fmt_real(char *out, double x, bool single) {
+RT_FN int rt_fmt_real(char *out, double x, bool single) {
     if (isnan(x)) return sprintf(out, "nan");
     if (isinf(x)) return sprintf(out, x < 0 ? "-inf" : "inf");
     if (x == 0.0) return sprintf(out, signbit(x) ? "-0.0" : "0.0");
     bool neg = signbit(x);
     x = fabs(x);
-    int binary_exponent;
-    bool power_of_two = frexp(x, &binary_exponent) == 0.5;
+    /* Whether x (finite, above zero) is a power of two: a normal number with no fraction bits,
+       or a subnormal with one. As frexp(x) == 0.5, without calling into the math library: a
+       program that does no math of its own then need not load it. */
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof bits);
+    uint64_t fraction = bits & ((UINT64_C(1) << 52) - 1);
+    bool power_of_two = bits >> 52 ? fraction == 0 : (fraction & (fraction - 1)) == 0;
     char buf[40];
     for (int prec = 1; prec <= (single ? 9 : 17); prec++) {
         snprintf(buf, sizeof buf, "%.*e", prec - 1, x);
@@ -1810,12 +2007,10 @@ static int rt_fmt_real(char *out, double x, bool single) {
     out[n] = 0;
     return n;
 }
-static int rt_fmt_float(char *out, double x) { return rt_fmt_real(out, x, false); }
+RT_FN int rt_fmt_float(char *out, double x) { return rt_fmt_real(out, x, false); }
+#endif
 
-static inline void print_int(int64_t v) {
-    char b[24];
-    rt_write(b, (size_t)rt_fmt_i64(b, v));
-}
+static inline void print_int(int64_t v) { rt_print_i64(v); }
 static inline void print_float(double v) {
     char b[48];
     rt_write(b, (size_t)rt_fmt_float(b, v));
@@ -1836,7 +2031,12 @@ static inline void str_str(Str *sb, Str s) { sb_addstr(sb, s); }
 static inline void repr_int(Str *sb, int64_t v) { str_int(sb, v); }
 static inline void repr_float(Str *sb, double v) { str_float(sb, v); }
 static inline void repr_bool(Str *sb, bool v) { str_bool(sb, v); }
-static void repr_str(Str *sb, Str s) {
+#ifdef THORN_RT_DECL
+RT_FN void repr_str(Str *sb, Str s);
+RT_FN Str to_str_int(int64_t v);
+RT_FN Str to_str_float(double v);
+#else
+RT_FN void repr_str(Str *sb, Str s) {
     const char *p = str_ptr(s);
     int64_t n = str_bytes(s);
     char q = (memchr(p, '\'', (size_t)n) && !memchr(p, '"', (size_t)n)) ? '"' : '\'';
@@ -1863,15 +2063,16 @@ static void repr_str(Str *sb, Str s) {
     sb_addc(sb, q);
 }
 
-static Str to_str_int(int64_t v) {
+RT_FN Str to_str_int(int64_t v) {
     if (v >= 0 && v < 10) return str_char((unsigned char)('0' + v));
     char b[24];
     return str_new(b, rt_fmt_i64(b, v));
 }
-static Str to_str_float(double v) {
+RT_FN Str to_str_float(double v) {
     char b[48];
     return str_new(b, rt_fmt_float(b, v));
 }
+#endif
 static inline Str to_str_bool(bool v) { return v ? str_new("true", 4) : str_new("false", 5); }
 
 /* Parse an integer for `what` (int or u64; u64 takes no minus sign), returning its bits. */
@@ -1893,7 +2094,12 @@ static const uint8_t rt_safe_digits[37] = {0,  0,  63, 39, 31, 27, 24, 22, 21, 1
                                            17, 16, 16, 15, 15, 15, 14, 14, 14, 14, 13, 13, 13,
                                            13, 13, 13, 12, 12, 12, 12, 12, 12, 12, 12};
 
-static uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, int line, Str *err) {
+#ifdef THORN_RT_DECL
+RT_FN uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, int line, Str *err);
+RT_FN int64_t rt_parse_int_base_e(Str s, int64_t base, int line, Str *err);
+RT_FN int64_t rt_parse_int_as_e(Str s, int64_t base, const char *what, int line, Str *err);
+#else
+RT_FN uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, int line, Str *err) {
     /* a bad base is a bug in the program, not bad data: always a runtime error */
     if (base < 2 || base > 36) rt_panic(line, "%s() base must be between 2 and 36", what);
     const char *p = str_ptr(s);
@@ -1926,13 +2132,36 @@ static uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, i
 bad:
     RT_FAIL(err, line, 0, "invalid number for %s(): '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
 }
-static int64_t rt_parse_int_base_e(Str s, int64_t base, int line, Str *err) {
+/* int(s) in base 10 for the common text: an optional sign and 1 to 18 digits, which cannot
+   overflow. Anything else, valid or not, goes to rt_parse_bits, which reads it the same way. */
+static inline bool rt_parse_dec_fast(Str s, int64_t *out) {
+    const char *p = str_ptr(s);
+    int64_t n = str_bytes(s), i = 0;
+    bool neg = false;
+    if (n > 0 && (p[0] == '-' || p[0] == '+')) {
+        neg = p[0] == '-';
+        i = 1;
+    }
+    if (n - i < 1 || n - i > 18) return false;
+    uint64_t v = 0;
+    for (; i < n; i++) {
+        unsigned d = (unsigned)(unsigned char)p[i] - '0';
+        if (d > 9) return false;
+        v = v * 10 + d;
+    }
+    *out = neg ? -(int64_t)v : (int64_t)v;
+    return true;
+}
+RT_FN int64_t rt_parse_int_base_e(Str s, int64_t base, int line, Str *err) {
+    int64_t v;
+    if (base == 10 && rt_parse_dec_fast(s, &v)) return v;
     return (int64_t)rt_parse_bits(s, base, false, "int", line, err);
 }
 /* the same for a fixed-width type, named in the error (`u8()`): the range is checked after */
-static int64_t rt_parse_int_as_e(Str s, int64_t base, const char *what, int line, Str *err) {
+RT_FN int64_t rt_parse_int_as_e(Str s, int64_t base, const char *what, int line, Str *err) {
     return (int64_t)rt_parse_bits(s, base, false, what, line, err);
 }
+#endif
 static inline int64_t rt_parse_int_base(Str s, int64_t base, int line) { return rt_parse_int_base_e(s, base, line, NULL); }
 static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base_e(s, 10, line, NULL); }
 
@@ -1941,7 +2170,11 @@ static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base_e
    are exact doubles, so the one multiplication or division rounds the exact value correctly, as
    strtod does. Anything else (more digits, larger exponents, hex, inf, nan) returns false and
    goes to strtod. */
-static bool rt_float_fast(const char *p, int64_t n, double *out) {
+#ifdef THORN_RT_DECL
+RT_FN bool rt_float_fast(const char *p, int64_t n, double *out);
+RT_FN double rt_parse_float_as_e(Str s, const char *what, int line, Str *err);
+#else
+RT_FN bool rt_float_fast(const char *p, int64_t n, double *out) {
     static const double p10[23] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
                                    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
     int64_t i = 0;
@@ -1986,7 +2219,7 @@ static bool rt_float_fast(const char *p, int64_t n, double *out) {
     *out = neg ? -v : v;
     return true;
 }
-static double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
+RT_FN double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
     char buf[128];
     int64_t n = str_bytes(s);
     const char *p = str_ptr(s);
@@ -2007,6 +2240,7 @@ static double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
 bad:
     RT_FAIL(err, line, 0, "invalid number for %s(): '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
 }
+#endif
 static inline double rt_parse_float_e(Str s, int line, Str *err) { return rt_parse_float_as_e(s, "float", line, err); }
 static inline double rt_parse_float(Str s, int line) { return rt_parse_float_e(s, line, NULL); }
 
@@ -2021,7 +2255,16 @@ typedef struct {
     char type;
 } RtSpec;
 
-static void rt_pad(Str *sb, const char *body, int64_t n, const RtSpec *sp, char default_align, int64_t sign_len) {
+#ifdef THORN_RT_DECL
+RT_FN void rt_pad(Str *sb, const char *body, int64_t n, const RtSpec *sp, char default_align, int64_t sign_len);
+RT_FN int64_t rt_group(char *dst, const char *digits, int64_t n);
+RT_FN void fmt_float_spec(Str *sb, double v, const RtSpec *sp);
+RT_FN void fmt_mag_spec(Str *sb, uint64_t a, bool neg, const RtSpec *sp);
+RT_FN void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp);
+RT_FN void fmt_u64_spec(Str *sb, uint64_t v, const RtSpec *sp);
+RT_FN void fmt_text_spec(Str *sb, Str s, const RtSpec *sp);
+#else
+RT_FN void rt_pad(Str *sb, const char *body, int64_t n, const RtSpec *sp, char default_align, int64_t sign_len) {
     int64_t width = sp->width;
     char align = sp->align ? sp->align : default_align;
     char fill = sp->fill;
@@ -2043,7 +2286,7 @@ static void rt_pad(Str *sb, const char *body, int64_t n, const RtSpec *sp, char 
 }
 
 /* Insert thousands separators into the integer part of a digit string. */
-static int64_t rt_group(char *dst, const char *digits, int64_t n) {
+RT_FN int64_t rt_group(char *dst, const char *digits, int64_t n) {
     int64_t intlen = 0;
     while (intlen < n && digits[intlen] >= '0' && digits[intlen] <= '9') intlen++;
     int64_t o = 0;
@@ -2055,7 +2298,7 @@ static int64_t rt_group(char *dst, const char *digits, int64_t n) {
     return o;
 }
 
-static void fmt_float_spec(Str *sb, double v, const RtSpec *sp) {
+RT_FN void fmt_float_spec(Str *sb, double v, const RtSpec *sp) {
     /* Maximum fixed result: DBL_MAX_10_EXP + 1 integer digits, a decimal
        point, the precision limit in format.rs, optional percent, and NUL.
        Grouping inserts fewer than one comma per three digits, plus one sign. */
@@ -2092,7 +2335,7 @@ static void fmt_float_spec(Str *sb, double v, const RtSpec *sp) {
 }
 
 /* An integer given as its magnitude and sign, so u64 values above int's range work too. */
-static void fmt_mag_spec(Str *sb, uint64_t a, bool neg, const RtSpec *sp) {
+RT_FN void fmt_mag_spec(Str *sb, uint64_t a, bool neg, const RtSpec *sp) {
     char t = sp->type;
     if (t == 'f' || t == 'F' || t == 'e' || t == 'E' || t == 'g' || t == 'G' || t == '%') {
         fmt_float_spec(sb, neg ? -(double)a : (double)a, sp);
@@ -2119,12 +2362,12 @@ static void fmt_mag_spec(Str *sb, uint64_t a, bool neg, const RtSpec *sp) {
     bl += sp->comma ? rt_group(body + bl, digits, nd) : (memcpy(body + bl, digits, (size_t)nd), nd);
     rt_pad(sb, body, bl, sp, '>', sign_len);
 }
-static void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp) {
+RT_FN void fmt_int_spec(Str *sb, int64_t v, const RtSpec *sp) {
     fmt_mag_spec(sb, v < 0 ? (uint64_t)0 - (uint64_t)v : (uint64_t)v, v < 0, sp);
 }
-static void fmt_u64_spec(Str *sb, uint64_t v, const RtSpec *sp) { fmt_mag_spec(sb, v, false, sp); }
+RT_FN void fmt_u64_spec(Str *sb, uint64_t v, const RtSpec *sp) { fmt_mag_spec(sb, v, false, sp); }
 
-static void fmt_text_spec(Str *sb, Str s, const RtSpec *sp) {
+RT_FN void fmt_text_spec(Str *sb, Str s, const RtSpec *sp) {
     /* width and precision count code points; a precision truncates */
     Str cut = NULL;
     if (sp->prec >= 0 && str_len(s) > sp->prec) s = cut = str_slice(s, false, 0, true, sp->prec);
@@ -2139,15 +2382,20 @@ static void fmt_text_spec(Str *sb, Str s, const RtSpec *sp) {
     for (int64_t i = 0; i < pad - left; i++) sb_addc(sb, p.fill);
     release_str(cut);
 }
+#endif
 
 /* ------------------------------------------------------------------ process I/O */
 
-static int rt_argc;
-static char **rt_argv;
-static Str rt_stdin_cache;
-static bool rt_stdin_read;
+RT_GLOBAL(int rt_argc, );
+RT_GLOBAL(char **rt_argv, );
+RT_GLOBAL(Str rt_stdin_cache, );
+RT_GLOBAL(bool rt_stdin_read, );
 
-static Str rt_stdin(void) {
+#ifdef THORN_RT_DECL
+RT_FN Str rt_stdin(void);
+RT_FN Str rt_stdin_take(void);
+#else
+RT_FN Str rt_stdin(void) {
     if (!rt_stdin_read) {
         rt_stdin_read = true;
         /* Read straight into the string, doubling its room as it fills: stdio reads requests this
@@ -2172,20 +2420,37 @@ static Str rt_stdin(void) {
     return rt_stdin_cache;
 }
 
+/* stdin for a program that reads it once, outside every loop (codegen's stdin_once): the input is
+   handed over instead of kept, so that it can change in place (`stdin.lower`) and is freed once
+   the program is done with it. */
+RT_FN Str rt_stdin_take(void) {
+    Str s = rt_stdin();
+    if (s && rt_stdin_cache == s) {
+        s->rc = 1;
+        rt_stdin_cache = NULL;
+    }
+    return s;
+}
+#endif
+
 /* Streamed stdin. When the program's only use of `stdin` is one `for x in stdin.lines` (or
    `stdin.split`) that runs at most once, the loop reads the input in blocks instead of keeping all
    of it: nothing else can see the difference. The pieces are exactly those str_next_line and
    str_next_ws give on the whole input. The block buffer is the runtime's own, like stdio's. */
-static struct {
+typedef struct {
     char *buf;
     int64_t lo, hi, cap; /* unconsumed input is buf[lo..hi) */
     bool eof;
     bool ascii; /* buf[lo..hi) is all ASCII, so every piece from it is */
-} rt_in;
+} RtIn;
+RT_GLOBAL(RtIn rt_in, );
 
 /* Read more input after the unconsumed bytes, which move to the front first; the buffer grows
    only when they fill it. False at the end of the input. */
-static bool rt_in_fill(void) {
+#ifdef THORN_RT_DECL
+RT_FN bool rt_in_fill(void);
+#else
+RT_FN bool rt_in_fill(void) {
     if (rt_in.eof) return false;
     if (rt_in.lo > 0) {
         memmove(rt_in.buf, rt_in.buf + rt_in.lo, (size_t)(rt_in.hi - rt_in.lo));
@@ -2210,10 +2475,17 @@ static bool rt_in_fill(void) {
     rt_in.ascii = rt_bytes_ascii(rt_in.buf + rt_in.lo, rt_in.hi - rt_in.lo);
     return true;
 }
+#endif
 
 /* The next piece of input, p[0..n), into *out in place of its old value: the old buffer is
    reused when nothing else holds it and it is large enough. */
-static void rt_in_piece(Str *out, const char *p, int64_t n) {
+#ifdef THORN_RT_DECL
+RT_FN void rt_in_piece(Str *out, const char *p, int64_t n);
+RT_FN bool rt_stdin_next_line(Str *out);
+RT_FN bool rt_stdin_next_ws(Str *out);
+RT_FN Str rt_read_file_e(Str path, int line, Str *err);
+#else
+RT_FN void rt_in_piece(Str *out, const char *p, int64_t n) {
     Str d = *out;
     if (d && d->rc == 1 && d->cap >= n) {
         rt_copy(d->data, p, n);
@@ -2228,7 +2500,7 @@ static void rt_in_piece(Str *out, const char *p, int64_t n) {
     if (d) d->ascii = rt_in.ascii ? 1 : -1;
 }
 
-static bool rt_stdin_next_line(Str *out) {
+RT_FN bool rt_stdin_next_line(Str *out) {
     int64_t scanned = 0; /* bytes after lo known to hold no newline */
     for (;;) {
         int64_t from = rt_in.lo + scanned;
@@ -2254,7 +2526,7 @@ static bool rt_stdin_next_line(Str *out) {
     return true;
 }
 
-static bool rt_stdin_next_ws(Str *out) {
+RT_FN bool rt_stdin_next_ws(Str *out) {
     for (;;) {
         while (rt_in.lo < rt_in.hi && rt_isspace((unsigned char)rt_in.buf[rt_in.lo])) rt_in.lo++;
         if (rt_in.lo < rt_in.hi) break;
@@ -2277,7 +2549,7 @@ static bool rt_stdin_next_ws(Str *out) {
     return true;
 }
 
-static Str rt_read_file_e(Str path, int line, Str *err) {
+RT_FN Str rt_read_file_e(Str path, int line, Str *err) {
     char p[4096];
     snprintf(p, sizeof p, "%.*s", (int)str_bytes(path), str_ptr(path));
     FILE *f = fopen(p, "rb");
@@ -2295,9 +2567,13 @@ static Str rt_read_file_e(Str path, int line, Str *err) {
     }
     return s;
 }
+#endif
 static inline Str rt_read_file(Str path, int line) { return rt_read_file_e(path, line, NULL); }
 
-static bool rt_write_file_e(Str path, Str data, int line, Str *err) {
+#ifdef THORN_RT_DECL
+RT_FN bool rt_write_file_e(Str path, Str data, int line, Str *err);
+#else
+RT_FN bool rt_write_file_e(Str path, Str data, int line, Str *err) {
     char p[4096];
     snprintf(p, sizeof p, "%.*s", (int)str_bytes(path), str_ptr(path));
     FILE *f = fopen(p, "wb");
@@ -2313,13 +2589,19 @@ static bool rt_write_file_e(Str path, Str data, int line, Str *err) {
     if (!ok) RT_FAIL(err, line, false, "cannot write '%s': %s", p, e ? strerror(e) : "write failed");
     return true;
 }
+#endif
 static inline void rt_write_file(Str path, Str data, int line) { (void)rt_write_file_e(path, data, line, NULL); }
 
-RT_NORETURN static void rt_user_panic(Str msg, int line) {
+#ifdef THORN_RT_DECL
+RT_NORETURN RT_FN void rt_user_panic(Str msg, int line);
+RT_FN void rt_init(int argc, char **argv, const char *file);
+RT_FN void rt_finish(void);
+#else
+RT_NORETURN RT_FN void rt_user_panic(Str msg, int line) {
     rt_panic(line, "%.*s", (int)str_bytes(msg), str_ptr(msg));
 }
 
-static void rt_init(int argc, char **argv, const char *file) {
+RT_FN void rt_init(int argc, char **argv, const char *file) {
     rt_argc = argc;
     rt_argv = argv;
     rt_file = file;
@@ -2335,7 +2617,7 @@ static void rt_init(int argc, char **argv, const char *file) {
 }
 
 /* The program finished normally. */
-static void rt_finish(void) {
+RT_FN void rt_finish(void) {
     rt_flush();
 #ifdef THORN_DEBUG_ALLOC
     if (rt_stdin_cache) rt_forever++;
@@ -2345,6 +2627,7 @@ static void rt_finish(void) {
     }
 #endif
 }
+#endif
 
 /* ------------------------------------------------------------------ fixed-width numbers (v1) */
 
@@ -2473,9 +2756,13 @@ static inline int64_t rt_int_u(uint64_t x, int line, Str *err) {
     return (int64_t)x;
 }
 static inline int64_t rt_int_f(double x, int line, Str *err) { return rt_f2i_e(trunc(x), line, err); }
-static uint64_t rt_parse_u64_e(Str s, int64_t base, int line, Str *err) {
+#ifdef THORN_RT_DECL
+RT_FN uint64_t rt_parse_u64_e(Str s, int64_t base, int line, Str *err);
+#else
+RT_FN uint64_t rt_parse_u64_e(Str s, int64_t base, int line, Str *err) {
     return rt_parse_bits(s, base, true, "u64", line, err);
 }
+#endif
 
 static inline float retain_f32(float x) { return x; }
 static inline void release_f32(float x) { (void)x; }
@@ -2491,10 +2778,14 @@ static inline void str_f32(Str *sb, float v) {
     sb_add(sb, b, rt_fmt_real(b, (double)v, true));
 }
 static inline void repr_f32(Str *sb, float v) { str_f32(sb, v); }
-static Str to_str_f32(float v) {
+#ifdef THORN_RT_DECL
+RT_FN Str to_str_f32(float v);
+#else
+RT_FN Str to_str_f32(float v) {
     char b[48];
     return str_new(b, rt_fmt_real(b, (double)v, true));
 }
+#endif
 static inline float rt_fdiv_f32(float a, float b, int line) {
     if (RT_UNLIKELY(b == 0.0f)) rt_panic(line, "division by zero");
     return a / b;

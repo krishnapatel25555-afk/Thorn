@@ -11,12 +11,12 @@ This is the handoff file for anyone who works on Thorn, AI agent or person. It c
 | 1. First working Thorn | Compiler, benchmark corpus, token and speed evidence | **Done**, merged 2026-12-09 |
 | 2. Can models write Thorn? | Measure tokens per correct finished task on held-out work | **Done in the revised Sol-only scope**, [report](bench/report/agent-eval.md) |
 | 3. Semantics v1 | Memory model, types, errors and modules for the whole roadmap | **Done behind `--v1`**, [decisions](docs/decisions/phase-3.md), [reviewed](docs/decisions/phase-3.md#review); the bugs a partial max-effort review left open were fixed in [#22](https://github.com/skylarryan212-maker/Thorn/pull/22), and [#23](https://github.com/skylarryan212-maker/Thorn/pull/23) finished its checklist ([follow-up](docs/decisions/phase-3-followup-review.md)) |
-| 4. Compiler v1 | Optimizing middle end, backend choice, Rust-level speed | **In progress**: 12 of 22 tasks at or below C++ in time and peak memory ([report](bench/report/phase4-cpp-parity.md), [#30](https://github.com/skylarryan212-maker/Thorn/pull/30)), and 11 of 22 at or below Rust, with six larger tasks and build times added ([report](bench/report/phase4-rust-parity.md), [#33](https://github.com/skylarryan212-maker/Thorn/pull/33)); architecture review not yet held; an independent review of both is recommended in [#34](https://github.com/skylarryan212-maker/Thorn/issues/34) |
+| 4. Compiler v1 | Optimizing middle end, backend choice, Rust-level speed | **In progress**: 12 of 22 tasks at or below C++ in time and peak memory ([report](bench/report/phase4-cpp-parity.md), [#30](https://github.com/skylarryan212-maker/Thorn/pull/30)), and 11 of 22 at or below Rust, with six larger tasks and build times added ([report](bench/report/phase4-rust-parity.md), [#33](https://github.com/skylarryan212-maker/Thorn/pull/33)); builds at or below C++ on 38 of 38 tasks and Rust on 27 of 38, with ten more tasks ([report](bench/report/phase4-build-time.md), [#36](https://github.com/skylarryan212-maker/Thorn/pull/36)); architecture review not yet held; an independent review of both is recommended in [#34](https://github.com/skylarryan212-maker/Thorn/issues/34) |
 | 5. Usable | Standard library in Thorn, C interop, build tool, formatter, language server | Planned |
 | 6. AI learnability at scale | The headline claim, measured on realistic multi-file work | Planned, with review checkpoint |
 | 7+. Domains | Servers, web, desktop, real time, GPU, embedded, operating systems; self-hosting | Planned |
 
-**Next phase:** [Phase 4](#phase-4-compiler-v1-speed), starting with its architecture review. Optimization inside the existing C backend went ahead of the review, toward the owner's working milestone: at or below C++ in both time and peak memory on 12 of the 22 tasks, with the benchmark programs unchanged. It [is reached](bench/report/phase4-cpp-parity.md), merged in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30). The next, the same against Rust, stands at 11 of 22 after [#33](https://github.com/skylarryan212-maker/Thorn/pull/33), which also added six larger tasks and build-time measurement ([report](bench/report/phase4-rust-parity.md)); builds are the largest remaining gap, at 1.47× rustc's time. An independent deep review of both is recommended in [#34](https://github.com/skylarryan212-maker/Thorn/issues/34). The bugs that the [max-effort review](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) left open, as the review rules require, were fixed in [#22](https://github.com/skylarryan212-maker/Thorn/pull/22) (issues #16–#20), and [#23](https://github.com/skylarryan212-maker/Thorn/pull/23) finished the areas it did not reach (issue #21); the [follow-up review](docs/decisions/phase-3-followup-review.md) records what was checked and the limits of that evidence. Making v1 the default is the owner's call. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
+**Next phase:** [Phase 4](#phase-4-compiler-v1-speed), starting with its architecture review. Optimization inside the existing C backend went ahead of the review, toward the owner's working milestone: at or below C++ in both time and peak memory on 12 of the 22 tasks, with the benchmark programs unchanged. It [is reached](bench/report/phase4-cpp-parity.md), merged in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30). The next, the same against Rust, stands at 11 of 22 after [#33](https://github.com/skylarryan212-maker/Thorn/pull/33), which also added six larger tasks and build-time measurement ([report](bench/report/phase4-rust-parity.md)); builds were the largest remaining gap, at 1.47× rustc's time. [#36](https://github.com/skylarryan212-maker/Thorn/pull/36) compiles programs against a runtime compiled once and splits large programs in two files compiled in parallel: builds now take 0.85× Rust's time and 0.53× C++'s over 38 tasks, at or below Rust on 27 and C++ on all 38 ([report](bench/report/phase4-build-time.md)); run time is now the gap, at 1.45× Rust's. An independent deep review of both is recommended in [#34](https://github.com/skylarryan212-maker/Thorn/issues/34). The bugs that the [max-effort review](docs/decisions/phase-3.md#a-max-effort-review-stopped-early) left open, as the review rules require, were fixed in [#22](https://github.com/skylarryan212-maker/Thorn/pull/22) (issues #16–#20), and [#23](https://github.com/skylarryan212-maker/Thorn/pull/23) finished the areas it did not reach (issue #21); the [follow-up review](docs/decisions/phase-3-followup-review.md) records what was checked and the limits of that evidence. Making v1 the default is the owner's call. The [long-session study](https://github.com/skylarryan212-maker/Thorn/issues/12) is planned separately and is not a prerequisite.
 
 The first plan agreed with the owner had seven phases: 0 Measure, 1 Syntax, 2 Semantics, 3 Compiler v0, 4 Usable, 5 AI test, 6+ Domains. Phase 1 delivered the first two, plus first versions of the semantics and the compiler, so the rest were renumbered as above. The short-task AI test moved forward to establish a baseline before the language grew.
 
@@ -67,7 +67,7 @@ The working model does the building. Hard decisions that are expensive to undo a
 | AI-learnability results | End of Phase 2; final results in Phase 6 | [Scoped Sol evidence cross-check complete](bench/report/agent-eval.md); broad study pending |
 | Memory model and type system | Phase 3 | Done, approved after fixes: [docs/decisions/phase-3.md](docs/decisions/phase-3.md#review). A later max-effort review was stopped early: it fixed five bugs and left eight open, and six of its suspicions proved true ([list](docs/decisions/phase-3.md#a-max-effort-review-stopped-early)). [#22](https://github.com/skylarryan212-maker/Thorn/pull/22) fixed those, and [#23](https://github.com/skylarryan212-maker/Thorn/pull/23) finished its checklist ([follow-up](docs/decisions/phase-3-followup-review.md)) |
 | Compiler architecture | Start of Phase 4 | Pending |
-| Phase 4 optimizations in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30) and [#33](https://github.com/skylarryan212-maker/Thorn/pull/33) | Before more Phase 4 work builds on them | Recommended, by Fable 5.2 or GPT-6.2 Astra: [#34](https://github.com/skylarryan212-maker/Thorn/issues/34), which replaces #31 |
+| Phase 4 optimizations in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30), [#33](https://github.com/skylarryan212-maker/Thorn/pull/33) and [#36](https://github.com/skylarryan212-maker/Thorn/pull/36) | Before more Phase 4 work builds on them | Recommended, by Fable 5.2 or GPT-6.2 Astra: [#34](https://github.com/skylarryan212-maker/Thorn/issues/34), which replaces #31 |
 | Any result that looks too good | Any time | As needed |
 
 Give the reviewer the code, data and reproduction commands, **not your conclusions**, so your reasoning does not anchor its judgment. Ask it to attack fairness, evidence and design. Record its verdict and the fixes in `docs/decisions/`, and fix what it finds before the next phase starts. Routine work needs no review: tests, benchmark programs, the standard library, tooling and bug fixes.
@@ -124,15 +124,18 @@ compiler/              the thorn compiler: Rust, no dependencies
                        guarded.rs versions proven numeric list loops; narrow.rs keeps int tables 32-bit;
                        folds.rs counts and sums a list that is only measured instead of building it
   src/format.rs        format specs such as {x:.2f}; diag.rs renders diagnostics
-  src/driver.rs        finds a C compiler (THORN_CC, clang, gcc, cc, Zig) and caches builds
-  runtime/thorn_rt.h   C runtime: strings, checked math, panics, debug allocator
+  src/driver.rs        finds a C compiler (THORN_CC, clang, gcc, cc, Zig), caches builds and compiles the
+                       runtime once per compiler and flags (thorn_rt.o and, for GCC, a precompiled header)
+  src/parts.rs         splits a program's C in two files that compile in parallel (map insertion and sorts)
+  runtime/thorn_rt.h   C runtime: strings, checked math, panics, debug allocator; pasted whole into a
+                       program, or used as a header (THORN_RT_DECL) against its compiled object (THORN_RT_IMPL)
   tests/golden.rs      runs everything in tests/ and every benchmark solution
 spec/thorn.md          the language reference: what a model reads to learn Thorn (v1; v0 is at 9be90f7)
 tests/                 golden tests: run/, panic/, fail/; the same under tests/v1/ for --v1
 examples/              small example programs
 bench/                 benchmark corpus and tools
   tasks/NN-name/       task.md, tests/*.in and *.out, sol.{py,js,rs,cpp,jelly,th}
-  tasks-phase4/NN-name/ six larger Phase 4 tasks (23-28): sol.{py,rs,cpp,th}; tests/3.in is generated
+  tasks-phase4/NN-name/ sixteen larger Phase 4 tasks (23-38): sol.{py,rs,cpp,th}; tests/3.in is generated
   features/            pairs of programs doing the same work the v0 way and the v1 way
   compare.py           times another compiler against this one, v0 against v1, and reference-count variants
   run.py               build, check and time solutions; derive outputs by consensus
@@ -181,6 +184,11 @@ A v0 program either means the same under `--v1` or fails to compile with the fix
 - The C backend specializes every operation for its concrete types. Values are reference counted; temporaries belong to scope frames and are released when their scope ends.
 - Release builds take blocks of up to 512 bytes from free lists per 16-byte size class (`runtime/thorn_rt.h`). ASan and MSan builds, `-DTHORN_PLAIN_MALLOC` and the debug allocator use malloc for every block, so a golden run under UBSan alone is the sanitizer run that covers the free lists.
 - `thorn run` caches builds by a hash of the generated C, the options and the C compiler.
+- On Unix a program is compiled against the runtime compiled once, like Rust's standard library:
+  the runtime's out-of-line functions in `thorn_rt.o`, and for GCC the header precompiled, cached per
+  runtime text, C compiler and flags. A program with map insertion or sorts is split in two C files
+  compiled at the same time (`parts.rs`). `THORN_WHOLE=1` compiles the runtime and program as one
+  file, as Windows and the debug allocator always do.
 - With `--v1`, the modules pass loads every file the program uses, prefixes each module's names and merges the files, so the checker and backend still see one program. Runtime errors map line numbers back to each file.
 
 ### Phase 1 deliverables
@@ -240,8 +248,8 @@ A v0 program either means the same under `--v1` or fails to compile with the fix
   - The `&` rule for top-level variables, type inference across modules and the checking of generic functions all need the whole program. Functions that nothing calls are not checked. Separate compilation must revisit all of this.
   - Changing a loop variable or a `match` binding changes only a copy, and nothing warns yet.
   - Deep recursion ends the program with a signal instead of a panic message.
-- **Speed against C++ and Rust** ([latest report](bench/report/phase4-rust-parity.md)): over the 22 Phase 1 tasks, 1.03× C++'s time and 0.60× its peak memory, and 1.24× Rust's time and 0.76× its memory (geometric means); 11 tasks are at or below Rust in both. On the six larger Phase 4 tasks, 1.84× Rust's time and 1.52× its memory. The report gives the cause wherever Thorn trails.
-- **Build time:** 1.47× Rust's over the 28 tasks, at or below it on 2. Nearly all of a build is GCC optimizing the generated C on one thread; rustc compiles in parallel.
+- **Speed against C++ and Rust** ([latest report](bench/report/phase4-build-time.md)): over the 22 Phase 1 tasks, 1.04× C++'s time and 0.59× its peak memory, and 1.25× Rust's time and 0.76× its memory (geometric means); 10 tasks are at or below Rust in both. On the 16 larger Phase 4 tasks, 1.77× Rust's time and 1.50× its memory, and none is at or below Rust in both. The report gives the causes: loops the guarded-loop proof does not cover, input kept as one string per line or token, 64-bit int lists, allocation per element.
+- **Build time:** 0.85× Rust's and 0.53× C++'s over the 38 tasks, at or below Rust on 27 and C++ on all 38. The first build on a machine also compiles the runtime (about 0.5 s), and nothing evicts old cached runtimes (about 9 MB each) or executables yet.
 - **Performance:** read-only parameters are borrowed and `x=f(..x..)` hands the value over, but locals, loop variables and temporaries still count references, and nothing removes copy-on-write checks outside loops that the guarded-loop proof accepts (no elision or uniqueness analysis). There is no optimizing IR between the typed IR and C. Two v1 features cost time ([phase3-runtime.md](bench/report/phase3-runtime.md)):
   - Calls through function values cannot be inlined: 1.42 times as long as a branch on independent calls.
   - Results passed up through real calls take 1.20 times as long as v0's sentinel values. Half of that is a stack-protector check, which zeroing the result temporaries brings in.
@@ -309,21 +317,23 @@ Hold the **review checkpoint** before spec v1 is merged.
   - separate compilation, which must settle what Phase 3 left whole-program ([deferred](docs/decisions/phase-3.md#deferred-and-to-which-phase))
 - [ ] **Measure more.**
   - Add peak memory and compile time to `bench/measure.py`. Both are measured by [bench/scorecard](bench/scorecard/src/main.rs) instead: `measure.py` starts its children with vfork, so their peak would include Python's pages. Build time is the median wall time of fresh builds of each benchmark program.
-  - [x] Larger, more varied tasks: six in [bench/tasks-phase4](bench/tasks-phase4/README.md), with inputs generated from fixed seeds.
+  - [x] Larger, more varied tasks: sixteen in [bench/tasks-phase4](bench/tasks-phase4/README.md), with inputs generated from fixed seeds.
   - [x] Check those large inputs in CI: the golden test generates them from the same code as `gen-inputs` ([#35](https://github.com/skylarryan212-maker/Thorn/pull/35)), so the workflow did not change.
   - Add matched-algorithm variants where solutions differ, such as 11-spiral.
   - Profile every slow task before optimizing it.
-- [ ] **Optimize, guided by the profiles.** A first pass inside the C backend is [done](bench/report/phase4-cpp-parity.md#what-changed): size classes for small blocks, string pieces without lists, streamed stdin, narrow int tables, guarded loops (bounds checks removed from proven loops) and fast paths for characters. A [second pass](bench/report/phase4-rust-parity.md#what-changed) added short-string comparison and hashing, first-k sorts, split unpacking, slices walked in place, integer `match` as a `switch`, folded lists and exact fast float parsing. Candidates:
+- [ ] **Optimize, guided by the profiles.** A first pass inside the C backend is [done](bench/report/phase4-cpp-parity.md#what-changed): size classes for small blocks, string pieces without lists, streamed stdin, narrow int tables, guarded loops (bounds checks removed from proven loops) and fast paths for characters. A [second pass](bench/report/phase4-rust-parity.md#what-changed) added short-string comparison and hashing, first-k sorts, split unpacking, slices walked in place, integer `match` as a `switch`, folded lists and exact fast float parsing. A [third](bench/report/phase4-build-time.md#what-changed) compiles programs against the runtime compiled once, splits large programs in two files compiled in parallel, unrolls small constant loops, hands a once-read input over and loops over number literals without a list. Candidates:
   - reference-count elision and in-place reuse, as in Koka's Perceus
   - uniqueness inference to drop copy-on-write checks
   - bounds-check elimination and inlining
   - unboxed records and tuples, string views or a character type, faster hash maps
   - zeroing only the temporaries that need it, without taking their address (Phase 3's `results_deep`)
   - string views, so pieces of the input are not copied, and reusing a list rebuilt every iteration: most of the remaining gaps to Rust ([causes](bench/report/phase4-rust-parity.md#where-thorn-trails-rust-and-why))
-  - shorter builds: parallel translation units or less inlining into cold paths
+  - shorter builds: done in part (a precompiled runtime, two files in parallel); next, a cache that evicts
+  - guarded loops over several lists, with constant offsets and descending ranges (edit distance, matmul, knapsack)
+  - streaming `l=stdin.lines` read as a header and one loop, and narrow `[int]` lists (lru, primality, trie)
 
   Phase 1 suspects: character-by-character string work (05, 09), word splitting and maps (13, 15), and the heap of tuples in Dijkstra (20).
-- [ ] **Report** speed, memory and compile time against the Phase 1 numbers, on one idle machine. Speed and memory against main, C++ and Rust on one machine: [phase4-cpp-parity.md](bench/report/phase4-cpp-parity.md); against Rust on 28 tasks, with build times: [phase4-rust-parity.md](bench/report/phase4-rust-parity.md). The Phase 1 timings came from another machine, so they are not compared.
+- [ ] **Report** speed, memory and compile time against the Phase 1 numbers, on one idle machine. Speed and memory against main, C++ and Rust on one machine: [phase4-cpp-parity.md](bench/report/phase4-cpp-parity.md); against Rust on 28 tasks, with build times: [phase4-rust-parity.md](bench/report/phase4-rust-parity.md); build times on 38 tasks: [phase4-build-time.md](bench/report/phase4-build-time.md). The Phase 1 timings came from another machine, so they are not compared.
 
 ### Phase 5: Usable for real software
 
@@ -372,6 +382,7 @@ Each domain gets one flagship program and one measurement, roughly in this order
 cargo build --release
 cargo run --release -- run examples/squares.th     # also: build, check, emit-c
 cargo run --release -- run --v1 prog.th            # Thorn v1
+THORN_WHOLE=1 cargo run --release -- run prog.th   # one C file, without the precompiled runtime
 cargo fmt --all && cargo clippy --all-targets -- -D warnings && cargo test --workspace
 THORN_CC="gcc -fsanitize=address,undefined,float-cast-overflow -fno-sanitize-recover=all" ASAN_OPTIONS=detect_leaks=0 \
   cargo test --release --test golden               # the golden suite under ASan and UBSan; clang takes the same flags

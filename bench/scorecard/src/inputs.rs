@@ -466,12 +466,284 @@ fn mst(size: Size) -> String {
     out
 }
 
+/// 29-nqueens: board sizes; the large input repeats the largest boards.
+fn nqueens(size: Size) -> String {
+    let sizes: Vec<i64> = match size {
+        Size::Medium => (1..=10).collect(),
+        Size::Large => (1..=13).chain([12, 13]).collect(),
+    };
+    let mut out = format!("{}\n", sizes.len());
+    for n in sizes {
+        writeln!(out, "{n}").unwrap();
+    }
+    out
+}
+
+/// 30-maze: a random grid with about a third walls, the start near the top left and targets spread
+/// over the grid (some walled in).
+fn maze(size: Size) -> String {
+    let (h, w, targets) = match size {
+        Size::Medium => (40, 70, 8),
+        Size::Large => (1500, 1500, 30),
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "30-maze/medium",
+        Size::Large => "30-maze/large",
+    });
+    let mut g: Vec<u8> = (0..h * w)
+        .map(|_| if r.chance(34) { b'#' } else { b'.' })
+        .collect();
+    g[w + 1] = b'S';
+    for _ in 0..targets {
+        let c = r.below((h * w) as u64) as usize;
+        if g[c] != b'S' {
+            g[c] = b'T';
+        }
+    }
+    let mut out = format!("{h} {w}\n");
+    for row in g.chunks(w) {
+        out.push_str(std::str::from_utf8(row).unwrap());
+        out.push('\n');
+    }
+    out
+}
+
+/// 31-bigint: factorials, Fibonacci numbers and powers, small and large.
+fn bigint(size: Size) -> String {
+    let queries: Vec<String> = match size {
+        Size::Medium => vec![
+            "fact 25".into(),
+            "fib 90".into(),
+            "pow 2 64".into(),
+            "fact 300".into(),
+            "fib 1000".into(),
+            "pow 999999999 40".into(),
+            "fact 1".into(),
+            "fib 0".into(),
+            "pow 7 0".into(),
+        ],
+        Size::Large => vec![
+            "fact 5000".into(),
+            "fib 30000".into(),
+            "pow 3 25000".into(),
+            "pow 999999937 1500".into(),
+            "fact 100".into(),
+            "fib 1".into(),
+        ],
+    };
+    let mut out = format!("{}\n", queries.len());
+    for q in queries {
+        out.push_str(&q);
+        out.push('\n');
+    }
+    out
+}
+
+/// 32-lru: gets and puts, mostly on a hot set of keys that is larger than the cache.
+fn lru(size: Size) -> String {
+    let (cap, n, hot, cold) = match size {
+        Size::Medium => (50, 3000, 120, 100_000),
+        Size::Large => (40_000, 1_000_000, 60_000, 1_000_000_000),
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "32-lru/medium",
+        Size::Large => "32-lru/large",
+    });
+    let mut out = format!("{cap} {n}\n");
+    for _ in 0..n {
+        let key = if r.chance(85) {
+            r.below(hot)
+        } else {
+            r.below(cold)
+        };
+        if r.chance(65) {
+            writeln!(out, "get {key}").unwrap();
+        } else {
+            writeln!(out, "put {key} {}", r.below(1_000_000_001)).unwrap();
+        }
+    }
+    out
+}
+
+/// 33-topo: packages that depend only on later packages, plus a small cycle and a package stuck
+/// behind it.
+fn topo(size: Size) -> String {
+    let n = match size {
+        Size::Medium => 300,
+        Size::Large => 80_000,
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "33-topo/medium",
+        Size::Large => "33-topo/large",
+    });
+    // Unique names: a random stem and the index in base 26.
+    let names: Vec<String> = (0..n)
+        .map(|i| {
+            let mut s = r.word(LOWER, 2, 6);
+            let mut k = i;
+            loop {
+                s.push((b'a' + (k % 26) as u8) as char);
+                k /= 26;
+                if k == 0 {
+                    break;
+                }
+            }
+            s
+        })
+        .collect();
+    let mut out = String::new();
+    for i in 0..n {
+        out.push_str(&names[i]);
+        out.push(':');
+        if i + 1 < n {
+            for _ in 0..r.below(5) {
+                let d = i + 1 + r.below((n - i - 1) as u64) as usize;
+                out.push(' ');
+                out.push_str(&names[d]);
+            }
+        }
+        out.push('\n');
+    }
+    // a cycle of three and a package that needs it; "zz..." names sort last, "aa..." first
+    out.push_str("aacyc: bbcyc\nbbcyc: cccyc\ncccyc: aacyc ");
+    out.push_str(&names[n / 2]);
+    out.push_str("\nzzneeds: aacyc\n");
+    out
+}
+
+/// 34-matmul: two square matrices with small entries.
+fn matmul(size: Size) -> String {
+    let n = match size {
+        Size::Medium => 24,
+        Size::Large => 400,
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "34-matmul/medium",
+        Size::Large => "34-matmul/large",
+    });
+    let mut out = format!("{n}\n");
+    for _ in 0..2 * n {
+        for j in 0..n {
+            if j > 0 {
+                out.push(' ');
+            }
+            write!(out, "{}", r.range(-99, 99)).unwrap();
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// 35-kmp: a text over three letters, so that matches and fallbacks are frequent; half the
+/// patterns are cut from the text, the rest random.
+fn kmp(size: Size) -> String {
+    let (n, k) = match size {
+        Size::Medium => (3000, 12),
+        Size::Large => (1_000_000, 24),
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "35-kmp/medium",
+        Size::Large => "35-kmp/large",
+    });
+    let t = r.word(b"abc", n, n);
+    let mut out = format!("{k}\n{t}\n");
+    for i in 0..k {
+        let p = if i % 2 == 0 {
+            let len = r.range(3, 30) as usize;
+            let at = r.below((t.len() - len) as u64) as usize;
+            t[at..at + len].to_string()
+        } else {
+            r.word(b"abc", 3, 12)
+        };
+        writeln!(out, "{p}").unwrap();
+    }
+    out
+}
+
+/// 36-knapsack: weights up to a twentieth of the capacity, so that many items fit.
+fn knapsack(size: Size) -> String {
+    let (n, cap) = match size {
+        Size::Medium => (40, 2000),
+        Size::Large => (400, 100_000),
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "36-knapsack/medium",
+        Size::Large => "36-knapsack/large",
+    });
+    let mut out = format!("{n} {cap}\n");
+    for _ in 0..n {
+        writeln!(out, "{} {}", r.range(1, cap / 20), r.range(0, 1_000_000)).unwrap();
+    }
+    out
+}
+
+/// 37-trie: words over eight letters, so that they share prefixes; most prefixes are cut from
+/// words, the rest random over the whole alphabet, and some of those match nothing.
+fn trie(size: Size) -> String {
+    let (n, q) = match size {
+        Size::Medium => (300, 200),
+        Size::Large => (60_000, 200_000),
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "37-trie/medium",
+        Size::Large => "37-trie/large",
+    });
+    let words: Vec<String> = (0..n).map(|_| r.word(b"abcdefgh", 2, 8)).collect();
+    let mut out = format!("{n} {q}\n");
+    for w in &words {
+        writeln!(out, "{w}").unwrap();
+    }
+    for _ in 0..q {
+        if r.chance(70) {
+            let w = r.pick(&words).clone();
+            let len = r.range(1, (w.len() as i64).min(6)) as usize;
+            writeln!(out, "{}", &w[..len]).unwrap();
+        } else {
+            let w = r.word(LOWER, 1, 5);
+            writeln!(out, "{w}").unwrap();
+        }
+    }
+    out
+}
+
+/// 38-primality: odd numbers spread below 3,000,000,000, and a tenth small ones.
+fn primality(size: Size) -> String {
+    let k = match size {
+        Size::Medium => 500,
+        Size::Large => 400_000,
+    };
+    let mut r = Rng::new(match size {
+        Size::Medium => "38-primality/medium",
+        Size::Large => "38-primality/large",
+    });
+    let mut out = format!("{k}\n");
+    for _ in 0..k {
+        let n = if r.chance(10) {
+            r.range(1, 1000)
+        } else {
+            r.range(1, 2_999_999_999) | 1
+        };
+        writeln!(out, "{n}").unwrap();
+    }
+    out
+}
+
 pub type Gen = fn(Size) -> String;
-pub const TASKS: [(&str, Gen); 6] = [
+pub const TASKS: [(&str, Gen); 16] = [
     ("23-vm", vm),
     ("24-json", json),
     ("25-edit-distance", edit_distance),
     ("26-kmeans", kmeans),
     ("27-orders", orders),
     ("28-mst", mst),
+    ("29-nqueens", nqueens),
+    ("30-maze", maze),
+    ("31-bigint", bigint),
+    ("32-lru", lru),
+    ("33-topo", topo),
+    ("34-matmul", matmul),
+    ("35-kmp", kmp),
+    ("36-knapsack", knapsack),
+    ("37-trie", trie),
+    ("38-primality", primality),
 ];

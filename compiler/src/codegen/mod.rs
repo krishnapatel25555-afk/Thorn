@@ -61,6 +61,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         spec_count: 0,
         fnvals: String::new(),
         stream: streamed_stdin(&p.fns, p.main),
+        stdin_once: stdin_once(&p.fns, p.main),
     };
     g.run(p.main)
 }
@@ -102,6 +103,25 @@ fn streamed_stdin(fns: &[TFn], main: FnId) -> Option<&TExpr> {
     find(&fns[main as usize].body)
 }
 
+/// Whether the program reads `stdin` once: its one use is in the main program, outside every
+/// loop, so it runs at most once. The input is then handed over instead of kept, so that it can
+/// change in place (`stdin.lower`) and be freed when the program no longer needs it.
+fn stdin_once(fns: &[TFn], main: FnId) -> bool {
+    let count = |n: Node| usize::from(matches!(n, Node::Expr(e) if is_stdin(e)));
+    let mut uses = 0;
+    for f in fns {
+        visit_block(&f.body, &mut |n| uses += count(n));
+    }
+    let (mut in_main, mut in_loops) = (0, 0);
+    visit_block(&fns[main as usize].body, &mut |n| {
+        in_main += count(n);
+        if let Node::Stmt(s @ (TStmt::For(..) | TStmt::While(..))) = n {
+            visit_stmt(s, &mut |m| in_loops += count(m));
+        }
+    });
+    uses == 1 && in_main == 1 && in_loops == 0
+}
+
 fn is_stdin(e: &TExpr) -> bool {
     matches!(e.kind, TExprKind::Builtin(Builtin::Stdin, _))
 }
@@ -121,6 +141,54 @@ fn stream_source(list: &TExpr) -> Option<(&'static str, i64)> {
         TExprKind::Builtin(Builtin::Split, a) if is_stdin(&a[0]) => Some(("ws", skip)),
         _ => None,
     }
+}
+
+/// How many times a range loop runs, when that is a small constant and the body is small, so
+/// that the C compiler may unroll it completely, as it does on its own only when that does not
+/// grow the code: `range(3)`, `range(1,4)`, or `range(r-1,r+2)` with the same variable on both
+/// sides (checked arithmetic panics rather than wrap, so the bounds differ by the constants), with
+/// no step or a constant positive one. The neighbours of a cell in a grid are the usual case.
+fn unroll_count(start: &TExpr, end: &TExpr, step: Option<&TExpr>, body: &TBlock) -> Option<i128> {
+    #[derive(PartialEq, Clone, Copy)]
+    enum Base {
+        Constant,
+        Local(LocalId),
+        Global(GlobalId),
+    }
+    /// The expression as a variable (or nothing) plus a constant.
+    fn parts(e: &TExpr) -> Option<(Base, i128)> {
+        match &e.kind {
+            TExprKind::Int(k) => Some((Base::Constant, *k)),
+            TExprKind::Local(l) => Some((Base::Local(*l), 0)),
+            TExprKind::Global(g) => Some((Base::Global(*g), 0)),
+            TExprKind::Binary(BinOp::Add, a, b) => match (&a.kind, &b.kind) {
+                (_, TExprKind::Int(k)) => parts(a).and_then(|(v, c)| Some((v, c.checked_add(*k)?))),
+                (TExprKind::Int(k), _) => parts(b).and_then(|(v, c)| Some((v, c.checked_add(*k)?))),
+                _ => None,
+            },
+            TExprKind::Binary(BinOp::Sub, a, b) => match &b.kind {
+                TExprKind::Int(k) => parts(a).and_then(|(v, c)| Some((v, c.checked_sub(*k)?))),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    let by = match step.map(|s| &s.kind) {
+        None => 1,
+        Some(TExprKind::Int(k)) if *k > 0 => *k,
+        _ => return None,
+    };
+    let ((from, lo), (to, hi)) = (parts(start)?, parts(end)?);
+    if from != to {
+        return None;
+    }
+    let span = hi.checked_sub(lo)?;
+    let trips = if span <= 0 { 0 } else { (span + by - 1) / by };
+    let mut nodes = 0i128;
+    visit_block(body, &mut |_| nodes += 1);
+    // Up to four times: a 3x3 neighbourhood gained a fifth of its run time, while unrolling the
+    // five bodies of n-body five times gained nothing and cost 7% more build time.
+    ((2..=4).contains(&trips) && nodes * trips <= 512).then_some(trips)
 }
 
 struct Gen<'a> {
@@ -150,6 +218,8 @@ struct Gen<'a> {
     fnvals: String,
     /// The `stdin.lines` or `stdin.split` loop that streams its input (see `streamed_stdin`).
     stream: Option<&'a TExpr>,
+    /// The program reads `stdin` once (see `stdin_once`).
+    stdin_once: bool,
 }
 
 /// What a list-consuming builtin walks: a list value (C expression and type), a range of ints,
@@ -368,6 +438,21 @@ impl<'a> Gen<'a> {
 
     fn kind(&self, t: Ty) -> TyKind {
         self.t.kind(self.t.shallow(t)).clone()
+    }
+
+    /// A list literal of numbers or booleans, such as `[2,3,5,7]`, and its element type.
+    fn number_literal<'e>(&self, list: &'e TExpr) -> Option<(&'e [TExpr], Ty)> {
+        let TExprKind::List(elems) = &list.kind else {
+            return None;
+        };
+        let TyKind::List(elem) = self.kind(list.ty) else {
+            return None;
+        };
+        let number = matches!(
+            self.kind(elem),
+            TyKind::Int | TyKind::Float | TyKind::Bool | TyKind::Num(_)
+        );
+        (number && !elems.is_empty()).then_some((elems.as_slice(), elem))
     }
 
     fn cty(&self, t: Ty) -> String {
@@ -2204,7 +2289,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     None => fx.line(&format!("{st} = 1;")),
                 }
                 let v = lname(fx, *var);
+                let unroll = unroll_count(start, end, step.as_ref(), body);
                 let emit_loop = |this: &mut Self, fx: &mut Fx<'a>| {
+                    if let Some(n) = unroll {
+                        fx.line(&format!("#pragma GCC unroll {n}"));
+                    }
                     fx.line(&format!("for (; {st} > 0 ? {i} < {hi} : {i} > {hi}; ) {{"));
                     fx.indent += 1;
                     fx.line(&format!("{v} = {i};"));
@@ -2292,6 +2381,29 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 let v = lname(fx, *var);
                 fx.line(&format!("release_str({v}); {v} = {piece};"));
                 self.loop_body(fx, body);
+            }
+            TFor::List {
+                vars: ForVars::One(var),
+                list,
+            } if self.number_literal(list).is_some() => {
+                // `for p in [2,3,5,7]`: the elements go in a C array, evaluated in order as the
+                // list's would be, and the loop walks it without building a list.
+                // One statement per element: C leaves the order of an initializer list open.
+                let (elems, elem) = self.number_literal(list).unwrap();
+                let (cty, n) = (self.cty(elem), elems.len());
+                let i = fx.tmp_plain("int64_t".into());
+                let arr = format!("{i}_e");
+                fx.line(&format!("{{ {cty} {arr}[{n}];"));
+                for (k, e) in elems.iter().enumerate() {
+                    let v = self.expr(fx, e);
+                    fx.line(&format!("{arr}[{k}] = {};", v.c));
+                }
+                fx.line(&format!("for ({i} = 0; {i} < {n}; {i}++) {{"));
+                fx.indent += 1;
+                let v = lname(fx, *var);
+                fx.line(&format!("{v} = {arr}[{i}];"));
+                self.loop_body(fx, body);
+                fx.line("}");
             }
             TFor::List { vars, list } if self.list_parts(list).is_some() => {
                 // `for x in xs[1:]+[y]`: one loop over the parts in place, without building the
@@ -4552,6 +4664,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 TyKind::Str => format!("rt_str_len({})", a[0]),
                 _ => format!("len_{k0}({})", a[0]),
             }),
+            B::Stdin if self.stdin_once => owned!("rt_stdin_take()".to_string()),
             B::Stdin => Val::b("rt_stdin()"),
             B::Args => {
                 let l = self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)));
