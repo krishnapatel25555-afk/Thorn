@@ -1,0 +1,5 @@
+# split.map{int(_)}: numbers read where they lie; anything else read as int() reads it
+print("  1 -2 +3\t007\n\r-0 9223372036854775807 -9223372036854775808 +0000000000000000042 ".split.map{int(_)})
+print("".split.map{int(_)}," ".split.map{int(_)})
+l=stdin.lines
+print(l.map{_.split.map{int(_)}.sum})

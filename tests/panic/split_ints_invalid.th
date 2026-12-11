@@ -1,0 +1,2 @@
+# panic: invalid number for int(): '3x'
+print("1 2 3x 4".split.map{int(_)})

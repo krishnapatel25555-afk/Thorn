@@ -1,0 +1,42 @@
+# recurrences in guarded loops: the element one step writes is the one the next step reads
+n=int(stdin.trim)
+x=range(n).map{_*_%7}
+a=[0]*(n+1)
+for i in range(n):a[i+1]=a[i]+x[i]
+print(a)
+# counting down
+b=[1]*n
+for i in range(n-1,0,-1):b[i-1]=b[i]*2+x[i]
+print(b)
+# a write some steps skip, and a break
+c=[5]*(n+1)
+for i in range(n):
+ if c[i]>40:break
+ if x[i]>2:c[i+1]=c[i]+x[i]
+print(c)
+# the element read again after the write in the same step
+d=[1]*(n+1)
+e=[0]*n
+for i in range(n):
+ d[i+1]=d[i]+1
+ e[i]=d[i]*10+d[i+1]
+print(d,e)
+# a continue: no carry, the same result
+f=[0]*(n+1)
+for i in range(n):
+ if x[i]==0:continue
+ f[i+1]=f[i]+x[i]
+print(f)
+# floats, and a loop that does not run
+g=[0.5]*(n+1)
+for i in range(n):g[i+1]=g[i]*1.5-x[i]
+for i in range(n,n):g[i+1]=g[i]
+print(g)
+# a loop inside a carrying loop: the inner loop reads the carried element and does not reload it
+a=[1]*(n+1)
+b=[0]*3
+for i in range(n):
+ a[i+1]=a[i]*2
+ for j in range(3):b[j]+=a[i]+j
+ b[0]+=a[i]
+print(a,b)

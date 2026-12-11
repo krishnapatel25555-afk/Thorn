@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["compiler", "bench/scorecard"]
+members = ["compiler", "bench/scorecard", "bench/guardfuzz"]
 default-members = ["compiler"]
 
 [profile.release]

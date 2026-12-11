@@ -1,0 +1,18 @@
+# characters compared inside a guarded loop: read as bytes when the strings are ASCII
+ed(a,b)=
+ p=range(b.len+1)
+ for i in range(a.len):
+  c=[i+1]*(b.len+1)
+  for j in range(b.len):c[j+1]=min(min(p[j+1],c[j])+1,p[j]+(a[i]==b[j]?0:1))
+  p=c
+ p[-1]
+print(ed("kitten","sitting"),ed("","abc"),ed("abc",""),ed("flaw","lawn"))
+# not ASCII: the loop takes its checks, and characters are code points
+print(ed("café","cafe"),ed("naïve","naive"),ed("日本語","日本"))
+# a literal on one side, != and an index that is negative in the string: counted from the end
+n=int(stdin.trim)
+s="abracadabra"
+k=-1
+m=[0]*n
+for j in range(n):m[j]=(s[j]=="a"?1:0)+(s[j]!=s[j+k]?10:0)
+print(m)

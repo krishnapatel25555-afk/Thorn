@@ -1,0 +1,50 @@
+# loops over several lists with offset indexes, counting up or down: checked once at entry when
+# that is safe, and otherwise run with their checks
+n=int(stdin.trim)
+# knapsack: counting down, an index offset by a local the loop never assigns
+d=[0]*(n+1)
+for w,v in [(3,4),(4,5),(2,3),(5,8)]:
+ for c in range(n,w-1,-1):
+  q=d[c-w]+v
+  if q>d[c]:d[c]=q
+print(d)
+# two lists, one written, offsets by constants
+pr=range(n+1)
+cr=[1]*(n+1)
+for j in range(n):cr[j+1]=min(min(pr[j+1],cr[j])+1,pr[j]+(j%3==0?0:1))
+print(cr)
+# a shared list is copied by its first write, so the loop takes its checks
+a=[1,2,3,4,5]
+b=a
+for i in range(4):a[i+1]=a[i]+b[i+1]
+print(a,b)
+# an offset that makes an index negative counts from the end, as without the guard
+k=-2
+xs=[10,20,30,40,50]
+for i in range(1,n-7):xs[i]=xs[i+k]+1
+print(xs)
+# break and continue, a top-level number, max and a conditional
+B=7
+ys=[0]*13
+for i in range(0,n,1):
+ if i==10:break
+ if i%4==3:continue
+ ys[i]=max(i*i%B,ys[i+1])+(i>5?100:0)
+print(ys)
+# steps above one and below minus one, an empty range, and float lists
+fs=[0.0]*10
+gs=[1.5]*10
+for i in range(1,10,3):fs[i-1]=gs[i]*i
+for i in range(9,0,-4):fs[i]+=gs[i-1]
+for i in range(5,5):fs[i]=99.0
+print(fs)
+# a static inner loop under a dynamic outer one
+m=[0]*20
+for i in range(n-6,n):
+ m[i]+=1
+ for j in range(3):m[j+4]+=i*j
+print(m)
+# no fast path for a loop that writes nothing, but its result must not change
+t=0
+for i in range(n):t+=pr[i]*cr[i]
+print(t)

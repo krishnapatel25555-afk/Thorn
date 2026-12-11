@@ -1,0 +1,5 @@
+# panic: overflow
+n=int("6")
+a=[1]*n
+for i in range(n-1):a[i+1]=a[i]*3037000500
+print(a)

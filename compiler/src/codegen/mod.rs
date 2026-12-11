@@ -39,6 +39,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
                 .collect()
         })
         .collect();
+    let consts = constant_globals(&p.fns, p.main, &p.globals, &p.types);
     let mut g = Gen {
         t: p.types,
         consumed,
@@ -62,6 +63,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         fnvals: String::new(),
         stream: streamed_stdin(&p.fns, p.main),
         stdin_once: stdin_once(&p.fns, p.main),
+        consts,
     };
     g.run(p.main)
 }
@@ -120,6 +122,79 @@ fn stdin_once(fns: &[TFn], main: FnId) -> bool {
         }
     });
     uses == 1 && in_main == 1 && in_loops == 0
+}
+
+/// Top-level numbers that are constants: assigned a literal (`B=1000000000`) by a statement of the
+/// main program that runs before anything could read them, and assigned nowhere else, not even
+/// through `&`. Every read of one is then its literal, so the C compiler sees the value (a
+/// division by it becomes a multiplication). Only statements that read no top-level variable and
+/// run no function or lambda of the program may come before the assignment.
+fn constant_globals<'a>(
+    fns: &'a [TFn],
+    main: FnId,
+    globals: &[(String, Ty)],
+    t: &TypeTable,
+) -> HashMap<GlobalId, &'a TExpr> {
+    let mut writes = vec![0usize; globals.len()];
+    for f in fns {
+        visit_block(&f.body, &mut |n| {
+            if let Node::Place(TPlace {
+                kind: TPlaceKind::Global(g),
+                ..
+            }) = n
+            {
+                writes[*g as usize] += 1;
+            }
+        });
+    }
+    let literal = |e: &TExpr| match &e.kind {
+        TExprKind::Int(_) | TExprKind::Float(_) | TExprKind::Bool(_) => true,
+        TExprKind::Unary(UnOp::Neg, x) => matches!(x.kind, TExprKind::Int(_) | TExprKind::Float(_)),
+        _ => false,
+    };
+    let scalar = |ty: Ty| {
+        matches!(
+            t.kind(t.shallow(ty)),
+            TyKind::Int | TyKind::Float | TyKind::Bool
+        )
+    };
+    let mut out = HashMap::new();
+    for st in &fns[main as usize].body.stmts {
+        if let TStmt::Assign(
+            TPlace {
+                kind: TPlaceKind::Global(g),
+                ..
+            },
+            v,
+        ) = st
+        {
+            if literal(v) && writes[*g as usize] == 1 && scalar(globals[*g as usize].1) {
+                out.insert(*g, v);
+                continue;
+            }
+        }
+        // Anything that might read a top-level variable ends the statements that may come first:
+        // a read, a call, a function value or a lambda that a builtin runs.
+        let mut harmless = true;
+        visit_stmt(st, &mut |n| {
+            if let Node::Expr(e) = n {
+                harmless &= !matches!(
+                    e.kind,
+                    TExprKind::Global(_)
+                        | TExprKind::Call(..)
+                        | TExprKind::CallClosure(..)
+                        | TExprKind::CallFn(..)
+                        | TExprKind::MakeClosure(..)
+                        | TExprKind::MakeFn(..)
+                ) && !matches!(&e.kind, TExprKind::Builtin(b, _) | TExprKind::BuiltinMut(b, ..)
+                    if b.lambda().is_some());
+            }
+        });
+        if !harmless {
+            break;
+        }
+    }
+    out
 }
 
 fn is_stdin(e: &TExpr) -> bool {
@@ -220,6 +295,8 @@ struct Gen<'a> {
     stream: Option<&'a TExpr>,
     /// The program reads `stdin` once (see `stdin_once`).
     stdin_once: bool,
+    /// Top-level numbers that never change, with the literal each holds (see `constant_globals`).
+    consts: HashMap<GlobalId, &'a TExpr>,
 }
 
 /// What a list-consuming builtin walks: a list value (C expression and type), a range of ints,
@@ -323,6 +400,33 @@ fn byte_literal(e: &TExpr) -> Option<String> {
     }
 }
 
+/// `k` when an index is `var + k`, `var - k`, `k + var` or `var` itself.
+fn offset_of(idx: &TExpr, var: LocalId) -> Option<i64> {
+    let at = |e: &TExpr| matches!(e.kind, TExprKind::Local(l) if l == var);
+    let int = |e: &TExpr| match e.kind {
+        TExprKind::Int(k) => i64::try_from(k).ok(),
+        _ => None,
+    };
+    match &idx.kind {
+        TExprKind::Local(l) if *l == var => Some(0),
+        TExprKind::Binary(BinOp::Add, a, b) if at(a) => int(b),
+        TExprKind::Binary(BinOp::Add, a, b) if at(b) => int(a),
+        TExprKind::Binary(BinOp::Sub, a, b) if at(a) => int(b)?.checked_neg(),
+        _ => None,
+    }
+}
+
+fn is_ws_pieces(seq: &Seq) -> bool {
+    matches!(
+        seq,
+        Seq::Pieces {
+            kind: "ws",
+            sep: None,
+            ..
+        }
+    )
+}
+
 fn string_pieces(e: &TExpr) -> Option<(&'static str, &TExpr, Option<&TExpr>)> {
     let TExprKind::Builtin(b, a) = &e.kind else {
         return None;
@@ -389,7 +493,11 @@ struct FoldVars {
 
 struct Fx<'f> {
     versioned: bool,
-    guarded_list: Option<LocalId>,
+    /// Lists that the guarded version of a loop indexes without checks (see `guarded.rs`).
+    guarded: Vec<LocalId>,
+    /// Elements a guarded loop carries in a variable: list, loop variable, offsets read and
+    /// written, and the variable.
+    carried: Vec<(LocalId, LocalId, i64, i64, String)>,
     f: &'f TFn,
     out: String,
     decls: Vec<String>,
@@ -1377,7 +1485,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         // the base frame holds temporaries of the function's final value expression
         let mut fx = Fx {
             versioned: false,
-            guarded_list: None,
+            guarded: vec![],
+            carried: vec![],
             f,
             out: String::new(),
             decls: vec![],
@@ -2179,12 +2288,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     fx.line(&format!("(void)({prior});"));
                 }
                 let value = if read { value } else { None };
-                let i = match idx.kind {
-                    TExprKind::Local(_) if fx.borrow_keys => self.expr(fx, idx).c,
-                    _ => self.owned_tmp(fx, idx),
-                };
                 if let TPlaceKind::Local(id) = base.kind {
-                    if fx.guarded_list == Some(id) {
+                    if fx.guarded.contains(&id) {
+                        let i = self.guarded_index(fx, idx);
                         let list = fx.lv(id);
                         return (
                             format!("(&{list}->data[{i}])"),
@@ -2192,6 +2298,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         );
                     }
                 }
+                let i = match idx.kind {
+                    TExprKind::Local(_) if fx.borrow_keys => self.expr(fx, idx).c,
+                    _ => self.owned_tmp(fx, idx),
+                };
                 let k = self.key(base.ty);
                 match self.kind(base.ty) {
                     TyKind::Map(..) => (
@@ -2259,6 +2369,69 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    /// The index of a guarded access, computed as written but without checks: the entry test
+    /// showed that its value lies within the list, so the one addition or subtraction in it
+    /// cannot overflow.
+    fn guarded_index(&mut self, fx: &mut Fx<'a>, idx: &'a TExpr) -> String {
+        match &idx.kind {
+            TExprKind::Binary(op @ (BinOp::Add | BinOp::Sub), a, b) => {
+                let (a, b) = (self.guarded_index(fx, a), self.guarded_index(fx, b));
+                format!("({a} {} {b})", if *op == BinOp::Add { "+" } else { "-" })
+            }
+            _ => self.expr(fx, idx).c,
+        }
+    }
+
+    /// The entry test of a guarded loop: each written list unshared, and each index within its
+    /// list at both extremes of its counter. `i`, `hi` and `st` hold the loop's start, end and step.
+    fn guard_test(&self, fx: &Fx<'a>, p: &guarded::Proof, i: &str, hi: &str, st: &str) -> String {
+        use guarded::Base;
+        let (mut all, mut up, mut down) = (vec![], vec![], vec![]);
+        for t in &p.targets {
+            let list = fx.lv(t.local);
+            if t.written {
+                all.push(format!("{list} && {list}->rc == 1"));
+            }
+            let n = if t.string {
+                all.push(format!("str_is_ascii({list})"));
+                format!("str_bytes({list})")
+            } else {
+                format!("len_{}({list})", self.key(fx.f.locals[t.local as usize].1))
+            };
+            for u in &t.uses {
+                let (f, w) = match u.inv {
+                    None => ("rt_gin", "0".to_string()),
+                    Some((w, false)) => ("rt_gin", fx.lv(w)),
+                    Some((w, true)) => ("rt_gin_sub", fx.lv(w)),
+                };
+                let at = |x: &str| format!("{f}({x}, INT64_C({}), {w}, {n})", u.k);
+                match u.base {
+                    Base::None => all.push(at("0")),
+                    Base::Static { lo, hi: h } => {
+                        all.push(at(&format!("INT64_C({lo})")));
+                        all.push(at(&format!("INT64_C({})", h - 1)));
+                    }
+                    Base::Outer => {
+                        up.push(at(i));
+                        up.push(at(&format!("{hi} - 1")));
+                        down.push(at(&format!("{hi} + 1")));
+                        down.push(at(i));
+                    }
+                }
+            }
+        }
+        if !up.is_empty() {
+            // Counting up, the counter takes values in [start, end); counting down, (end, start].
+            // An empty range passes: the loop then reads nothing.
+            all.push(format!(
+                "({st} > 0 ? ({i} >= {hi} || ({})) : ({i} <= {hi} || ({})))",
+                up.join(" && "),
+                down.join(" && ")
+            ));
+        }
+        all.join(" && ")
+    }
+
     fn for_stmt(&mut self, fx: &mut Fx<'a>, header: &'a TFor, body: &'a TBlock) {
         let lname = |fx: &Fx<'a>, l: LocalId| fx.lv(l);
         match header {
@@ -2300,28 +2473,53 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     fx.line(&format!(
                         "if (__builtin_add_overflow({i}, {st}, &{i})) {i} = {hi};"
                     ));
-                    this.loop_body(fx, body);
+                    // Elements this loop carries, not those of a loop around it: reloaded at
+                    // the end of each step from the one the step wrote (or kept).
+                    let mine: Vec<_> = fx.carried.iter().filter(|c| c.1 == *var).cloned().collect();
+                    if mine.is_empty() {
+                        this.loop_body(fx, body);
+                        return;
+                    }
+                    fx.loops.push(fx.frames.len());
+                    this.stmts(fx, &body.stmts);
+                    fx.loops.pop();
+                    for (l, _, _, write, c) in mine {
+                        let list = fx.lv(l);
+                        fx.line(&format!("{c} = ({list})->data[{v} + INT64_C({write})];"));
+                    }
+                    fx.indent -= 1;
+                    fx.line("}");
                 };
                 let proof = if !fx.versioned {
                     guarded::prove(fx.f, &self.t, header, body)
-                        .filter(|p| !fx.narrow.contains(&p.local))
+                        .filter(|p| p.targets.iter().all(|t| !fx.narrow.contains(&t.local)))
                 } else {
                     None
                 };
                 if let Some(p) = proof {
-                    let list = fx.lv(p.local);
-                    // Run-time bounds: every value of the counter is in [start, end), within the list.
-                    let dynamic = if p.dynamic {
-                        format!(" && {st} > 0 && {i} >= 0 && {hi} <= {list}->len")
-                    } else {
-                        String::new()
-                    };
-                    fx.line(&format!("/* guarded list loop */ if ({list} && {list}->rc == 1 && {list}->len >= INT64_C({}){dynamic}) {{",p.length));
+                    let test = self.guard_test(fx, &p, &i, &hi, &st);
+                    fx.line(&format!("/* guarded list loop */ if ({test}) {{"));
                     fx.indent += 1;
                     fx.versioned = true;
-                    fx.guarded_list = Some(p.local);
+                    fx.guarded = p.targets.iter().map(|t| t.local).collect();
+                    for c in &p.carried {
+                        let ety = match self.kind(fx.f.locals[c.local as usize].1) {
+                            TyKind::List(e) => e,
+                            _ => unreachable!("carried from a list"),
+                        };
+                        let t = fx.tmp_plain(self.cty(ety));
+                        let list = fx.lv(c.local);
+                        let more = if c.write > c.read { "<" } else { ">" };
+                        // the element the first step reads, when there is a first step
+                        fx.line(&format!(
+                            "if ({i} {more} {hi}) {t} = ({list})->data[{i} + INT64_C({})];",
+                            c.read
+                        ));
+                        fx.carried.push((c.local, c.var, c.read, c.write, t));
+                    }
                     emit_loop(self, fx);
-                    fx.guarded_list = None;
+                    fx.carried.clear();
+                    fx.guarded.clear();
                     fx.indent -= 1;
                     fx.line("} else {");
                     fx.indent += 1;
@@ -2871,7 +3069,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             }
             TExprKind::Unit => Val::b(""),
             TExprKind::Local(l) => Val::b(fx.lv(*l)),
-            TExprKind::Global(g) => Val::b(format!("g{g}")),
+            TExprKind::Global(g) => match self.consts.get(g) {
+                Some(lit) => self.expr(fx, lit),
+                None => Val::b(format!("g{g}")),
+            },
             TExprKind::Capture(i) => Val::b(format!("env->c{i}")),
             TExprKind::Interp(parts) => {
                 let sb = fx.tmp(self.cty(Ty::STR), Ty::STR, true);
@@ -3100,12 +3301,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 ))
             }
             TExprKind::Index(base, idx) => {
+                if let TExprKind::Local(id) = base.kind {
+                    let carried = fx
+                        .carried
+                        .iter()
+                        .find(|(l, var, read, ..)| *l == id && offset_of(idx, *var) == Some(*read));
+                    if let Some((.., c)) = carried {
+                        return Val::b(c.clone());
+                    }
+                    if fx.guarded.contains(&id) && matches!(self.kind(base.ty), TyKind::List(_)) {
+                        let i = self.guarded_index(fx, idx);
+                        return Val::b(format!("({})->data[{i}]", fx.lv(id)));
+                    }
+                }
                 let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
                 let i = self.expr(fx, idx);
                 match self.kind(base.ty) {
-                    TyKind::List(_) if matches!(base.kind,TExprKind::Local(id) if fx.guarded_list==Some(id)) => {
-                        Val::b(format!("({})->data[{}]", b.c, i.c))
-                    }
                     TyKind::List(_) => Val::b(format!(
                         "get_{}({}, {}, {line})",
                         self.key(base.ty),
@@ -3647,6 +3858,18 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         };
         if self.kind(base.ty) != TyKind::Str {
             return None;
+        }
+        // In a guarded loop the string is ASCII and the index within it: the byte itself.
+        if let TExprKind::Local(id) = base.kind {
+            if fx.guarded.contains(&id) {
+                let i = self.guarded_index(fx, idx);
+                let t = fx.tmp_plain("RtCh".into());
+                let s = fx.lv(id);
+                fx.line(&format!(
+                    "{t} = (RtCh){{(unsigned char)({s})->data[{i}], NULL}};"
+                ));
+                return Some(t);
+            }
         }
         let line = self.line(e.span);
         let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
@@ -4244,6 +4467,30 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    /// The line of `int(_)` when a lambda is just that, in its panicking form: a map over pieces
+    /// then reads each piece in place (`rt_next_ws_int`).
+    fn parses_int(&self, f: FnId) -> Option<usize> {
+        let lf = &self.fns[f as usize];
+        let [p] = lf.params.as_slice() else {
+            return None;
+        };
+        let v = lf
+            .body
+            .value
+            .as_deref()
+            .filter(|_| lf.body.stmts.is_empty())?;
+        // `int(x)` is ToInt; v1's conversion is Convert: both read a string as int() does
+        let x = match &v.kind {
+            TExprKind::Builtin(Builtin::ToInt, a) if a.len() == 1 => &a[0],
+            TExprKind::Convert(x, None) => x,
+            _ => return None,
+        };
+        (matches!(x.kind, TExprKind::Local(l) if l == *p)
+            && self.kind(x.ty) == TyKind::Str
+            && self.kind(v.ty) == TyKind::Int)
+            .then(|| self.line(v.span))
+    }
+
     /// The number of items in a sequence, as a C expression.
     fn seq_len(&self, seq: &Seq) -> String {
         match seq {
@@ -4838,6 +5085,24 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.line("}");
                 self.close_loop(fx);
                 self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)))
+            }
+            B::MapF(f) if self.parses_int(f).is_some() && is_ws_pieces(&seq) => {
+                // `s.split.map{int(_)}`: each piece read in place, without a string of its own
+                let line = self.parses_int(f).expect("matched");
+                let Seq::Pieces { src, .. } = &seq else {
+                    unreachable!("matched")
+                };
+                let res = self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)));
+                let (pos, v) = (
+                    fx.tmp_plain("int64_t".into()),
+                    fx.tmp_plain("int64_t".into()),
+                );
+                fx.line(&format!("{pos} = 0;"));
+                fx.line(&format!(
+                    "while (rt_next_ws_int({src}, &{pos}, &{v}, {line})) push_{rk}(&{}, {v});",
+                    res.c
+                ));
+                res
             }
             B::MapF(f) => {
                 let sized = !matches!(seq, Seq::Pieces { .. });

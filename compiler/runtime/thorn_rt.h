@@ -446,6 +446,16 @@ static inline int64_t rt_mul(int64_t a, int64_t b, int line) {
     if (RT_UNLIKELY(__builtin_mul_overflow(a, b, &r))) rt_panic(line, "integer overflow in *");
     return r;
 }
+/* Guarded loops (codegen/guarded.rs): whether i + k + w, computed without overflow, lies in
+   [0, n); and the same for i + k - w. */
+static inline bool rt_gin(int64_t i, int64_t k, int64_t w, int64_t n) {
+    int64_t r;
+    return !__builtin_add_overflow(i, k, &r) && !__builtin_add_overflow(r, w, &r) && r >= 0 && r < n;
+}
+static inline bool rt_gin_sub(int64_t i, int64_t k, int64_t w, int64_t n) {
+    int64_t r;
+    return !__builtin_add_overflow(i, k, &r) && !__builtin_sub_overflow(r, w, &r) && r >= 0 && r < n;
+}
 static inline int64_t rt_neg(int64_t a, int line) {
     if (RT_UNLIKELY(a == INT64_MIN)) rt_panic(line, "integer overflow in negation");
     return -a;
@@ -1329,6 +1339,26 @@ static inline void str_append_repeat(Str *s, Str t, int64_t k, int line) {
 
 static inline bool rt_isspace(unsigned char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 
+/* The decimal fast path of int() on the bytes p[0..n): an optional sign and 1 to 18 digits,
+   which cannot overflow. Returns false for anything else, which int() reads the slow way. */
+static inline bool rt_parse_dec_mem(const char *p, int64_t n, int64_t *out) {
+    int64_t i = 0;
+    bool neg = false;
+    if (n > 0 && (p[0] == '-' || p[0] == '+')) {
+        neg = p[0] == '-';
+        i = 1;
+    }
+    if (n - i < 1 || n - i > 18) return false;
+    uint64_t v = 0;
+    for (; i < n; i++) {
+        unsigned d = (unsigned)(unsigned char)p[i] - '0';
+        if (d > 9) return false;
+        v = v * 10 + d;
+    }
+    *out = neg ? -(int64_t)v : (int64_t)v;
+    return true;
+}
+
 /* The first whitespace byte in p[j..n), or n. Eight bytes at a time: every whitespace byte is
    below 0x21, and the lowest byte the test flags really is (a borrow only reaches the bytes above a
    flagged one), so only that byte needs the exact test. No load reads past p[n-1]. */
@@ -2134,24 +2164,7 @@ bad:
 }
 /* int(s) in base 10 for the common text: an optional sign and 1 to 18 digits, which cannot
    overflow. Anything else, valid or not, goes to rt_parse_bits, which reads it the same way. */
-static inline bool rt_parse_dec_fast(Str s, int64_t *out) {
-    const char *p = str_ptr(s);
-    int64_t n = str_bytes(s), i = 0;
-    bool neg = false;
-    if (n > 0 && (p[0] == '-' || p[0] == '+')) {
-        neg = p[0] == '-';
-        i = 1;
-    }
-    if (n - i < 1 || n - i > 18) return false;
-    uint64_t v = 0;
-    for (; i < n; i++) {
-        unsigned d = (unsigned)(unsigned char)p[i] - '0';
-        if (d > 9) return false;
-        v = v * 10 + d;
-    }
-    *out = neg ? -(int64_t)v : (int64_t)v;
-    return true;
-}
+static inline bool rt_parse_dec_fast(Str s, int64_t *out) { return rt_parse_dec_mem(str_ptr(s), str_bytes(s), out); }
 RT_FN int64_t rt_parse_int_base_e(Str s, int64_t base, int line, Str *err) {
     int64_t v;
     if (base == 10 && rt_parse_dec_fast(s, &v)) return v;
@@ -2164,6 +2177,47 @@ RT_FN int64_t rt_parse_int_as_e(Str s, int64_t base, const char *what, int line,
 #endif
 static inline int64_t rt_parse_int_base(Str s, int64_t base, int line) { return rt_parse_int_base_e(s, base, line, NULL); }
 static inline int64_t rt_parse_int(Str s, int line) { return rt_parse_int_base_e(s, 10, line, NULL); }
+
+#ifdef THORN_RT_DECL
+RT_COLD RT_FN int64_t rt_parse_int_piece(Str s, const char *p, int64_t n, int line);
+#else
+/* A piece int() cannot read in place: made into a string as `split` makes it, then read by int(). */
+RT_COLD RT_FN int64_t rt_parse_int_piece(Str s, const char *p, int64_t n, int line) {
+    Str t = n == 1 ? str_char((unsigned char)p[0]) : rt_piece(s, p, n);
+    int64_t v = rt_parse_int_base_e(t, 10, line, NULL);
+    release_str(t);
+    return v;
+}
+#endif
+/* `s.split.map{int(_)}` without a string per piece: the next piece's value, read in place when it
+   is a plain decimal and otherwise as int() reads the piece `split` would have made, so values
+   and errors are the same. */
+static inline bool rt_next_ws_int(Str s, int64_t *pos, int64_t *out, int line) {
+    int64_t n = str_bytes(s), i = *pos;
+    const char *p = str_ptr(s);
+    while (i < n && rt_isspace((unsigned char)p[i])) i++;
+    if (i >= n) {
+        *pos = n;
+        return false;
+    }
+    /* One pass for the common piece: an optional sign and 1 to 18 digits that end at whitespace
+       or the end of the string, which is the piece rt_parse_dec_mem reads, with its value. */
+    int64_t k = i;
+    bool neg = p[k] == '-';
+    if (neg || p[k] == '+') k++;
+    int64_t d = k;
+    uint64_t v = 0;
+    for (unsigned c; k < n && k - d < 19 && (c = (unsigned)(unsigned char)p[k] - '0') <= 9; k++) v = v * 10 + c;
+    if (k > d && k - d <= 18 && (k == n || rt_isspace((unsigned char)p[k]))) {
+        *out = neg ? -(int64_t)v : (int64_t)v;
+        *pos = k;
+        return true;
+    }
+    int64_t j = rt_ws_end(p, i + 1, n);
+    *pos = j;
+    *out = rt_parse_int_piece(s, p + i, j - i, line);
+    return true;
+}
 
 /* Clinger's fast path: a plain decimal [+-]digits[.digits][(e|E)[+-]digits] with at most 19
    significant digits whose value w fits in 53 bits, scaled by 10^e with |e| <= 22. w and 10^|e|

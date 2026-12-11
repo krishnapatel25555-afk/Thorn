@@ -1,0 +1,2 @@
+# panic: int() value is too large
+print("1 99999999999999999999 4".split.map{int(_)})

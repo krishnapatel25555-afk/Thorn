@@ -1,0 +1,14 @@
+# top-level numbers assigned once from a literal are read as that literal; the others as variables
+l=[7,123456789123]
+B=1000000000
+N=-3
+H=0.5
+D=true
+f(x)=x%B+x//B*N
+g(x)=x*H
+print(l.map{f(_)},g(3.0),D)
+# assigned twice: a variable
+C=10
+C+=1
+h(x)=x//C
+print(h(100))

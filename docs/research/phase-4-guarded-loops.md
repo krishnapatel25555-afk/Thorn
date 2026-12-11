@@ -1,7 +1,10 @@
 # Guarded loops: version a proven, fixed-bound numeric list loop
 
 Status: on by default in v0 and v1 since the `phase-4/cpp-parity` branch. It began as an
-opt-in experiment on baseline `b91b435` (draft PR #27), recorded below.
+opt-in experiment on baseline `b91b435` (draft PR #27), recorded below. The `phase-4/run-time`
+branch (#37) extended it to several lists, affine indexes, steps of either sign, ASCII characters
+and carried recurrences ([below](#extended-on-phase-4run-time)); the sections after that one
+describe the first version.
 No syntax, runtime representation or program behavior changes. This is not a
 general bounds-check elimination pass and is not a claim about all Thorn programs.
 
@@ -28,6 +31,31 @@ bounded counter, unknown calls, managed elements, changing list shape, list
 escapes, inout functions and non-proven indices are all intentionally outside
 the proof. A node budget limits region duplication; nested versioning within a
 chosen region is disabled. This can still increase generated C and binary size.
+
+## Extended on `phase-4/run-time`
+
+[`guarded.rs`](../../compiler/src/codegen/guarded.rs) gives the current argument. In short:
+
+- A loop may index several local lists, numeric or of unmanaged records, and read characters of
+  strings it compares with `==` or `!=`.
+- An index is affine in one loop variable: the variable, the variable plus or minus a constant or
+  a local the loop never assigns (a nested loop's variable counts as assigned), or such a constant
+  or local alone. Being monotonic, it lies within its list for every value of the variable when it
+  does at the variable's two extremes, which the entry test computes with overflow-checked
+  arithmetic, for a step of either sign. An index below zero takes the checked version, which
+  counts it from the end.
+- Lists the loop writes must be unshared at entry; strings it reads by character must be ASCII, so
+  the byte read is the character `rt_ch_at` would give.
+- A numeric list written at one index, `j+k`, and read at `j+k-step`, with a step of 1 or −1 and no
+  `continue`, has that element carried in a variable, reloaded from memory at the end of each step
+  of its own loop.
+
+Matmul, knapsack and edit distance take about half of their earlier time
+([report](../../bench/report/phase4-run-time.md)). `bench/guardfuzz` tests the extension
+differentially: random programs with these loops and nearby ones the proof must refuse, run by a
+compiler that keeps every check and by the candidate, must print the same output and exit status.
+It found no difference in 2,500 programs, and it finds the two bugs that were fixed during the
+work when they are put back.
 
 ## Measured on by default
 

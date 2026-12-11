@@ -1,0 +1,8 @@
+# panic: out of range
+n=int("6")
+a=[0]*(n+1)
+w=0
+for i in range(n):
+ a[i]=a[i+w]+1
+ for w in range(3):a[w]+=1
+print(a,w)

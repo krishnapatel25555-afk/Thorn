@@ -38,7 +38,7 @@ Rust's time here (2.43 ms against 2.42), because short programs lost a little sp
 ## How it was measured
 
 `bench/scorecard`, as in [#33](https://github.com/skylarryan212-maker/Thorn/pull/33), on one
-machine (Intel Core Ultra 7 265K, Ubuntu, GCC 15.2, rustc 1.92, the shared machine's load noted in
+machine (Intel Core Ultra 7 265K, Ubuntu, GCC 15.2, rustc 1.100, the shared machine's load noted in
 the data), pinned to CPU 4, 11 rounds in randomized order for run time and peak memory and 3 fresh
 builds for build time, every program checked against its expected output each round:
 
