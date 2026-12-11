@@ -4,7 +4,7 @@ Small fixes, tests, documentation, and reproducible bug reports are welcome. You
 
 1. Search existing issues and PRs. For a small bug or docs fix, open a focused PR directly. For new syntax, semantics, builtins, dependencies, or major architecture changes, get maintainer agreement in an issue or design discussion before investing in the implementation.
 2. Fork the repo, branch from current `main`, and open a PR to `main`. Keep unrelated changes in separate PRs.
-3. Fill out the PR template honestly. Keep docs-only PRs short. If you cannot run a check, say why and link the CI result once available. Update the evidence if the diff changes.
+3. Fill out the PR template honestly. Start with what set the work in motion: the goal you, or the person directing an AI agent, set out to achieve. Give the aim, not the exact prompt or a transcript, so reviewers can judge the PR against it. Keep docs-only PRs short. If you cannot run a check, say why and link the CI result once available. Update the evidence if the diff changes.
 
 See [the project roadmap](AGENTS.md) and [language spec](spec/thorn.md) before changing language behavior.
 
@@ -45,7 +45,7 @@ See [setup and benchmark commands](README.md#reproduce-the-research). GitHub run
 
 ## AI-assisted contributions
 
-For substantial AI involvement, name the tool and model as displayed (or `unknown`), and say whether it wrote code, wrote tests, or reviewed the diff. Routine completion, formatting, and spelling fixes do not need disclosure. Do not paste private prompts, transcripts, credentials, or reasoning logs.
+For substantial AI involvement, name the tool and model as displayed (or `unknown`), and say whether it wrote code, wrote tests, or reviewed the diff. Routine completion, formatting, and spelling fixes do not need disclosure. Do not paste private prompts, transcripts, credentials, or reasoning logs. The goal the person directing the agent set out to achieve still goes at the top of the PR (above): that is the aim, not the prompt.
 
 The human submitter owns the change: read the full diff, understand the behavior and test expectations, and be able to explain both. A second AI review can help catch problems, but it is not an approval and is not required. Do not use a confidence score in place of evidence.
 
