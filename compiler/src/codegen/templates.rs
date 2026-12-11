@@ -44,7 +44,7 @@ static void release_$K($L l) {
     }
 }
 static inline int64_t len_$K($L l) { return l ? l->len : 0; }
-static inline $E get_$K($L l, int64_t i, int line) { i = rt_index(i, len_$K(l), line); return l->data[i]; }
+static inline $E get_$K($L l, int64_t i, int line) { return l->data[rt_index(i, len_$K(l), line)]; }
 static $L unique_$K($L *p, int64_t need) {
     $L l = *p;
     int64_t n = len_$K(l);
@@ -716,3 +716,101 @@ pub fn fill(template: &str, pairs: &[(&str, &str)]) -> String {
     }
     out
 }
+
+/// Heap storage which is used only by a proven private local, not by ordinary lists.
+pub const PACKED_HEAP_STRUCT: &str = r#"
+typedef struct { uint64_t *a; int64_t len, cap; $L wide; } Hp_$K;
+"#;
+pub const PACKED_HEAP_PROTOS: &str = r#"
+static inline int64_t hp_len_$K(const Hp_$K *h);
+static void hp_free_$K(Hp_$K *h);
+static void hp_push_$K(Hp_$K *h, $E v);
+static $E hp_pop_$K(Hp_$K *h, int line);
+"#;
+pub const PACKED_HEAP_BODY: &str = r#"
+static inline $E hp_decode_$K(uint64_t x) {
+    return ($E){(int64_t)(x >> 32) - INT64_C(2147483648),
+                (int64_t)(x & UINT32_MAX) - INT64_C(2147483648)};
+}
+static inline int64_t hp_len_$K(const Hp_$K *h) {
+    return h->wide ? len_$K(h->wide) : h->len;
+}
+static void hp_free_$K(Hp_$K *h) {
+    if (h->wide) release_$K(h->wide);
+    if (h->a) rt_free(h->a);
+    *h = (Hp_$K){0};
+}
+static RT_COLD void hp_widen_$K(Hp_$K *h, $E v) {
+    int64_t cap = h->cap ? h->cap : 1;
+    int64_t need = rt_len_add(h->len, 1);
+    if (cap < need) cap = rt_grow(cap, need);
+    $L w = alloc_$K(cap);
+    for (int64_t i = 0; i < h->len; ++i) w->data[i] = hp_decode_$K(h->a[i]);
+    w->len = h->len;
+    if (h->a) rt_free(h->a);
+    *h = (Hp_$K){.wide = w};
+    heappush_$K(&h->wide, v);
+}
+static void hp_push_$K(Hp_$K *h, $E v) {
+    if (RT_UNLIKELY(h->wide)) { heappush_$K(&h->wide, v); return; }
+    uint64_t a = (uint64_t)v.f0 + UINT64_C(2147483648);
+    uint64_t b = (uint64_t)v.f1 + UINT64_C(2147483648);
+    if (RT_UNLIKELY((a | b) > UINT32_MAX)) { hp_widen_$K(h, v); return; }
+    uint64_t item = (a << 32) | b;
+    if (RT_UNLIKELY(h->len == h->cap)) {
+        int64_t need = rt_len_add(h->len, 1);
+        int64_t cap = h->cap ? rt_grow(h->cap, need) : 1;
+        size_t bytes = rt_array_bytes(0, cap, sizeof(uint64_t));
+        h->a = h->a ? (uint64_t *)rt_realloc(h->a, bytes) : (uint64_t *)rt_alloc(bytes);
+        h->cap = cap;
+    }
+    int64_t i = h->len++;
+    while (i > 0) {
+        int64_t parent = (i - 1) / 2;
+        uint64_t old = h->a[parent];
+        if (item >= old) break;
+        h->a[i] = old;
+        i = parent;
+    }
+    h->a[i] = item;
+}
+static $E hp_pop_$K(Hp_$K *h, int line) {
+    if (RT_UNLIKELY(h->wide)) return heappop_$K(&h->wide, line);
+    if (RT_UNLIKELY(!h->len)) rt_panic(line, "pop from an empty heap");
+    int64_t n = --h->len, i = 0;
+    uint64_t *a = h->a, top = a[0], last = a[n];
+    if (!n) return hp_decode_$K(top);
+    while (i < n / 2) {
+        int64_t c = 2 * i + 1;
+        if (c + 1 < n && a[c + 1] < a[c]) ++c;
+        uint64_t child = a[c];
+        if (child >= last) break;
+        a[i] = child;
+        i = c;
+    }
+    a[i] = last;
+    return hp_decode_$K(top);
+}
+"#;
+
+pub const MAP_STR_SPAN_SLOT: &str = r#"
+static inline $VT *slot_span_$K($M *p, Str src, int64_t off, int64_t n) {
+    const char *s = str_ptr(src) + off;
+    $M m = *p;
+    if (m && m->rc == 1) {
+        uint64_t h = n ? (rt_hash_bytes(s, n) | UINT64_C(1)) : UINT64_C(0x51ed270b27a5d0c7);
+        for (uint64_t i = h & m->mask;; i = (i + 1) & m->mask) {
+            int32_t j = m->idx[i];
+            if (j == 0) break;
+            if (j > 0 && m->e[j - 1].h == h) {
+                Str k = m->e[j - 1].k;
+                if (str_bytes(k) == n && rt_bytes_eq(str_ptr(k), s, n)) return &m->e[j - 1].v;
+            }
+        }
+    }
+    Str owned = rt_piece(src, s, n);
+    $VT *out = slot_$K(p, owned);
+    release_str(owned);
+    return out;
+}
+"#;

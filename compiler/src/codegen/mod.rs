@@ -9,6 +9,9 @@
 mod folds;
 mod guarded;
 mod narrow;
+mod packed_heap;
+mod split_prefix;
+mod stencil;
 mod templates;
 
 use crate::ast::{BinOp, UnOp};
@@ -60,6 +63,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         lit_ids: HashMap::new(),
         specs: String::new(),
         spec_count: 0,
+        stencil_done: HashSet::new(),
         fnvals: String::new(),
         stream: streamed_stdin(&p.fns, p.main),
         stdin_once: stdin_once(&p.fns, p.main),
@@ -288,6 +292,7 @@ struct Gen<'a> {
     lit_ids: HashMap<String, usize>,
     specs: String,
     spec_count: usize,
+    stencil_done: HashSet<FnId>,
     /// Function values' wrappers and makers (v1): they call instances, so they follow the
     /// instances' prototypes.
     fnvals: String,
@@ -491,6 +496,20 @@ struct FoldVars {
     bad_el: String,
 }
 
+#[derive(Clone)]
+struct SplitVars {
+    src: String,
+    bytes: String,
+    len: String,
+    cut1: String,
+    cut2: String,
+    first: String,
+    second: String,
+    first_ready: String,
+    second_ready: String,
+    sep: u8,
+}
+
 struct Fx<'f> {
     versioned: bool,
     /// Lists that the guarded version of a loop indexes without checks (see `guarded.rs`).
@@ -515,6 +534,7 @@ struct Fx<'f> {
     moving: Option<LocalId>,
     /// Locals kept as narrow tables (see `narrow.rs`).
     narrow: HashSet<LocalId>,
+    packed_heaps: HashSet<LocalId>,
     /// Lists that are only measured, so never built (see `folds.rs`): the measures each needs,
     /// the C variables holding them once its assignment has run, and the assignment being
     /// emitted (the local, and the arguments of its `filter` or `map`).
@@ -531,9 +551,11 @@ struct Fx<'f> {
     /// `print(xs.join(sep))`: the arguments of that `join` call, which prints its pieces instead
     /// of building the string.
     print_join: Option<usize>,
+    split_vars: HashMap<LocalId, SplitVars>,
     /// Keys of the place being walked that are plain locals may be read where they are, without
     /// a held copy: nothing evaluated before the place is used can change a variable.
     borrow_keys: bool,
+    stencil_fallback: bool,
     /// Open `switch` statements of integer matches: the loop depth each was opened at, the label
     /// a `break` of that loop jumps to (a C `break` would only leave the switch), and whether one
     /// did.
@@ -1505,6 +1527,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 .collect(),
             moving: None,
             narrow: narrow::narrow_locals(f, &self.t),
+            packed_heaps: packed_heap::locals(f, &self.t),
             folds: folds::fold_locals(f, &self.t),
             fold_vars: HashMap::new(),
             fold_sink: None,
@@ -1512,7 +1535,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             char_locals: char_locals(f),
             top_k: None,
             print_join: None,
+            split_vars: HashMap::new(),
             borrow_keys: false,
+            stencil_fallback: false,
             switches: Vec::new(),
             labels: 0,
         };
@@ -1520,7 +1545,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             let i = i as LocalId;
             let param = f.params.iter().position(|&p| p == i);
             if param.is_none() {
-                let cty = if fx.narrow.contains(&i) {
+                let cty = if fx.packed_heaps.contains(&i) {
+                    self.emit_packed_heap(*ty);
+                    format!("Hp_{}", self.key(*ty))
+                } else if fx.narrow.contains(&i) {
                     "RtNarrow".to_string()
                 } else {
                     self.cty(*ty)
@@ -1602,6 +1630,21 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         })
     }
 
+    fn emit_packed_heap(&mut self, ty: Ty) {
+        let k = self.key(ty);
+        if !self.lazy_done.insert(format!("packed_heap_{k}")) {
+            return;
+        }
+        self.ensure(ty);
+        let e = packed_heap::pair_element(&self.t, ty).expect("private heap type");
+        let c = self.cty(ty);
+        let ec = self.cty(e);
+        let pairs = [("$L", c.as_str()), ("$K", k.as_str()), ("$E", ec.as_str())];
+        self.bodies += &fill(templates::PACKED_HEAP_STRUCT, &pairs);
+        self.protos += &fill(templates::PACKED_HEAP_PROTOS, &pairs);
+        self.helpers += &fill(templates::PACKED_HEAP_BODY, &pairs);
+    }
+
     fn release_all(&mut self, fx: &mut Fx<'a>) {
         let frames: Vec<(String, Ty)> = fx.frames.iter().flatten().cloned().collect();
         for (n, t) in frames.iter().rev() {
@@ -1610,6 +1653,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let owned = fx.owned_locals.clone();
         for l in owned {
             let ty = fx.f.locals[l as usize].1;
+            if fx.packed_heaps.contains(&l) {
+                fx.line(&format!(
+                    "hp_free_{}(&{});",
+                    self.key(ty),
+                    local_name(fx.f, l)
+                ));
+                continue;
+            }
             if fx.narrow.contains(&l) {
                 fx.line(&format!("rt_narrow_free(&{});", local_name(fx.f, l)));
                 continue;
@@ -1641,8 +1692,111 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 i += n;
                 continue;
             }
+            if let Some(n) = self.emit_split_prefix(fx, &ss[i..]) {
+                i += n;
+                continue;
+            }
             self.stmt(fx, &ss[i]);
             i += 1;
+        }
+    }
+
+    /// Read the two fixed fields and own the original source until the last suffix use.
+    /// The scanner has proved that there is no remaining consumer of the list itself.
+    fn emit_split_prefix(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) -> Option<usize> {
+        let p = split_prefix::scan(&self.t, fx.f, ss)?;
+        fx.frames.push(vec![]);
+        let src = self.held_expr(fx, p.src).c;
+        let bytes = fx.tmp_plain("const char *".into());
+        let len = fx.tmp_plain("int64_t".into());
+        let cut1 = fx.tmp_plain("int64_t".into());
+        let cut2 = fx.tmp_plain("int64_t".into());
+        let sep = p.sep;
+        fx.line("/* one-byte split prefix */");
+        fx.line(&format!(
+            "{bytes} = str_ptr({src}); {len} = str_bytes({src});"
+        ));
+        fx.line(&format!(
+            "{cut1} = {len} ? rt_find_byte({bytes}, 0, {len}, (char){sep}) : -1;"
+        ));
+        fx.line(&format!("{cut2} = {cut1} < 0 || {cut1} + 1 == {len} ? -1 : rt_find_byte({bytes}, {cut1} + 1, {len}, (char){sep});"));
+        let first = fx.tmp("Str".into(), Ty::STR, true);
+        let second = fx.tmp("Str".into(), Ty::STR, true);
+        let first_ready = fx.tmp_plain("bool".into());
+        let second_ready = fx.tmp_plain("bool".into());
+        fx.line(&format!("{first_ready} = false; {second_ready} = false;"));
+        let prev = fx.split_vars.insert(
+            p.local,
+            SplitVars {
+                src,
+                bytes,
+                len,
+                cut1,
+                cut2,
+                first,
+                second,
+                first_ready,
+                second_ready,
+                sep,
+            },
+        );
+        debug_assert!(prev.is_none());
+        self.stmts(fx, &ss[1..p.count]);
+        fx.split_vars.remove(&p.local);
+        self.pop_frame(fx);
+        Some(p.count)
+    }
+
+    fn split_prefix_read(&mut self, fx: &mut Fx<'a>, e: &'a TExpr, line: usize) -> Option<Val> {
+        match &e.kind {
+            TExprKind::Index(base, idx) => {
+                let (TExprKind::Local(local), TExprKind::Int(i @ (0 | 1))) =
+                    (&base.kind, &idx.kind)
+                else {
+                    return None;
+                };
+                let v = fx.split_vars.get(local)?.clone();
+                if *i == 0 {
+                    fx.line(&format!(
+                        "if (!{}) {{ {} = rt_piece({}, {}, {} < 0 ? {} : {}); {} = true; }}",
+                        v.first_ready,
+                        v.first,
+                        v.src,
+                        v.bytes,
+                        v.cut1,
+                        v.len,
+                        v.cut1,
+                        v.first_ready
+                    ));
+                    return Some(Val::b(v.first));
+                }
+                fx.line(&format!(
+                    "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                    v.cut1
+                ));
+                fx.line(&format!("if (!{}) {{ {} = rt_piece({}, {} + {} + 1, ({} < 0 ? {} : {}) - ({} + 1)); {} = true; }}",
+                    v.second_ready, v.second, v.src, v.bytes, v.cut1, v.cut2, v.len, v.cut2, v.cut1, v.second_ready));
+                Some(Val::b(v.second))
+            }
+            TExprKind::Builtin(Builtin::Join, args) => {
+                let [slice, _] = args.as_slice() else {
+                    return None;
+                };
+                let TExprKind::Slice(base, _, _) = &slice.kind else {
+                    return None;
+                };
+                let TExprKind::Local(local) = base.kind else {
+                    return None;
+                };
+                let v = fx.split_vars.get(&local)?;
+                split_prefix::join_base(e, local, v.sep)?;
+                let code = format!(
+                    "{} < 0 ? NULL : rt_piece({}, {} + {} + 1, {} - ({} + 1))",
+                    v.cut2, v.src, v.bytes, v.cut2, v.len, v.cut2
+                );
+                Some(self.new_owned(fx, Ty::STR, &code))
+            }
+            _ => None,
         }
     }
 
@@ -1689,8 +1843,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         {
             return None;
         }
+        // A handwritten length check can look like the start of an unpack.
+        // Only an actual sequence of one or more assignments can replace it.
+        if n == 0 {
+            return None;
+        }
+        let assignments = ss.get(2..)?.get(..n)?;
         let mut targets: Vec<LocalId> = Vec::with_capacity(n);
-        for (k, st) in ss.get(2..2 + n)?.iter().enumerate() {
+        for (k, st) in assignments.iter().enumerate() {
             let TStmt::Assign(
                 TPlace {
                     kind: TPlaceKind::Local(t),
@@ -1728,12 +1888,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
         let line = self.line(value.span);
         fx.frames.push(vec![]);
-        // Held, so that writing a piece into a target cannot change the string being split. A
-        // local that is no target needs no hold: a piece is written into a target's buffer only
-        // when nothing else holds it, so never into the string the local holds.
+        // The source is evaluated before the separator. Keep its old value if
+        // evaluating the separator or writing a piece can change the local.
         let sv = self.expr(fx, src);
         let sv = match src.kind {
-            TExprKind::Local(l) if !targets.contains(&l) => sv,
+            TExprKind::Local(l) if !targets.contains(&l) && !sep.is_some_and(contains_mutation) => {
+                sv
+            }
             _ => self.hold(fx, sv, Ty::STR),
         };
         let byte = sep.and_then(byte_literal);
@@ -2050,6 +2211,23 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     }
 
     fn assign(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) {
+        if let TPlaceKind::Local(l) = place.kind {
+            if fx.packed_heaps.contains(&l) {
+                let k = self.key(place.ty);
+                let dst = fx.lv(l);
+                let init = packed_heap::init(value).expect("proven heap initializer");
+                if let [e] = init {
+                    let val = self.expr(fx, e);
+                    let v = self.stable(fx, val, e.ty);
+                    let t = fx.tmp_plain(format!("Hp_{k}"));
+                    fx.line(&format!("{t} = (Hp_{k}){{0}}; hp_push_{k}(&{t}, {});", v.c));
+                    fx.line(&format!("hp_free_{k}(&{dst}); {dst} = {t};"));
+                } else {
+                    fx.line(&format!("hp_free_{k}(&{dst});"));
+                }
+                return;
+            }
+        }
         if self.narrow_assign(fx, place, value) || self.concat_in_place(fx, place, value) {
             return;
         }
@@ -2249,6 +2427,154 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    fn split_index_span(
+        &self,
+        fx: &Fx<'a>,
+        expr: &TExpr,
+    ) -> Option<(SplitVars, bool, String, String)> {
+        let TExprKind::Index(base, idx) = &expr.kind else {
+            return None;
+        };
+        let (TExprKind::Local(local), TExprKind::Int(i @ (0 | 1))) = (&base.kind, &idx.kind) else {
+            return None;
+        };
+        let v = fx.split_vars.get(local)?.clone();
+        let (off, len) = if *i == 0 {
+            (
+                "0".into(),
+                format!("({} < 0 ? {} : {})", v.cut1, v.len, v.cut1),
+            )
+        } else {
+            let off = format!("({} + 1)", v.cut1);
+            let len = format!("(({} < 0 ? {} : {}) - {off})", v.cut2, v.len, v.cut2);
+            (off, len)
+        };
+        Some((v, *i == 1, off, len))
+    }
+
+    fn split_span_eq(
+        &mut self,
+        fx: &mut Fx<'a>,
+        op: BinOp,
+        a: &'a TExpr,
+        b: &'a TExpr,
+    ) -> Option<Val> {
+        if !matches!(op, BinOp::Eq | BinOp::Ne) {
+            return None;
+        }
+        let (test, pat) = match (&a.kind, &b.kind) {
+            (_, TExprKind::Str(s)) => (a, s),
+            (TExprKind::Str(s), _) => (b, s),
+            _ => return None,
+        };
+        let (v, checked, off, len) = self.split_index_span(fx, test)?;
+        if checked {
+            let line = self.line(test.span);
+            fx.line(&format!(
+                "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                v.cut1
+            ));
+        }
+        let lit = self.lit(pat);
+        let neg = if op == BinOp::Ne { "!" } else { "" };
+        Some(Val::b(format!(
+            "{neg}(({len}) == str_bytes({lit}) && rt_bytes_eq({}+{off}, str_ptr({lit}), {len}))",
+            v.bytes
+        )))
+    }
+
+    /// Probe a stable string span for compound updates with an otherwise pure RHS.
+    fn split_map_span_slot(&mut self, fx: &mut Fx<'a>, place: &'a TPlace) -> Option<String> {
+        let TPlaceKind::Index(base, idx) = &place.kind else {
+            return None;
+        };
+        if !matches!(base.kind, TPlaceKind::Local(_) | TPlaceKind::Global(_)) {
+            return None;
+        }
+        let TyKind::Map(kt, vt) = self.kind(base.ty) else {
+            return None;
+        };
+        if self.kind(kt) != TyKind::Str {
+            return None;
+        }
+        let (addr, _) = self.place_access(fx, base, false);
+        let k = self.key(base.ty);
+        let m = self.cty(base.ty);
+        let val = self.cty(vt);
+        let span = if let Some((v, checked, off, len)) = self.split_index_span(fx, idx) {
+            if checked {
+                let line = self.line(idx.span);
+                fx.line(&format!(
+                    "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                    v.cut1
+                ));
+            }
+            format!("slot_span_{k}({addr}, {}, {off}, {len})", v.src)
+        } else if let TExprKind::Slice(tok, Some(lo), Some(hi)) = &idx.kind {
+            let (TExprKind::Int(lo), TExprKind::Int(hi)) = (&lo.kind, &hi.kind) else {
+                return None;
+            };
+            if *lo < 0 || hi < lo || *hi > 63 {
+                return None;
+            }
+            let (v, checked, off, len) = self.split_index_span(fx, tok)?;
+            if checked {
+                let line = self.line(tok.span);
+                fx.line(&format!(
+                    "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                    v.cut1
+                ));
+            }
+            let count = hi + 1;
+            let width = hi - lo;
+            let dest = fx.tmp_plain(format!("{val} *"));
+            fx.line(&format!(
+                "if (({len}) >= {count} && rt_bytes_ascii({}+{off}, {count})) {{",
+                v.bytes
+            ));
+            fx.indent += 1;
+            fx.line(&format!(
+                "{dest} = slot_span_{k}({addr}, {}, ({off})+{lo}, {width});",
+                v.src
+            ));
+            fx.indent -= 1;
+            fx.line("} else {");
+            fx.indent += 1;
+            fx.frames.push(vec![]);
+            let owned = self.owned_tmp(fx, idx);
+            fx.line(&format!("{dest} = slot_{k}({addr}, {owned});"));
+            self.pop_frame(fx);
+            fx.indent -= 1;
+            fx.line("}");
+            dest
+        } else {
+            let TExprKind::Builtin(Builtin::Join, args) = &idx.kind else {
+                return None;
+            };
+            let [slice, _] = args.as_slice() else {
+                return None;
+            };
+            let TExprKind::Slice(root, _, _) = &slice.kind else {
+                return None;
+            };
+            let TExprKind::Local(local) = root.kind else {
+                return None;
+            };
+            let v = fx.split_vars.get(&local)?;
+            split_prefix::join_base(idx, local, v.sep)?;
+            let off = format!("({} < 0 ? {} : {} + 1)", v.cut2, v.len, v.cut2);
+            format!("slot_span_{k}({addr}, {}, {off}, {} - {off})", v.src, v.len)
+        };
+        self.ensure(base.ty);
+        if self.lazy_done.insert(format!("slot_span_{k}")) {
+            self.helpers += &fill(
+                templates::MAP_STR_SPAN_SLOT,
+                &[("$M", &m), ("$K", &k), ("$VT", &val)],
+            );
+        }
+        Some(span)
+    }
+
     fn compound(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, op: BinOp, value: &'a TExpr) {
         if op == BinOp::Add && self.append_in_place(fx, place, value) {
             return;
@@ -2286,7 +2612,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         // observe the map, or leave before the write (e.g. a recovery that continues).
         let defer_write = contains_mutation(value) || (!is_pure(value) && self.has_map_slot(place));
         fx.borrow_keys = !place_mutates(place) && !contains_mutation(value);
-        let (pp, read) = self.place_access(fx, place, defer_write);
+        let span = if !defer_write && is_pure(value) {
+            self.split_map_span_slot(fx, place)
+        } else {
+            None
+        };
+        let (pp, read) = match span {
+            Some(slot) => (slot, None),
+            None => self.place_access(fx, place, defer_write),
+        };
         fx.borrow_keys = false;
         let old = read.map(|v| self.hold(fx, Val::b(v), place.ty));
         let p = match &old {
@@ -3178,6 +3512,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     fn expr(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
         let line = self.line(e.span);
+        if !fx.split_vars.is_empty() {
+            if let Some(v) = self.split_prefix_read(fx, e, line) {
+                return v;
+            }
+        }
         match &e.kind {
             TExprKind::Int(n) => Val::b(self.int_lit(*n, e.ty)),
             TExprKind::Float(f) => Val::b(c_float(*f)),
@@ -3333,6 +3672,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 Val::b(self.conv_code(x.ty, e.ty, &v.c, b.as_deref(), line, "NULL"))
             }
             TExprKind::Truthy(x) => {
+                if let TExprKind::Local(l) = x.kind {
+                    if fx.packed_heaps.contains(&l) {
+                        return Val::b(format!("(hp_len_{}(&{}) != 0)", self.key(x.ty), fx.lv(l)));
+                    }
+                }
                 let v = self.expr(fx, x);
                 Val::b(match self.kind(x.ty) {
                     TyKind::Int | TyKind::Num(_) => format!("({} != 0)", v.c),
@@ -3395,6 +3739,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     .collect();
                 let call = self.call_code(*fid, &cv, &a);
                 self.call_result(fx, e.ty, call)
+            }
+            TExprKind::Builtin(Builtin::Len, args) if matches!(args[0].kind, TExprKind::Local(l) if fx.packed_heaps.contains(&l)) =>
+            {
+                let TExprKind::Local(l) = args[0].kind else {
+                    unreachable!()
+                };
+                Val::b(format!("hp_len_{}(&{})", self.key(args[0].ty), fx.lv(l)))
             }
             TExprKind::Builtin(Builtin::Len, args) if matches!(args[0].kind, TExprKind::Local(l) if fx.narrow.contains(&l)) =>
             {
@@ -3466,9 +3817,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         .as_deref()
                         .is_none_or(|l| matches!(l.kind, TExprKind::Int(0)))
                     {
-                        fx.top_k = Some((args.as_ptr() as usize, k));
+                        // Evaluating the input can itself lower a sorted slice.
+                        let outer = fx.top_k.replace((args.as_ptr() as usize, k));
                         let v = self.expr(fx, base);
-                        fx.top_k = None;
+                        fx.top_k = outer;
                         return v;
                     }
                 }
@@ -4139,6 +4491,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use BinOp::*;
+        if !fx.split_vars.is_empty() {
+            if let Some(v) = self.split_span_eq(fx, op, a, b) {
+                return v;
+            }
+        }
         if self.kind(a.ty) == TyKind::Str {
             if let Some(v) = self.char_binary(fx, op, a, b) {
                 return v;
@@ -4911,6 +5268,49 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    fn emit_stencil(
+        &mut self,
+        fx: &mut Fx<'a>,
+        fid: FnId,
+        args: &'a [TExpr],
+        ty: Ty,
+        line: usize,
+        plan: &stencil::Plan,
+    ) -> Val {
+        if self.stencil_done.insert(fid) {
+            let TyKind::List(row) = self.kind(ty) else {
+                unreachable!()
+            };
+            let (gt, rt, gk, rk) = (self.cty(ty), self.cty(row), self.key(ty), self.key(row));
+            self.helpers += &stencil::helpers(plan, &fid.to_string(), &gt, &rt, &gk, &rk);
+        }
+        let out = self.new_owned(fx, ty, "NULL");
+        let (h, w) = (
+            fx.tmp_plain("int64_t".into()),
+            fx.tmp_plain("int64_t".into()),
+        );
+        let g = match plan.matrix {
+            stencil::Matrix::Global(g) => format!("g{g}"),
+            stencil::Matrix::Local(g) => fx.lv(g),
+        };
+        fx.line(&format!("if (stencil_ok_{fid}({g}, &{h}, &{w})) {{"));
+        fx.indent += 1;
+        fx.line(&format!("{} = stencil_run_{fid}({g}, {h}, {w});", out.c));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        fx.frames.push(vec![]);
+        fx.stencil_fallback = true;
+        let stock = self.builtin(fx, Builtin::MapF(fid), args, ty, line);
+        fx.stencil_fallback = false;
+        let val = self.take(fx, stock, ty);
+        fx.line(&format!("{} = {val};", out.c));
+        self.pop_frame(fx);
+        fx.indent -= 1;
+        fx.line("}");
+        out
+    }
+
     fn builtin(
         &mut self,
         fx: &mut Fx<'a>,
@@ -4920,6 +5320,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let B::MapF(fid) = b {
+            if !fx.stencil_fallback {
+                if let Some(plan) = stencil::prove(&self.t, self.fns, fid, args, ty) {
+                    return self.emit_stencil(fx, fid, args, ty, line, &plan);
+                }
+            }
+        }
         if let Some(v) = self.char_builtin(fx, b, args, line) {
             return v;
         }
@@ -5611,6 +6018,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let TPlaceKind::Local(l) = place.kind {
+            if fx.packed_heaps.contains(&l) {
+                let k = self.key(place.ty);
+                let dst = fx.lv(l);
+                return match b {
+                    B::HeapPush => {
+                        let mut vals = self.operands(fx, args);
+                        let v = self.take(fx, vals.pop().expect("heap argument"), args[0].ty);
+                        fx.line(&format!("hp_push_{k}(&{dst}, {v});"));
+                        Val::b("")
+                    }
+                    B::HeapPop => self.call_result(fx, ty, format!("hp_pop_{k}(&{dst}, {line})")),
+                    _ => unreachable!("private heap whitelist"),
+                };
+            }
+        }
         fx.borrow_keys = !place_mutates(place) && !args.iter().any(contains_mutation);
         let p = self.place_ptr(fx, place);
         fx.borrow_keys = false;
@@ -5749,7 +6172,8 @@ fn c_float(f: f64) -> String {
         };
     }
     let s = format!("{f:?}");
-    if f < 0.0 {
+    // Keep an enclosing unary minus separate even for -0.0.
+    if f.is_sign_negative() {
         format!("({s})")
     } else {
         s

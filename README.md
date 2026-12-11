@@ -34,6 +34,36 @@ Source and read errors return exit code 1. Paths and messages are JSON strings;
 available source spans use one-based Unicode code-point positions. Without
 the flag, check retains the human-readable stderr diagnostics.
 
+### Checking library exports
+
+Use `thorn check --v1 --library lib.th` to check a file without a caller. You can
+also pass a program that imports it. For example, if `sample.th` contains
+`use lib` and calls only `lib.valid(8)`, this command also checks `lib.bad`:
+
+```sh
+thorn check --v1 --library --diagnostic-format json sample.th
+```
+
+With `bad(x:int):str=x` on the first line of `lib.th`, the command exits with
+code 1 and reports `THORN_TYPE` at `lib.th:1:16`. Change the body to `str(x)`
+to return a string.
+
+On success, text output lists checked public functions and any generic ones.
+JSON adds `library.checked` and `library.generic` arrays to the usual success
+object. The names are sorted and use full module paths for imports.
+
+- The check covers the entry file and its transitive imports. It checks public
+  functions with types on every parameter, including functions with no parameters.
+  Return types can be inferred. Private helpers (names beginning with `_`) are
+  checked when reached.
+- A function with any untyped parameter remains generic. Only concrete calls
+  check its body for those argument types. It stays on the generic list even
+  when some calls have been checked.
+- The entry file still follows program rules. To check the restrictions on a
+  module's top-level statements, pass a file that imports it. Neither form runs
+  initializers, generates C or needs a C compiler. Ordinary `check`, `run` and
+  `build` still check functions on demand.
+
 Start with the [language specification](spec/thorn.md), [22 worked programs](bench/tasks), the [decisions and Phase 1 review](docs/decisions/phase-1.md), or the [Phase 3 decisions](docs/decisions/phase-3.md) behind v1.
 
 Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md). [AGENTS.md](AGENTS.md) has the goals, the rules, the current status and the roadmap with each next step.

@@ -44,6 +44,117 @@ impl Drop for Scratch {
 }
 
 #[test]
+fn library_check_reports_uncalled_export_at_its_definition() {
+    let s = Scratch::new();
+    s.write("lib.th", "bad(x:int):str=x\nvalid(x:int):int=x+1\n");
+    s.write("sample.th", "use lib\nprint(lib.valid(8))\n");
+    let ordinary = s.check(&["--v1", "--diagnostic-format=json", "sample.th"]);
+    assert!(ordinary.status.success());
+    assert_eq!(ordinary.stdout, b"{\"version\":1,\"diagnostics\":[]}\n");
+
+    let flags = [
+        "--v1",
+        "--library",
+        "--diagnostic-format",
+        "json",
+        "sample.th",
+    ];
+    let bad = s.check(&flags);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(bad.stderr.is_empty(), "{bad:?}");
+    let json = String::from_utf8(bad.stdout).unwrap();
+    assert!(
+        json.contains(
+            r#""code":"THORN_TYPE","path":"lib.th","span":{"start":{"line":1,"column":16}"#
+        ),
+        "{json}"
+    );
+    assert!(json.contains("`lib.bad` returns int"), "{json}");
+    let direct = s.check(&["--library", "--v1", "lib.th"]);
+    assert_eq!(direct.status.code(), Some(1));
+    assert!(String::from_utf8(direct.stderr)
+        .unwrap()
+        .contains("lib.th:1:16"));
+
+    s.write("lib.th", "bad(x:int):str=str(x)\nvalid(x:int):int=x+1\n");
+    let ok = s.check(&flags);
+    assert!(ok.status.success() && ok.stderr.is_empty(), "{ok:?}");
+    assert_eq!(
+        String::from_utf8(ok.stdout).unwrap().trim(),
+        r#"{"version":1,"diagnostics":[],"library":{"checked":["lib.bad","lib.valid"],"generic":[]}}"#
+    );
+}
+
+#[test]
+fn library_check_uses_declared_types_and_never_runs_initializers() {
+    let s = Scratch::new();
+    s.write("util.th", "data=read(\"absent.txt\")\n_unused(x:int):str=x\nsize():int=data.len\nid(x)=x\nmixed(x:int,y)=y.unknown\n");
+    s.write("lib.th", "use util as u\nadd(&n:int):()=n+=1\ncount(n:int)=n==0?u.size():count(n-1)\nwrap(x:int):int=u.id(x)\n");
+    s.write("sample.th", "use lib\n");
+    let ok = s.check(&["--v1", "--library", "sample.th"]);
+    assert!(ok.status.success() && ok.stderr.is_empty(), "{ok:?}");
+    let text = String::from_utf8(ok.stdout).unwrap();
+    assert!(
+        text.contains("checked: lib.add, lib.count, lib.wrap, util.size"),
+        "{text}"
+    );
+    assert!(text.contains("generic: util.id, util.mixed"), "{text}");
+    assert!(!text.contains("_unused"));
+    s.write("util.th", "size():int=\"oops\"\nid(x)=x\n");
+    let bad = s.check(&["--v1", "--library", "sample.th"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8(bad.stderr)
+        .unwrap()
+        .contains("util.th:1:"));
+}
+
+#[test]
+fn library_check_distinguishes_generic_exports_from_checked_instances() {
+    let s = Scratch::new();
+    let flags = ["--library", "--v1", "--diagnostic-format=json", "lib.th"];
+    s.write("lib.th", "id(x)=x\nother(a:int,b)=b.missing\n");
+    let generic = s.check(&flags);
+    assert!(
+        generic.status.success() && generic.stderr.is_empty(),
+        "{generic:?}"
+    );
+    assert_eq!(
+        String::from_utf8(generic.stdout).unwrap().trim(),
+        r#"{"version":1,"diagnostics":[],"library":{"checked":[],"generic":["id","other"]}}"#
+    );
+
+    // An actual call from an uncalled, typed export supplies the missing type.
+    s.write(
+        "lib.th",
+        "other(a:int,b)=b.missing\nuse_it(x:str)=other(1,x)\n",
+    );
+    let bad = s.check(&flags);
+    assert_eq!(bad.status.code(), Some(1));
+    let json = String::from_utf8(bad.stdout).unwrap();
+    assert!(
+        json.contains("THORN_TYPE") && json.contains("missing"),
+        "{json}"
+    );
+    assert!(!json.contains("\"library\""));
+}
+
+#[test]
+fn library_check_requires_v1_and_checks_reachable_private_helpers() {
+    let s = Scratch::new();
+    s.write("lib.th", "_bad(x:int):str=x\ncall(x:int):str=_bad(x)\n");
+    let v0 = s.check(&["--library", "lib.th"]);
+    assert_eq!(v0.status.code(), Some(1));
+    assert!(String::from_utf8(v0.stderr)
+        .unwrap()
+        .contains("--library requires --v1"));
+    let bad = s.check(&["--library", "--v1", "--", "lib.th"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(String::from_utf8(bad.stderr)
+        .unwrap()
+        .contains("`_bad` returns int"));
+}
+
+#[test]
 fn check_help_and_success_without_a_c_compiler() {
     let scratch = Scratch::new();
     scratch.write("ok.th", "print(\"café\")\r\n");

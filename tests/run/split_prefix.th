@@ -1,0 +1,13 @@
+s="alpha,INFO,body,,tail,"
+p=s.split(",")
+s="mutated"
+msg=p[2:].join(",")
+print(p[0],p[1],msg)
+l=" beta  z "
+q=l.split(" ")
+msg2=q[2:].join(" ")
+print(q[0]+"|"+q[1]+"|"+msg2+"!")
+a="single"
+u=a.split(" ")
+v=u[2:].join(" ")
+print(u[0],v+"!")

@@ -1,0 +1,14 @@
+s="t,ERROR,name,,end"
+p=s.split(",")
+m={}
+m[p[2:].join(",")]+=1
+old=m
+s="changed"
+m[p[2:].join(",")]+=2
+print(old.get("name,,end",0),m.get("name,,end",0))
+text="abcdefghijkéx,ERROR,m"
+q=text.split(",")
+u={}
+u[q[0][11:13]]+=1
+u[q[2:].join(",")]+=2
+print(u.get("éx",0),u.get("m",0))

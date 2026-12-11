@@ -125,6 +125,53 @@ macro_rules! need {
 }
 
 pub fn check(prog: &ast::Program, opts: crate::Options) -> Result<TProgram> {
+    let (mut c, main_id) = start(prog, opts)?;
+    c.solve()?;
+    c.finish(main_id)
+}
+
+/// Public functions checked at their declared parameter types, and those for which
+/// only actual call sites can provide types. A generic may have some checked instances.
+#[derive(Default)]
+pub struct LibraryReport {
+    pub checked: Vec<String>,
+    pub generic: Vec<String>,
+}
+
+/// Add roots only for an explicit v1 library check. Never pass the resulting
+/// instances to code generation or change the roots of an application build.
+pub(crate) fn check_library(prog: &ast::Program) -> Result<LibraryReport> {
+    let (mut c, main_id) = start(prog, crate::Options { v1: true })?;
+    let mut report = LibraryReport::default();
+    // Walk in source order, including dependency modules before their users.
+    for f in &prog.fns {
+        if short_name(&f.name).starts_with('_') {
+            continue;
+        }
+        let Some(params) = f
+            .params
+            .iter()
+            .map(|p| p.ty.as_ref())
+            .collect::<Option<Vec<_>>>()
+        else {
+            report.generic.push(f.name.clone());
+            continue;
+        };
+        let args = params
+            .into_iter()
+            .map(|ty| c.type_expr(ty))
+            .collect::<Result<Vec<_>>>()?;
+        c.instantiate_fn(&f.name, &args, f.span)?;
+        report.checked.push(f.name.clone());
+    }
+    c.solve()?;
+    c.finish(main_id)?;
+    report.checked.sort();
+    report.generic.sort();
+    Ok(report)
+}
+
+fn start(prog: &ast::Program, opts: crate::Options) -> Result<(Checker<'_>, FnId)> {
     let mut c = Checker {
         t: TypeTable::new(),
         fns: HashMap::new(),
@@ -147,8 +194,7 @@ pub fn check(prog: &ast::Program, opts: crate::Options) -> Result<TProgram> {
     c.declare(prog)?;
     let main_id = c.new_slot(InstKey::Fn(MAIN.into(), vec![]), Ty::UNIT);
     c.run_pass(main_id, true)?;
-    c.solve()?;
-    c.finish(main_id)
+    Ok((c, main_id))
 }
 
 impl<'p> Checker<'p> {
