@@ -493,6 +493,7 @@ struct FoldVars {
     bad_el: String,
 }
 
+#[derive(Clone)]
 struct SplitVars {
     src: String,
     bytes: String,
@@ -501,6 +502,8 @@ struct SplitVars {
     cut2: String,
     first: String,
     second: String,
+    first_ready: String,
+    second_ready: String,
     sep: u8,
 }
 
@@ -1712,14 +1715,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             "{cut1} = {len} ? rt_find_byte({bytes}, 0, {len}, (char){sep}) : -1;"
         ));
         fx.line(&format!("{cut2} = {cut1} < 0 || {cut1} + 1 == {len} ? -1 : rt_find_byte({bytes}, {cut1} + 1, {len}, (char){sep});"));
-        let first = self
-            .new_owned(
-                fx,
-                Ty::STR,
-                &format!("rt_piece({src}, {bytes}, {cut1} < 0 ? {len} : {cut1})"),
-            )
-            .c;
-        let second = self.new_owned(fx, Ty::STR, &format!("{cut1} < 0 ? NULL : rt_piece({src}, {bytes} + {cut1} + 1, ({cut2} < 0 ? {len} : {cut2}) - ({cut1} + 1))")).c;
+        let first = fx.tmp("Str".into(), Ty::STR, true);
+        let second = fx.tmp("Str".into(), Ty::STR, true);
+        let first_ready = fx.tmp_plain("bool".into());
+        let second_ready = fx.tmp_plain("bool".into());
+        fx.line(&format!("{first_ready} = false; {second_ready} = false;"));
         let prev = fx.split_vars.insert(
             p.local,
             SplitVars {
@@ -1730,6 +1730,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 cut2,
                 first,
                 second,
+                first_ready,
+                second_ready,
                 sep,
             },
         );
@@ -1748,16 +1750,28 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 else {
                     return None;
                 };
-                let v = fx.split_vars.get(local)?;
+                let v = fx.split_vars.get(local)?.clone();
                 if *i == 0 {
-                    return Some(Val::b(v.first.clone()));
+                    fx.line(&format!(
+                        "if (!{}) {{ {} = rt_piece({}, {}, {} < 0 ? {} : {}); {} = true; }}",
+                        v.first_ready,
+                        v.first,
+                        v.src,
+                        v.bytes,
+                        v.cut1,
+                        v.len,
+                        v.cut1,
+                        v.first_ready
+                    ));
+                    return Some(Val::b(v.first));
                 }
-                let cut1 = v.cut1.clone();
-                let second = v.second.clone();
                 fx.line(&format!(
-                    "if ({cut1} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});"
+                    "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                    v.cut1
                 ));
-                Some(Val::b(second))
+                fx.line(&format!("if (!{}) {{ {} = rt_piece({}, {} + {} + 1, ({} < 0 ? {} : {}) - ({} + 1)); {} = true; }}",
+                    v.second_ready, v.second, v.src, v.bytes, v.cut1, v.cut2, v.len, v.cut2, v.cut1, v.second_ready));
+                Some(Val::b(v.second))
             }
             TExprKind::Builtin(Builtin::Join, args) => {
                 let [slice, _] = args.as_slice() else {
@@ -2289,6 +2303,154 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    fn split_index_span(
+        &self,
+        fx: &Fx<'a>,
+        expr: &TExpr,
+    ) -> Option<(SplitVars, bool, String, String)> {
+        let TExprKind::Index(base, idx) = &expr.kind else {
+            return None;
+        };
+        let (TExprKind::Local(local), TExprKind::Int(i @ (0 | 1))) = (&base.kind, &idx.kind) else {
+            return None;
+        };
+        let v = fx.split_vars.get(local)?.clone();
+        let (off, len) = if *i == 0 {
+            (
+                "0".into(),
+                format!("({} < 0 ? {} : {})", v.cut1, v.len, v.cut1),
+            )
+        } else {
+            let off = format!("({} + 1)", v.cut1);
+            let len = format!("(({} < 0 ? {} : {}) - {off})", v.cut2, v.len, v.cut2);
+            (off, len)
+        };
+        Some((v, *i == 1, off, len))
+    }
+
+    fn split_span_eq(
+        &mut self,
+        fx: &mut Fx<'a>,
+        op: BinOp,
+        a: &'a TExpr,
+        b: &'a TExpr,
+    ) -> Option<Val> {
+        if !matches!(op, BinOp::Eq | BinOp::Ne) {
+            return None;
+        }
+        let (test, pat) = match (&a.kind, &b.kind) {
+            (_, TExprKind::Str(s)) => (a, s),
+            (TExprKind::Str(s), _) => (b, s),
+            _ => return None,
+        };
+        let (v, checked, off, len) = self.split_index_span(fx, test)?;
+        if checked {
+            let line = self.line(test.span);
+            fx.line(&format!(
+                "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                v.cut1
+            ));
+        }
+        let lit = self.lit(pat);
+        let neg = if op == BinOp::Ne { "!" } else { "" };
+        Some(Val::b(format!(
+            "{neg}(({len}) == str_bytes({lit}) && rt_bytes_eq({}+{off}, str_ptr({lit}), {len}))",
+            v.bytes
+        )))
+    }
+
+    /// Probe a stable string span for compound updates with an otherwise pure RHS.
+    fn split_map_span_slot(&mut self, fx: &mut Fx<'a>, place: &'a TPlace) -> Option<String> {
+        let TPlaceKind::Index(base, idx) = &place.kind else {
+            return None;
+        };
+        if !matches!(base.kind, TPlaceKind::Local(_) | TPlaceKind::Global(_)) {
+            return None;
+        }
+        let TyKind::Map(kt, vt) = self.kind(base.ty) else {
+            return None;
+        };
+        if self.kind(kt) != TyKind::Str {
+            return None;
+        }
+        let (addr, _) = self.place_access(fx, base, false);
+        let k = self.key(base.ty);
+        let m = self.cty(base.ty);
+        let val = self.cty(vt);
+        let span = if let Some((v, checked, off, len)) = self.split_index_span(fx, idx) {
+            if checked {
+                let line = self.line(idx.span);
+                fx.line(&format!(
+                    "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                    v.cut1
+                ));
+            }
+            format!("slot_span_{k}({addr}, {}, {off}, {len})", v.src)
+        } else if let TExprKind::Slice(tok, Some(lo), Some(hi)) = &idx.kind {
+            let (TExprKind::Int(lo), TExprKind::Int(hi)) = (&lo.kind, &hi.kind) else {
+                return None;
+            };
+            if *lo < 0 || hi < lo || *hi > 63 {
+                return None;
+            }
+            let (v, checked, off, len) = self.split_index_span(fx, tok)?;
+            if checked {
+                let line = self.line(tok.span);
+                fx.line(&format!(
+                    "if ({} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});",
+                    v.cut1
+                ));
+            }
+            let count = hi + 1;
+            let width = hi - lo;
+            let dest = fx.tmp_plain(format!("{val} *"));
+            fx.line(&format!(
+                "if (({len}) >= {count} && rt_bytes_ascii({}+{off}, {count})) {{",
+                v.bytes
+            ));
+            fx.indent += 1;
+            fx.line(&format!(
+                "{dest} = slot_span_{k}({addr}, {}, ({off})+{lo}, {width});",
+                v.src
+            ));
+            fx.indent -= 1;
+            fx.line("} else {");
+            fx.indent += 1;
+            fx.frames.push(vec![]);
+            let owned = self.owned_tmp(fx, idx);
+            fx.line(&format!("{dest} = slot_{k}({addr}, {owned});"));
+            self.pop_frame(fx);
+            fx.indent -= 1;
+            fx.line("}");
+            dest
+        } else {
+            let TExprKind::Builtin(Builtin::Join, args) = &idx.kind else {
+                return None;
+            };
+            let [slice, _] = args.as_slice() else {
+                return None;
+            };
+            let TExprKind::Slice(root, _, _) = &slice.kind else {
+                return None;
+            };
+            let TExprKind::Local(local) = root.kind else {
+                return None;
+            };
+            let v = fx.split_vars.get(&local)?;
+            split_prefix::join_base(idx, local, v.sep)?;
+            let off = format!("({} < 0 ? {} : {} + 1)", v.cut2, v.len, v.cut2);
+            format!("slot_span_{k}({addr}, {}, {off}, {} - {off})", v.src, v.len)
+        };
+        self.ensure(base.ty);
+        if self.lazy_done.insert(format!("slot_span_{k}")) {
+            self.helpers += &fill(
+                templates::MAP_STR_SPAN_SLOT,
+                &[("$M", &m), ("$K", &k), ("$VT", &val)],
+            );
+        }
+        Some(span)
+    }
+
     fn compound(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, op: BinOp, value: &'a TExpr) {
         if op == BinOp::Add && self.append_in_place(fx, place, value) {
             return;
@@ -2326,7 +2488,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         // observe the map, or leave before the write (e.g. a recovery that continues).
         let defer_write = contains_mutation(value) || (!is_pure(value) && self.has_map_slot(place));
         fx.borrow_keys = !place_mutates(place) && !contains_mutation(value);
-        let (pp, read) = self.place_access(fx, place, defer_write);
+        let span = if !defer_write && is_pure(value) {
+            self.split_map_span_slot(fx, place)
+        } else {
+            None
+        };
+        let (pp, read) = match span {
+            Some(slot) => (slot, None),
+            None => self.place_access(fx, place, defer_write),
+        };
         fx.borrow_keys = false;
         let old = read.map(|v| self.hold(fx, Val::b(v), place.ty));
         let p = match &old {
@@ -4197,6 +4367,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use BinOp::*;
+        if !fx.split_vars.is_empty() {
+            if let Some(v) = self.split_span_eq(fx, op, a, b) {
+                return v;
+            }
+        }
         if self.kind(a.ty) == TyKind::Str {
             if let Some(v) = self.char_binary(fx, op, a, b) {
                 return v;
