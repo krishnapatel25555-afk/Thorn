@@ -9,6 +9,7 @@
 mod folds;
 mod guarded;
 mod narrow;
+mod packed_heap;
 mod templates;
 
 use crate::ast::{BinOp, UnOp};
@@ -515,6 +516,7 @@ struct Fx<'f> {
     moving: Option<LocalId>,
     /// Locals kept as narrow tables (see `narrow.rs`).
     narrow: HashSet<LocalId>,
+    packed_heaps: HashSet<LocalId>,
     /// Lists that are only measured, so never built (see `folds.rs`): the measures each needs,
     /// the C variables holding them once its assignment has run, and the assignment being
     /// emitted (the local, and the arguments of its `filter` or `map`).
@@ -1505,6 +1507,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 .collect(),
             moving: None,
             narrow: narrow::narrow_locals(f, &self.t),
+            packed_heaps: packed_heap::locals(f, &self.t),
             folds: folds::fold_locals(f, &self.t),
             fold_vars: HashMap::new(),
             fold_sink: None,
@@ -1520,7 +1523,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             let i = i as LocalId;
             let param = f.params.iter().position(|&p| p == i);
             if param.is_none() {
-                let cty = if fx.narrow.contains(&i) {
+                let cty = if fx.packed_heaps.contains(&i) {
+                    self.emit_packed_heap(*ty);
+                    format!("Hp_{}", self.key(*ty))
+                } else if fx.narrow.contains(&i) {
                     "RtNarrow".to_string()
                 } else {
                     self.cty(*ty)
@@ -1602,6 +1608,21 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         })
     }
 
+    fn emit_packed_heap(&mut self, ty: Ty) {
+        let k = self.key(ty);
+        if !self.lazy_done.insert(format!("packed_heap_{k}")) {
+            return;
+        }
+        self.ensure(ty);
+        let e = packed_heap::pair_element(&self.t, ty).expect("private heap type");
+        let c = self.cty(ty);
+        let ec = self.cty(e);
+        let pairs = [("$L", c.as_str()), ("$K", k.as_str()), ("$E", ec.as_str())];
+        self.bodies += &fill(templates::PACKED_HEAP_STRUCT, &pairs);
+        self.protos += &fill(templates::PACKED_HEAP_PROTOS, &pairs);
+        self.helpers += &fill(templates::PACKED_HEAP_BODY, &pairs);
+    }
+
     fn release_all(&mut self, fx: &mut Fx<'a>) {
         let frames: Vec<(String, Ty)> = fx.frames.iter().flatten().cloned().collect();
         for (n, t) in frames.iter().rev() {
@@ -1610,6 +1631,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let owned = fx.owned_locals.clone();
         for l in owned {
             let ty = fx.f.locals[l as usize].1;
+            if fx.packed_heaps.contains(&l) {
+                fx.line(&format!(
+                    "hp_free_{}(&{});",
+                    self.key(ty),
+                    local_name(fx.f, l)
+                ));
+                continue;
+            }
             if fx.narrow.contains(&l) {
                 fx.line(&format!("rt_narrow_free(&{});", local_name(fx.f, l)));
                 continue;
@@ -1938,6 +1967,23 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     }
 
     fn assign(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) {
+        if let TPlaceKind::Local(l) = place.kind {
+            if fx.packed_heaps.contains(&l) {
+                let k = self.key(place.ty);
+                let dst = fx.lv(l);
+                let init = packed_heap::init(value).expect("proven heap initializer");
+                if let [e] = init {
+                    let val = self.expr(fx, e);
+                    let v = self.stable(fx, val, e.ty);
+                    let t = fx.tmp_plain(format!("Hp_{k}"));
+                    fx.line(&format!("{t} = (Hp_{k}){{0}}; hp_push_{k}(&{t}, {});", v.c));
+                    fx.line(&format!("hp_free_{k}(&{dst}); {dst} = {t};"));
+                } else {
+                    fx.line(&format!("hp_free_{k}(&{dst});"));
+                }
+                return;
+            }
+        }
         if self.narrow_assign(fx, place, value) || self.concat_in_place(fx, place, value) {
             return;
         }
@@ -3221,6 +3267,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 Val::b(self.conv_code(x.ty, e.ty, &v.c, b.as_deref(), line, "NULL"))
             }
             TExprKind::Truthy(x) => {
+                if let TExprKind::Local(l) = x.kind {
+                    if fx.packed_heaps.contains(&l) {
+                        return Val::b(format!("(hp_len_{}(&{}) != 0)", self.key(x.ty), fx.lv(l)));
+                    }
+                }
                 let v = self.expr(fx, x);
                 Val::b(match self.kind(x.ty) {
                     TyKind::Int | TyKind::Num(_) => format!("({} != 0)", v.c),
@@ -3283,6 +3334,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     .collect();
                 let call = self.call_code(*fid, &cv, &a);
                 self.call_result(fx, e.ty, call)
+            }
+            TExprKind::Builtin(Builtin::Len, args) if matches!(args[0].kind, TExprKind::Local(l) if fx.packed_heaps.contains(&l)) =>
+            {
+                let TExprKind::Local(l) = args[0].kind else {
+                    unreachable!()
+                };
+                Val::b(format!("hp_len_{}(&{})", self.key(args[0].ty), fx.lv(l)))
             }
             TExprKind::Builtin(Builtin::Len, args) if matches!(args[0].kind, TExprKind::Local(l) if fx.narrow.contains(&l)) =>
             {
@@ -5500,6 +5558,22 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let TPlaceKind::Local(l) = place.kind {
+            if fx.packed_heaps.contains(&l) {
+                let k = self.key(place.ty);
+                let dst = fx.lv(l);
+                return match b {
+                    B::HeapPush => {
+                        let mut vals = self.operands(fx, args);
+                        let v = self.take(fx, vals.pop().expect("heap argument"), args[0].ty);
+                        fx.line(&format!("hp_push_{k}(&{dst}, {v});"));
+                        Val::b("")
+                    }
+                    B::HeapPop => self.call_result(fx, ty, format!("hp_pop_{k}(&{dst}, {line})")),
+                    _ => unreachable!("private heap whitelist"),
+                };
+            }
+        }
         fx.borrow_keys = !place_mutates(place) && !args.iter().any(contains_mutation);
         let p = self.place_ptr(fx, place);
         fx.borrow_keys = false;
