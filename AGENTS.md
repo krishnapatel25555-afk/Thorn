@@ -346,6 +346,8 @@ Hold the **review checkpoint** before spec v1 is merged.
   - guarded loops that only read lists, or that hold a loop bounded at run time or a `push` (kmeans, bigint's `add`)
   - streaming `l=stdin.lines` read as a header and one loop, and narrow `[int]` lists (lru, primality, trie)
 
+  - guarded rolling sums for checked rectangular integer neighborhoods; the original walk remains for unproved shapes or ranges. On the Windows Phase 1 suite, only Life emitted different C: its large fixture took about half the time, and the all-22 elapsed-time geometric mean fell about 3%. This does not replace the published cross-language report.
+
   - four-way narrow private integer-pair heaps; the checked wide fallback rebuilds the original binary order. In two Windows comparisons, Shortest Path took about 42% less elapsed time with the same algorithm.
 
   Phase 1 suspects: character-by-character string work (05, 09), word splitting and maps (13, 15), and the heap of tuples in Dijkstra (20).
