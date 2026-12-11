@@ -182,6 +182,16 @@ static int64_t count_$K($L a, $E x) {
 }
 ";
 
+/// Compare a list with its own reverse without building a second list.
+pub const LIST_EQ_REV: &str = "\
+static bool eq_rev_$K($L a) {
+    int64_t n = len_$K(a);
+    for (int64_t i = 0; i < n / 2; i++)
+        if (!eq_$EK(a->data[i], a->data[n - 1 - i])) return false;
+    return true;
+}
+";
+
 pub const LIST_HASH: &str = "\
 static uint64_t hash_$K($L a) {
     uint64_t h = 0x6a09e667f3bcc908ULL;

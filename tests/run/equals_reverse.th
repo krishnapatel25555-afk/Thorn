@@ -1,0 +1,62 @@
+# Same-local integer lists: empty, singleton, even/odd, inner and outer mismatches.
+ints=[4]
+empty=ints[:0]
+even=[1,2,2,1]
+odd=[1,2,8,2,1]
+inner=[1,2,3,1]
+nearcenter=[1,2,8,3,1]
+rim=[7,2,2,1]
+print(empty==empty.rev,ints==ints.rev,even==even.rev,odd==odd.rev)
+print(inner==inner.rev,nearcenter==nearcenter.rev,rim==rim.rev)
+print(even==even.rev?"even yes":"even no",inner==inner.rev?"inner yes":"inner no")
+
+# Strings compare full byte spans, not prefixes ending at embedded zero.
+yes=["a\x00"+"x","τî½","a"+"\x00x"]
+no=["a\x00x","τî½","a\x00y"]
+flags=[true,false,true]
+unpaired=[true,false]
+print(yes==yes.rev,no==no.rev,flags==flags.rev,unpaired==unpaired.rev)
+print(yes==yes.rev?"str yes":"str no",no==no.rev?"NUL yes":"NUL no",flags==flags.rev?"bool yes":"bool no",unpaired==unpaired.rev?"pair yes":"pair no")
+
+# Reflection must not mutate the list or change behavior for aliases.
+list=[1,2,1]
+alias=list
+before=list==list.rev
+list[0]=8
+print(before,list==list.rev,alias==alias.rev,list,alias)
+probe=[1,2,1]
+print(probe==probe.rev,probe.pop(0),probe)
+print(probe==probe.rev&&probe.pop(0)==2,probe)
+
+# Indexed assignment evaluates its RHS before evaluating the mutating target.
+xs=[1,0,1]
+bits=[true,true]
+bits[xs.pop]=xs==xs.rev
+print(bits,xs)
+
+# Range bounds are evaluated left to right, before the end mutates xs.
+xs=[3,0,3]
+for i in range(xs==xs.rev?0:2,xs.pop):print(i)
+print(xs,xs==xs.rev)
+
+# Distinct locals and effectful temporaries still evaluate themselves left to right.
+left=[1,2]
+right=[2,1]
+print(left==right.rev,right==left.rev,left.rev==left,left!=left.rev)
+pick(n,xs)=
+ print(n)
+ xs
+print(odd==odd.rev?pick(3,[1]):pick(4,[2]))
+print(pick(1,[1,2])==pick(2,[2,1]).rev)
+queue=[[1,2],[2,1],[9]]
+print(queue.pop(0)==queue.pop(0).rev,queue)
+
+# Non-reflexive scalar values must not take the symmetry shortcut.
+nan=float("nan")
+single=[nan]
+center=[1.0,nan,1.0]
+print(single==single,single==single.rev,center==center.rev)
+same=[single]
+distinct=[[nan],[nan]]
+print(same==same.rev,distinct==distinct.rev)
+print(single==single.rev?"NaN yes":"NaN no",same==same.rev?"nested yes":"nested no",distinct==distinct.rev?"distinct yes":"distinct no")
