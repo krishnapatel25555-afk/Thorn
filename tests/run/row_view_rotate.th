@@ -1,0 +1,19 @@
+walk(a)=
+ o=[]
+ while a:
+  o+=a[0]
+  a=a[1:].transpose.rev
+ o
+print(walk([[1,2,3],[4,5,6]]))
+print(walk([[1,2,3],[4,5]]))
+print(walk([[1],[2],[3]]))
+empty=[0][:0]
+print(walk([empty,empty]))
+print(walk([["a","é"],["b","c"]]))
+g=[[1,2],[3,4]]
+seed=g[0]
+orig=g
+while g:
+ seed+=g[0]
+ g=g[1:].transpose.rev
+print(orig,seed,g)
