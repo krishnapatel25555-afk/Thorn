@@ -10,6 +10,7 @@ mod folds;
 mod guarded;
 mod narrow;
 mod packed_heap;
+mod split_prefix;
 mod templates;
 
 use crate::ast::{BinOp, UnOp};
@@ -492,6 +493,17 @@ struct FoldVars {
     bad_el: String,
 }
 
+struct SplitVars {
+    src: String,
+    bytes: String,
+    len: String,
+    cut1: String,
+    cut2: String,
+    first: String,
+    second: String,
+    sep: u8,
+}
+
 struct Fx<'f> {
     versioned: bool,
     /// Lists that the guarded version of a loop indexes without checks (see `guarded.rs`).
@@ -533,6 +545,7 @@ struct Fx<'f> {
     /// `print(xs.join(sep))`: the arguments of that `join` call, which prints its pieces instead
     /// of building the string.
     print_join: Option<usize>,
+    split_vars: HashMap<LocalId, SplitVars>,
     /// Keys of the place being walked that are plain locals may be read where they are, without
     /// a held copy: nothing evaluated before the place is used can change a variable.
     borrow_keys: bool,
@@ -1515,6 +1528,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             char_locals: char_locals(f),
             top_k: None,
             print_join: None,
+            split_vars: HashMap::new(),
             borrow_keys: false,
             switches: Vec::new(),
             labels: 0,
@@ -1670,8 +1684,100 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 i += n;
                 continue;
             }
+            if let Some(n) = self.emit_split_prefix(fx, &ss[i..]) {
+                i += n;
+                continue;
+            }
             self.stmt(fx, &ss[i]);
             i += 1;
+        }
+    }
+
+    /// Read the two fixed fields and own the original source until the last suffix use.
+    /// The scanner has proved that there is no remaining consumer of the list itself.
+    fn emit_split_prefix(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) -> Option<usize> {
+        let p = split_prefix::scan(&self.t, fx.f, ss)?;
+        fx.frames.push(vec![]);
+        let src = self.held_expr(fx, p.src).c;
+        let bytes = fx.tmp_plain("const char *".into());
+        let len = fx.tmp_plain("int64_t".into());
+        let cut1 = fx.tmp_plain("int64_t".into());
+        let cut2 = fx.tmp_plain("int64_t".into());
+        let sep = p.sep;
+        fx.line("/* one-byte split prefix */");
+        fx.line(&format!(
+            "{bytes} = str_ptr({src}); {len} = str_bytes({src});"
+        ));
+        fx.line(&format!(
+            "{cut1} = {len} ? rt_find_byte({bytes}, 0, {len}, (char){sep}) : -1;"
+        ));
+        fx.line(&format!("{cut2} = {cut1} < 0 || {cut1} + 1 == {len} ? -1 : rt_find_byte({bytes}, {cut1} + 1, {len}, (char){sep});"));
+        let first = self
+            .new_owned(
+                fx,
+                Ty::STR,
+                &format!("rt_piece({src}, {bytes}, {cut1} < 0 ? {len} : {cut1})"),
+            )
+            .c;
+        let second = self.new_owned(fx, Ty::STR, &format!("{cut1} < 0 ? NULL : rt_piece({src}, {bytes} + {cut1} + 1, ({cut2} < 0 ? {len} : {cut2}) - ({cut1} + 1))")).c;
+        let prev = fx.split_vars.insert(
+            p.local,
+            SplitVars {
+                src,
+                bytes,
+                len,
+                cut1,
+                cut2,
+                first,
+                second,
+                sep,
+            },
+        );
+        debug_assert!(prev.is_none());
+        self.stmts(fx, &ss[1..p.count]);
+        fx.split_vars.remove(&p.local);
+        self.pop_frame(fx);
+        Some(p.count)
+    }
+
+    fn split_prefix_read(&mut self, fx: &mut Fx<'a>, e: &'a TExpr, line: usize) -> Option<Val> {
+        match &e.kind {
+            TExprKind::Index(base, idx) => {
+                let (TExprKind::Local(local), TExprKind::Int(i @ (0 | 1))) =
+                    (&base.kind, &idx.kind)
+                else {
+                    return None;
+                };
+                let v = fx.split_vars.get(local)?;
+                if *i == 0 {
+                    return Some(Val::b(v.first.clone()));
+                }
+                let cut1 = v.cut1.clone();
+                let second = v.second.clone();
+                fx.line(&format!(
+                    "if ({cut1} < 0) (void)rt_index(INT64_C(1), INT64_C(1), {line});"
+                ));
+                Some(Val::b(second))
+            }
+            TExprKind::Builtin(Builtin::Join, args) => {
+                let [slice, _] = args.as_slice() else {
+                    return None;
+                };
+                let TExprKind::Slice(base, _, _) = &slice.kind else {
+                    return None;
+                };
+                let TExprKind::Local(local) = base.kind else {
+                    return None;
+                };
+                let v = fx.split_vars.get(&local)?;
+                split_prefix::join_base(e, local, v.sep)?;
+                let code = format!(
+                    "{} < 0 ? NULL : rt_piece({}, {} + {} + 1, {} - ({} + 1))",
+                    v.cut2, v.src, v.bytes, v.cut2, v.len, v.cut2
+                );
+                Some(self.new_owned(fx, Ty::STR, &code))
+            }
+            _ => None,
         }
     }
 
@@ -3112,6 +3218,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     fn expr(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
         let line = self.line(e.span);
+        if !fx.split_vars.is_empty() {
+            if let Some(v) = self.split_prefix_read(fx, e, line) {
+                return v;
+            }
+        }
         match &e.kind {
             TExprKind::Int(n) => Val::b(self.int_lit(*n, e.ty)),
             TExprKind::Float(f) => Val::b(c_float(*f)),
