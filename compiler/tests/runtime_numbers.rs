@@ -16,5 +16,5 @@ int main(void) {
 "#
     );
     let exe = build_cached(c, &CCompiler::find().unwrap(), "-O2").unwrap();
-    assert!(Command::new(exe).status().unwrap().success());
+    assert!(Command::new(&exe).status().unwrap().success());
 }

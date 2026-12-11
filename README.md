@@ -22,7 +22,7 @@ cargo run --release -- build examples/squares.th
 
 The last command creates a standalone executable beside the source (`squares.exe` on Windows).
 
-The specification describes Thorn v1, which adds errors as values, `&` parameters, fixed-width numbers, function types and modules. Until v1 is the default, compile with `--v1` (`cargo run --release -- run --v1 prog.th`). [Moving a program from v0](docs/migration-v1.md) lists the few v0 programs it rejects and how to fix them. No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler, or `THORN_CACHE` to change the local build-cache location.
+The specification describes Thorn v1, which adds errors as values, `&` parameters, fixed-width numbers, function types and modules. Until v1 is the default, compile with `--v1` (`cargo run --release -- run --v1 prog.th`). [Moving a program from v0](docs/migration-v1.md) lists the few v0 programs it rejects and how to fix them. No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler. On Unix, `THORN_CACHE` selects the parent of a private per-user build cache (an empty value uses the default). On Windows, each native build uses a private temporary workspace instead of reusing executables from disk.
 
 For editor or build-tool integration, use:
 

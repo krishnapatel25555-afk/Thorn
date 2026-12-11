@@ -375,4 +375,4 @@ python bench/compare.py --rc-variants              # plain, atomic and Lean-styl
 python eval/phase3/summarize.py                    # the Phase 3 pilot's tables
 ```
 
-Thorn needs a C compiler: `clang` or `gcc` on PATH, or `python -m ziglang cc` from the benchmark requirements. `THORN_CC` picks one explicitly, and `THORN_CACHE` moves the build cache.
+Thorn needs a C compiler: `clang` or `gcc` on PATH, or `python -m ziglang cc` from the benchmark requirements. `THORN_CC` picks one explicitly, and on Unix `THORN_CACHE` selects the parent of the private build cache. Windows builds use private temporary workspaces.
