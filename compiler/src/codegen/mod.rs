@@ -568,7 +568,8 @@ struct Fx<'f> {
     /// a held copy: nothing evaluated before the place is used can change a variable.
     borrow_keys: bool,
     stencil_fallback: bool,
-    filtered_equality: Option<(&'f TExpr, String)>,
+    /// Precomputed filtered equality results remain visible across nested statement emission.
+    filtered_equality: Vec<(&'f TExpr, String)>,
     /// Open `switch` statements of integer matches: the loop depth each was opened at, the label
     /// a `break` of that loop jumps to (a C `break` would only leave the switch), and whether one
     /// did.
@@ -1552,7 +1553,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             split_vars: HashMap::new(),
             borrow_keys: false,
             stencil_fallback: false,
-            filtered_equality: None,
+            filtered_equality: vec![],
             switches: Vec::new(),
             labels: 0,
         };
@@ -1753,9 +1754,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         fx.line(&format!("release_{k}({list}); {list} = NULL;"));
         fx.indent -= 1;
         fx.line("}");
-        let old = fx.filtered_equality.replace((p.equality, result));
+        fx.filtered_equality.push((p.equality, result));
         self.stmt(fx, &ss[1]);
-        fx.filtered_equality = old;
+        fx.filtered_equality.pop();
         Some(())
     }
 
@@ -3670,10 +3671,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     }
 
     fn expr(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
-        if let Some((target, value)) = &fx.filtered_equality {
-            if std::ptr::eq(*target, e) {
-                return Val::b(value.clone());
-            }
+        if let Some(v) = fx.filtered_equality(e) {
+            return v;
         }
         let line = self.line(e.span);
         if !fx.split_vars.is_empty() {
@@ -4456,10 +4455,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     /// Recognize an immediately consumed `xs == xs.rev` with reflexive element equality.
     fn eq_rev_condition(&mut self, fx: &Fx<'a>, cond: &TExpr) -> Option<Val> {
-        if let Some((target, value)) = &fx.filtered_equality {
-            if std::ptr::eq(*target, cond) {
-                return Some(Val::b(value.clone()));
-            }
+        if let Some(v) = fx.filtered_equality(cond) {
+            return Some(v);
         }
         let TExprKind::Binary(BinOp::Eq, a, b) = &cond.kind else {
             return None;
@@ -6256,6 +6253,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 }
 
 impl Fx<'_> {
+    fn filtered_equality(&self, e: &TExpr) -> Option<Val> {
+        self.filtered_equality
+            .iter()
+            .rev()
+            .find(|(target, _)| std::ptr::eq(*target, e))
+            .map(|(_, value)| Val::b(value.clone()))
+    }
+
     /// A local's value as a C lvalue (`&` parameters are pointers).
     fn lv(&self, l: LocalId) -> String {
         if self.inout.contains(&l) {
