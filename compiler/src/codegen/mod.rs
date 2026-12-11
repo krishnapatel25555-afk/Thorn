@@ -7,6 +7,7 @@
 //! released on every exit path, so no path leaks or double-frees.
 
 mod contraction;
+mod filtered_mirror;
 mod folds;
 mod guarded;
 mod narrow;
@@ -567,6 +568,7 @@ struct Fx<'f> {
     /// a held copy: nothing evaluated before the place is used can change a variable.
     borrow_keys: bool,
     stencil_fallback: bool,
+    filtered_equality: Option<(&'f TExpr, String)>,
     /// Open `switch` statements of integer matches: the loop depth each was opened at, the label
     /// a `break` of that loop jumps to (a C `break` would only leave the switch), and whether one
     /// did.
@@ -1550,6 +1552,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             split_vars: HashMap::new(),
             borrow_keys: false,
             stencil_fallback: false,
+            filtered_equality: None,
             switches: Vec::new(),
             labels: 0,
         };
@@ -1708,9 +1711,52 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 i += n;
                 continue;
             }
+            if self.emit_filtered_mirror(fx, &ss[i..]).is_some() {
+                i += 2;
+                continue;
+            }
             self.stmt(fx, &ss[i]);
             i += 1;
         }
+    }
+
+    /// An adjacent exact reverse equality is the only observer of the normalized list.
+    fn emit_filtered_mirror(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) -> Option<()> {
+        let p = filtered_mirror::scan(&self.t, fx.f, self.fns, ss)?;
+        if fx.char_locals.contains(&p.source) {
+            return None;
+        }
+        let fold = if p.fold_case { "folded" } else { "exact" };
+        let name = format!("filtered_mirror_{}_{}", p.predicate, fold);
+        if self.lazy_done.insert(name.clone()) {
+            self.helpers += &filtered_mirror::SCALAR
+                .replace("$NAME", &name)
+                .replace("$PRED", p.predicate)
+                .replace("$LEFT", if p.fold_case { "a | 32u" } else { "a" })
+                .replace("$RIGHT", if p.fold_case { "b | 32u" } else { "b" });
+        }
+        let result = fx.tmp_plain("bool".into());
+        let src = fx.lv(p.source);
+        let list = fx.lv(p.list);
+        let k = self.key(p.list_ty);
+        self.ensure_eq_rev(p.list_ty);
+        fx.line("/* closed filtered mirrored equality */");
+        fx.line(&format!("if (str_is_ascii({src})) {{"));
+        fx.indent += 1;
+        fx.line(&format!("{result} = {name}({src});"));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        self.stmt(fx, &ss[0]);
+        fx.line(&format!("{result} = eq_rev_{k}({list});"));
+        // There is no further observer of the materialized list, including later iterations.
+        fx.line(&format!("release_{k}({list}); {list} = NULL;"));
+        fx.indent -= 1;
+        fx.line("}");
+        let old = fx.filtered_equality.replace((p.equality, result));
+        self.stmt(fx, &ss[1]);
+        fx.filtered_equality = old;
+        Some(())
     }
 
     /// Read the two fixed fields and own the original source until the last suffix use.
@@ -3624,6 +3670,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     }
 
     fn expr(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Val {
+        if let Some((target, value)) = &fx.filtered_equality {
+            if std::ptr::eq(*target, e) {
+                return Val::b(value.clone());
+            }
+        }
         let line = self.line(e.span);
         if !fx.split_vars.is_empty() {
             if let Some(v) = self.split_prefix_read(fx, e, line) {
@@ -4405,6 +4456,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     /// Recognize an immediately consumed `xs == xs.rev` with reflexive element equality.
     fn eq_rev_condition(&mut self, fx: &Fx<'a>, cond: &TExpr) -> Option<Val> {
+        if let Some((target, value)) = &fx.filtered_equality {
+            if std::ptr::eq(*target, cond) {
+                return Some(Val::b(value.clone()));
+            }
+        }
         let TExprKind::Binary(BinOp::Eq, a, b) = &cond.kind else {
             return None;
         };
