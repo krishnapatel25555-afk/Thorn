@@ -1,0 +1,15 @@
+# Same shrinking boundaries and flat token indexing as the Rust solution.
+t=stdin.split
+rows=int(t[0]);cols=int(t[1])
+a=t[2:]
+o=[]
+top=0;bottom=rows;left=0;right=cols
+while top<bottom&&left<right:
+ for c in range(left,right):o.push(a[top*cols+c])
+ for r in range(top+1,bottom):o.push(a[r*cols+right-1])
+ if bottom-top>1:
+  for c in range(right-2,left-1,-1):o.push(a[(bottom-1)*cols+c])
+ if right-left>1:
+  for r in range(bottom-2,top,-1):o.push(a[r*cols+left])
+ top+=1;bottom-=1;left+=1;right-=1
+print(o.join(" "))

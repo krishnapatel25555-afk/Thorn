@@ -64,8 +64,10 @@ own file and line).
 
 - **Inference crosses module boundaries.** A module's record whose fields its own functions never
   pin down (`type Acc(xs,_secret)` filled only by the main file) needs field types written, or the
-  module fails to compile. A function no program calls is never checked, so a module cannot be
-  checked on its own (`f(s):int!str=Err(5)` passes until something calls `f`).
+  module fails to compile. Ordinary compilation still checks functions on demand. Phase 4 added
+  [`check --v1 --library`](../../README.md#checking-library-exports) for public functions with
+  declared parameter types. A generic such as `f(s):int!str=Err(5)` still needs a call to decide
+  the type of `s`. The check lists it as generic.
 - **Privacy covers functions and values, not record fields:** `a._secret`
   is readable and writable from the main file. Types and variants cannot be private, since they must
   start with an uppercase letter.

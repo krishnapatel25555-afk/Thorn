@@ -89,6 +89,24 @@ fn json_string(out: &mut String, value: &str) {
     out.push('"');
 }
 
+/// Only a successful --library check makes a coverage claim.
+pub fn render_library_json(report: &crate::check::LibraryReport) -> String {
+    fn names(out: &mut String, items: &[String]) {
+        for (i, item) in items.iter().enumerate() {
+            if i != 0 {
+                out.push(',');
+            }
+            json_string(out, item);
+        }
+    }
+    let mut out = String::from(r#"{"version":1,"diagnostics":[],"library":{"checked":["#);
+    names(&mut out, &report.checked);
+    out.push_str(r#"],"generic":["#);
+    names(&mut out, &report.generic);
+    out.push_str("]}}");
+    out
+}
+
 type Position = (usize, usize);
 
 fn check_json(

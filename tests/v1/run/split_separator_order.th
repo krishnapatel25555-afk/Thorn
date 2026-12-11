@@ -1,0 +1,8 @@
+sep(&s)=
+ s="c d"
+ " "
+demo()=
+ s="a b"
+ x,y=s.split(sep(&s))
+ print(x,y,s)
+demo()

@@ -116,8 +116,9 @@ the ambiguity and shows both spellings instead of silently changing the meaning.
 Constrained generic code works today without interfaces, within a whole program. An unannotated
 parameter is generic, every instantiation is type-checked, and an operation that a type lacks is an
 error at the call that needs it, as with C++ templates or Zig's `comptime`. The other side of this:
-a function that nothing calls is never checked (`f(s):int!str=Err(5)` passes), so a library cannot
-be checked on its own. Dynamic dispatch has two forms: an enum for a
+a generic function that nothing calls is never checked (`f(s):int!str=Err(5)` passes).
+The [Phase 4 library check](../../README.md#checking-library-exports) covers public functions
+with declared parameter types and reports generics separately. Dynamic dispatch has two forms: an enum for a
 closed set of cases, and records of function values for an open one. Interfaces (traits, protocols)
 would add spec tokens for three things not needed yet: errors reported at the definition instead of
 the use, separate compilation of generic code, and collections of different types behind one

@@ -1,0 +1,14 @@
+# Keep each message intact. Count levels and hours in fixed lists.
+levels=["ERROR","WARN","INFO","DEBUG"]
+c=[0]*4;h=[0]*24;e={}
+for l in stdin.lines:
+ rest=l[20:]
+ i=rest.find(" ")
+ k=levels.find(rest[:i])
+ c[k]+=1
+ h[int(l[11:13])]+=1
+ if k==0:e[rest[i+1:]]+=1
+for i,x in levels.enumerate:print(x,c[i])
+b=h.find(h.max)
+print("busiest","{b:02}",h[b])
+for m,n in e.items.sort{(-_[1],_[0])}[:3]:print(n,m)
