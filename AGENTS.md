@@ -344,6 +344,8 @@ Hold the **review checkpoint** before spec v1 is merged.
   - guarded loops that only read lists, or that hold a loop bounded at run time or a `push` (kmeans, bigint's `add`)
   - streaming `l=stdin.lines` read as a header and one loop, and narrow `[int]` lists (lru, primality, trie)
 
+  - guarded rolling sums for checked rectangular integer neighborhoods; the original walk remains for unproved shapes or ranges. On the Windows Phase 1 suite, only Life emitted different C: its large fixture took about half the time, and the all-22 elapsed-time geometric mean fell about 3%. This does not replace the published cross-language report.
+
   Phase 1 suspects: character-by-character string work (05, 09), word splitting and maps (13, 15), and the heap of tuples in Dijkstra (20).
 - [ ] **Report** speed, memory and compile time against the Phase 1 numbers, on one idle machine. Speed and memory against main, C++ and Rust on one machine: [phase4-cpp-parity.md](bench/report/phase4-cpp-parity.md); against Rust on 28 tasks, with build times: [phase4-rust-parity.md](bench/report/phase4-rust-parity.md); build times on 38 tasks: [phase4-build-time.md](bench/report/phase4-build-time.md); run time on 38 tasks, after the fourth pass: [phase4-run-time.md](bench/report/phase4-run-time.md). The Phase 1 timings came from another machine, so they are not compared.
 

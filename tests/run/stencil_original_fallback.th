@@ -1,0 +1,12 @@
+around(g,r,c)=
+ n=0
+ for i in range(r-2,r+3):
+  for j in range(c-1,c+2):
+   if i>=0&&j>=0&&i<g.len&&j<g[0].len:n+=g[i][j]
+ n>=2&&n<7?1:0
+step(g)=range(g.len).map{r->range(g[0].len).map{c->around(g,r,c)}}
+hi=9223372036854775807
+lo=-9223372036854775807-1
+print(step([[2,-1],[4,0,99],[-6,1,100],[2,3,101]]))
+print(step([[lo,hi]]))
+print(step([[hi,-hi,3]]))
