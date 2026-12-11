@@ -1810,19 +1810,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             TStmt::Compound(place, op, value) => self.compound(fx, place, *op, value),
             TStmt::If(arms, els) => self.if_stmt(fx, arms, els.as_ref(), None),
             TStmt::While(cond, body) => {
-                fx.line("for (;;) {");
-                fx.indent += 1;
-                fx.frames.push(vec![]);
-                let c = self.expr(fx, cond);
-                let cv = fx.tmp_plain("bool".into());
-                fx.line(&format!("{cv} = {};", c.c));
-                self.pop_frame(fx);
-                fx.line(&format!("if (!{cv}) break;"));
-                fx.loops.push(fx.frames.len());
-                self.stmts(fx, &body.stmts);
-                fx.loops.pop();
-                fx.indent -= 1;
-                fx.line("}");
+                if !self.rect_view_while(fx, cond, body) {
+                    self.plain_while(fx, cond, body);
+                }
             }
             TStmt::For(header, body) => self.for_stmt(fx, header, body),
             TStmt::Match(scrut, arms) => {
@@ -1879,6 +1869,135 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             }
         }
         self.pop_frame(fx);
+    }
+
+    fn plain_while(&mut self, fx: &mut Fx<'a>, cond: &'a TExpr, body: &'a TBlock) {
+        fx.line("for (;;) {");
+        fx.indent += 1;
+        fx.frames.push(vec![]);
+        let c = self.expr(fx, cond);
+        let cv = fx.tmp_plain("bool".into());
+        fx.line(&format!("{cv} = {};", c.c));
+        self.pop_frame(fx);
+        fx.line(&format!("if (!{cv}) break;"));
+        fx.loops.push(fx.frames.len());
+        self.stmts(fx, &body.stmts);
+        fx.loops.pop();
+        fx.indent -= 1;
+        fx.line("}");
+    }
+
+    /// Keep rectangular backing for a loop that drains its first row and rotates the rest.
+    /// Its two statements cannot expose a temporary row or observe intermediate lists.
+    fn rect_view_while(&mut self, fx: &mut Fx<'a>, cond: &'a TExpr, body: &'a TBlock) -> bool {
+        let TExprKind::Truthy(matrix) = &cond.kind else {
+            return false;
+        };
+        let TExprKind::Local(root) = matrix.kind else {
+            return false;
+        };
+        let TyKind::List(row) = self.kind(matrix.ty) else {
+            return false;
+        };
+        let TyKind::List(elem) = self.kind(row) else {
+            return false;
+        };
+        let [TStmt::Compound(out, BinOp::Add, value), TStmt::Assign(dst, next)] =
+            body.stmts.as_slice()
+        else {
+            return false;
+        };
+        let TPlaceKind::Local(result) = out.kind else {
+            return false;
+        };
+        let TExprKind::Index(base, index) = &value.kind else {
+            return false;
+        };
+        let TExprKind::Builtin(Builtin::Rev, args) = &next.kind else {
+            return false;
+        };
+        let [transposed] = args.as_slice() else {
+            return false;
+        };
+        let TExprKind::Builtin(Builtin::Transpose, args) = &transposed.kind else {
+            return false;
+        };
+        let [sliced] = args.as_slice() else {
+            return false;
+        };
+        let TExprKind::Slice(source, Some(lo), None) = &sliced.kind else {
+            return false;
+        };
+        if body.value.is_some()
+            || root == result
+            || self.t.shallow(out.ty) != self.t.shallow(row)
+            || self.t.shallow(value.ty) != self.t.shallow(row)
+            || fx.inout.contains(&root)
+            || fx.inout.contains(&result)
+            || !fx.owned_locals.contains(&root)
+            || !fx.owned_locals.contains(&result)
+            || fx.narrow.contains(&result)
+            || fx.folds.contains_key(&result)
+            || !matches!(base.kind, TExprKind::Local(l) if l == root)
+            || !matches!(source.kind, TExprKind::Local(l) if l == root)
+            || !matches!(dst.kind, TPlaceKind::Local(l) if l == root)
+            || !matches!(index.kind, TExprKind::Int(0))
+            || !matches!(lo.kind, TExprKind::Int(1))
+        {
+            return false;
+        }
+
+        let g = fx.lv(root);
+        let o = fx.lv(result);
+        let gk = self.key(matrix.ty);
+        let rk = self.key(row);
+        let ek = self.key(elem);
+        let row_c = self.cty(row);
+        fx.line("{");
+        fx.indent += 1;
+        fx.line(&format!("int64_t rv_rows = len_{gk}({g});"));
+        fx.line(&format!(
+            "int64_t rv_cols = rv_rows ? len_{rk}({g}->data[0]) : 0;"
+        ));
+        fx.line("bool rv_rect = rv_rows != 0;");
+        fx.line("#ifdef THORN_NO_RECT_VIEW");
+        fx.line("rv_rect = false;");
+        fx.line("#endif");
+        fx.line(&format!("for (int64_t r = 1; rv_rect && r < rv_rows; ++r) rv_rect = len_{rk}({g}->data[r]) == rv_cols;"));
+        fx.line("if (rv_rect) {");
+        fx.indent += 1;
+        // The axes are signed unit vectors pointing along different backing dimensions.
+        // Each index and updated origin denotes a cell in the original rectangular backing.
+        fx.line("int64_t rv_y = 0, rv_x = 0, rv_rr = 1, rv_rc = 0, rv_cr = 0, rv_cc = 1;");
+        fx.line("while (rv_rows && rv_cols) {");
+        fx.indent += 1;
+        fx.line(&format!(
+            "{row_c} rv_dst = unique_{rk}(&{o}, rt_len_add(len_{rk}({o}), rv_cols));"
+        ));
+        fx.line("for (int64_t j = 0; j < rv_cols; ++j) {");
+        fx.indent += 1;
+        fx.line(&format!("rv_dst->data[rv_dst->len++] = retain_{ek}({g}->data[rv_y+j*rv_cr]->data[rv_x+j*rv_cc]);"));
+        fx.indent -= 1;
+        fx.line("}");
+        fx.line("if (rv_rows <= 1) break;");
+        fx.line("rv_y += rv_rr + (rv_cols-1)*rv_cr; rv_x += rv_rc + (rv_cols-1)*rv_cc;");
+        fx.line("int64_t old_rows = rv_rows; rv_rows = rv_cols; rv_cols = old_rows-1;");
+        fx.line("int64_t old_rr = rv_rr, old_rc = rv_rc;");
+        fx.line("rv_rr = -rv_cr; rv_rc = -rv_cc; rv_cr = old_rr; rv_cc = old_rc;");
+        fx.indent -= 1;
+        fx.line("}");
+        // The source loop ends with the outer list empty. The ordinary local owns the
+        // backing until now; the destination retained every appended element.
+        fx.line(&format!("release_{gk}({g}); {g} = NULL;"));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        self.plain_while(fx, cond, body);
+        fx.indent -= 1;
+        fx.line("}");
+        fx.indent -= 1;
+        fx.line("}");
+        true
     }
 
     /// The C name of a narrow table that `p` indexes (`l[i]`), if it is one.

@@ -44,7 +44,7 @@ static void release_$K($L l) {
     }
 }
 static inline int64_t len_$K($L l) { return l ? l->len : 0; }
-static inline $E get_$K($L l, int64_t i, int line) { return l->data[rt_index(i, len_$K(l), line)]; }
+static inline $E get_$K($L l, int64_t i, int line) { i = rt_index(i, len_$K(l), line); return l->data[i]; }
 static $L unique_$K($L *p, int64_t need) {
     $L l = *p;
     int64_t n = len_$K(l);
