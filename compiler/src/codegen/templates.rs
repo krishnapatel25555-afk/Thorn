@@ -814,3 +814,22 @@ static inline $VT *slot_span_$K($M *p, Str src, int64_t off, int64_t n) {
     return out;
 }
 "#;
+
+/// Magnitude of every value in a rectangular prefix, or UINT64_MAX for missing cells.
+/// 2^63 (the magnitude of INT64_MIN) fits uint64_t and is distinct from the sentinel.
+pub const CONTRACTION_BOUND: &str = "
+static uint64_t $F($L matrix, int64_t rows, int64_t cols) {
+    if (!matrix || matrix->len < rows) return UINT64_MAX;
+    uint64_t max = 0;
+    for (int64_t i = 0; i < rows; i++) {
+        if (!matrix->data[i] || matrix->data[i]->len < cols) return UINT64_MAX;
+        const int64_t *row = matrix->data[i]->data;
+        for (int64_t j = 0; j < cols; j++) {
+            int64_t v = row[j];
+            uint64_t mag = v < 0 ? -(uint64_t)v : (uint64_t)v;
+            if (mag > max) max = mag;
+        }
+    }
+    return max;
+}
+";

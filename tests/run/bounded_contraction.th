@@ -1,0 +1,24 @@
+# Rectangular products with signed inputs, an unused column, and safe checked fallbacks.
+product(left,right,rows,common,cols)=
+ out=[]
+ for u in range(rows):
+  acc=cols*[0]
+  for v in range(common):
+   coeff=left[u][v]
+   items=right[v]
+   for w in range(0,cols,1):acc[w]+=coeff*items[w]
+  out.push(acc)
+ out
+right=[[3]*16+[9223372036854775807],[-4]*16]
+result=product([[5,-2,9223372036854775807]]*17,right,17,2,16)
+print(result.len,result[0].len,result[16][15],right[0][-1])
+# INT64_MIN has an unsigned magnitude and can multiply zero without overflow.
+lo=-9223372036854775807-1
+zero=product([[lo]]*16,[[0]*16],16,1,16)
+print(zero[15][15])
+# The proof cannot establish a bound; keep the original checked order and values.
+hi=9223372036854775807
+prefix=product([[1,1,1]]*16,[[-hi]*16,[hi]*16,[hi]*16],16,3,16)
+print(prefix[15][15])
+print(product([[2,3]],[[5,7,1],[11,13,0]],1,2,3))
+print(product([[0]],[[0]],0,1,1),product([[0]],[[0]],1,0,2))
