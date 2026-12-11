@@ -6,6 +6,7 @@
 //! into a slot). Temporaries are declared at the top of the function, zeroed after release, and
 //! released on every exit path, so no path leaks or double-frees.
 
+mod contraction;
 mod folds;
 mod guarded;
 mod narrow;
@@ -510,7 +511,17 @@ struct SplitVars {
     sep: u8,
 }
 
+struct Contraction<'f> {
+    header: &'f TFor,
+    ready: String,
+    column: LocalId,
+    dest: LocalId,
+    scalar: LocalId,
+    source: LocalId,
+}
+
 struct Fx<'f> {
+    contraction: Option<Contraction<'f>>,
     versioned: bool,
     /// Lists that the guarded version of a loop indexes without checks (see `guarded.rs`).
     guarded: Vec<LocalId>,
@@ -1506,6 +1517,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let f = &self.fns[fid];
         // the base frame holds temporaries of the function's final value expression
         let mut fx = Fx {
+            contraction: None,
             versioned: false,
             guarded: vec![],
             carried: vec![],
@@ -2886,6 +2898,107 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     }
 
     fn for_stmt(&mut self, fx: &mut Fx<'a>, header: &'a TFor, body: &'a TBlock) {
+        if let Some(run) = &fx.contraction {
+            if std::ptr::eq(run.header, header) {
+                let TFor::Range { end, .. } = header else {
+                    unreachable!()
+                };
+                let (ready, col, dest, scalar, source) = (
+                    run.ready.clone(),
+                    fx.lv(run.column),
+                    fx.lv(run.dest),
+                    fx.lv(run.scalar),
+                    fx.lv(run.source),
+                );
+                let end = self.expr(fx, end).c;
+                let j = fx.tmp_plain("int64_t".into());
+                // The caller's bounds check proved all indexes and every signed prefix sum
+                // fit. The fresh row has not escaped; only it is written inside this loop.
+                fx.line(&format!(
+                    "/* bounded integer contraction */ if ({ready}) {{"
+                ));
+                fx.indent += 1;
+                fx.line(&format!("int64_t *restrict dst = {dest}->data;"));
+                fx.line(&format!("const int64_t *src = {source}->data;"));
+                fx.line(&format!(
+                    "for ({j} = 0; {j} < {end}; ++{j}) dst[{j}] += {scalar} * src[{j}];"
+                ));
+                // Keep the Thorn binder's value; the checked loop leaves its last actual index.
+                fx.line(&format!("{col} = {end} - 1;"));
+                fx.indent -= 1;
+                fx.line("} else {");
+                fx.indent += 1;
+                self.for_stmt_stock(fx, header, body);
+                fx.indent -= 1;
+                fx.line("}");
+                return;
+            }
+        } else if !fx.versioned && fx.inout.is_empty() {
+            if let Some(p) = contraction::prove(&self.t, header, body)
+                .filter(|p| !fx.narrow.contains(&p.dest) && !fx.narrow.contains(&p.source))
+            {
+                let ready = self.contraction_test(fx, &p);
+                fx.contraction = Some(Contraction {
+                    header: p.loop_,
+                    ready,
+                    column: p.column,
+                    dest: p.dest,
+                    scalar: p.scalar,
+                    source: p.source,
+                });
+                self.for_stmt_stock(fx, header, body);
+                fx.contraction = None;
+                return;
+            }
+        }
+        self.for_stmt_stock(fx, header, body);
+    }
+
+    /// Check before the outer loop, not between output writes, with a pure input scan. Comparing
+    /// with two divisions avoids overflow in the test itself. The valid zero case still requires
+    /// rectangular prefixes of both inputs. Each cell starts at zero and takes at most the number
+    /// of terms in its row, so the bound covers the product and every intermediate sum.
+    fn contraction_test(&mut self, fx: &mut Fx<'a>, p: &contraction::Proof<'a>) -> String {
+        let left_helper = self.contraction_bound(p.left.ty);
+        let right_helper = self.contraction_bound(p.right.ty);
+        let left = self.expr(fx, p.left).c;
+        let right = self.expr(fx, p.right).c;
+        let rows = self.expr(fx, p.rows).c;
+        let terms = self.expr(fx, p.terms).c;
+        let cols = self.expr(fx, p.cols).c;
+        let a = fx.tmp_plain("uint64_t".into());
+        let b = fx.tmp_plain("uint64_t".into());
+        let ready = fx.tmp_plain("bool".into());
+        fx.line(&format!("{ready} = false;"));
+        // A is scanned once per grid and reused across columns; B is reused across rows.
+        // Small or very thin grids have too little reuse for the scans to be worthwhile.
+        fx.line(&format!(
+            "if ({rows} >= 16 && {cols} >= 16 && {terms} > 0) {{"
+        ));
+        fx.indent += 1;
+        fx.line(&format!("{a} = {left_helper}({left}, {rows}, {terms});"));
+        fx.line(&format!("{b} = {right_helper}({right}, {terms}, {cols});"));
+        fx.line(&format!(
+            "{ready} = {a} != UINT64_MAX && {b} != UINT64_MAX && \
+             ({a} == 0 || {b} == 0 || {a} <= ((uint64_t)INT64_MAX / (uint64_t){terms}) / {b});"
+        ));
+        fx.indent -= 1;
+        fx.line("}");
+        ready
+    }
+
+    fn contraction_bound(&mut self, t: Ty) -> String {
+        let name = format!("contraction_bound_{}", self.key(t));
+        if self.lazy_done.insert(name.clone()) {
+            self.helpers += &fill(
+                templates::CONTRACTION_BOUND,
+                &[("$F", &name), ("$L", &self.cty(t))],
+            );
+        }
+        name
+    }
+
+    fn for_stmt_stock(&mut self, fx: &mut Fx<'a>, header: &'a TFor, body: &'a TBlock) {
         let lname = |fx: &Fx<'a>, l: LocalId| fx.lv(l);
         match header {
             TFor::Range {

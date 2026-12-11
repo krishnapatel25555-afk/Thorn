@@ -1,0 +1,16 @@
+# panic: integer overflow in *
+# A ragged input must not trap during the probe: an earlier multiply traps first.
+rows=16
+terms=2
+cols=16
+a=[[2,0]]*rows
+b=[[9223372036854775807],[0]*cols]
+c=[]
+for i in range(rows):
+ r=[0]*cols
+ for k in range(terms):
+  x=a[i][k]
+  y=b[k]
+  for j in range(cols):r[j]+=x*y[j]
+ c.push(r)
+print(c)
