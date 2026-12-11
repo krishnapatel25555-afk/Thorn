@@ -129,6 +129,7 @@ compiler/              the thorn compiler: Rust, no dependencies
                        guarded.rs versions proven loops over lists and ASCII strings (affine indexes,
                        carried recurrences); narrow.rs keeps int tables 32-bit;
                        folds.rs counts and sums a list that is only measured instead of building it
+                       split_prefix.rs proves closed split uses; borrowed map-key spans avoid temporary Strings only on eligible updates
   src/format.rs        format specs such as {x:.2f}; diag.rs renders diagnostics
   src/driver.rs        finds a C compiler (THORN_CC, clang, gcc, cc, Zig), caches builds and compiles the
                        runtime once per compiler and flags (thorn_rt.o and, for GCC, a precompiled header)
