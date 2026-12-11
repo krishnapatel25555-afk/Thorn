@@ -1,0 +1,21 @@
+probe()=
+ q=[(3,0)]
+ for i in range(30,0,-1):
+  q.heappush((i%7-3,i%11-5))
+ q.heappush((-2147483648,2147483647))
+ q.heappush((2147483647,-2147483648))
+ for i in range(8):
+  a,b=q.heappop
+  print(a,b)
+ q.heappush((2147483648,0))
+ q.heappush((-9223372036854775807-1,9223372036854775807))
+ q.heappush((0,0))
+ while q:
+  a,b=q.heappop
+  print(a,b)
+ q=[]
+ q.heappush((3,5))
+ q.heappush((-3,-5))
+ print(q.heappop)
+ print(q.heappop)
+probe()

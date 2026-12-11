@@ -740,13 +740,30 @@ static void hp_free_$K(Hp_$K *h) {
     if (h->a) rt_free(h->a);
     *h = (Hp_$K){0};
 }
+static inline bool hp_pair_less_$K($E a, $E b) {
+    return a.f0 < b.f0 || (a.f0 == b.f0 && a.f1 < b.f1);
+}
 static RT_COLD void hp_widen_$K(Hp_$K *h, $E v) {
     int64_t cap = h->cap ? h->cap : 1;
     int64_t need = rt_len_add(h->len, 1);
     if (cap < need) cap = rt_grow(cap, need);
     $L w = alloc_$K(cap);
-    for (int64_t i = 0; i < h->len; ++i) w->data[i] = hp_decode_$K(h->a[i]);
-    w->len = h->len;
+    /* The normal heap is binary. Reheapify the decoded four-way layout in linear time. */
+    int64_t n = h->len;
+    for (int64_t i = 0; i < n; ++i) w->data[i] = hp_decode_$K(h->a[i]);
+    for (int64_t root = n / 2; root > 0;) {
+        int64_t i = --root;
+        $E saved = w->data[i];
+        while (i < n / 2) {
+            int64_t c = 2 * i + 1;
+            if (c + 1 < n && hp_pair_less_$K(w->data[c + 1], w->data[c])) ++c;
+            if (!hp_pair_less_$K(w->data[c], saved)) break;
+            w->data[i] = w->data[c];
+            i = c;
+        }
+        w->data[i] = saved;
+    }
+    w->len = n;
     if (h->a) rt_free(h->a);
     *h = (Hp_$K){.wide = w};
     heappush_$K(&h->wide, v);
@@ -766,7 +783,7 @@ static void hp_push_$K(Hp_$K *h, $E v) {
     }
     int64_t i = h->len++;
     while (i > 0) {
-        int64_t parent = (i - 1) / 2;
+        int64_t parent = (i - 1) / 4;
         uint64_t old = h->a[parent];
         if (item >= old) break;
         h->a[i] = old;
@@ -780,13 +797,16 @@ static $E hp_pop_$K(Hp_$K *h, int line) {
     int64_t n = --h->len, i = 0;
     uint64_t *a = h->a, top = a[0], last = a[n];
     if (!n) return hp_decode_$K(top);
-    while (i < n / 2) {
-        int64_t c = 2 * i + 1;
-        if (c + 1 < n && a[c + 1] < a[c]) ++c;
+    /* Four children stay close in memory; the parent bound also prevents index overflow. */
+    while (n > 1 && i <= (n - 2) / 4) {
+        int64_t c = 4 * i + 1, best = c, remain = n - c;
         uint64_t child = a[c];
+        if (remain > 1 && a[c + 1] < child) { best = c + 1; child = a[best]; }
+        if (remain > 2 && a[c + 2] < child) { best = c + 2; child = a[best]; }
+        if (remain > 3 && a[c + 3] < child) { best = c + 3; child = a[best]; }
         if (child >= last) break;
         a[i] = child;
-        i = c;
+        i = best;
     }
     a[i] = last;
     return hp_decode_$K(top);
