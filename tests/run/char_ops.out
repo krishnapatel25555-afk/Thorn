@@ -1,0 +1,22 @@
+0 a false true true false true true true false true false true true false false true 97
+1 b false false true false true false false false true false true true false false true 98
+2 , false false true false true false true false true false false false false false false 44
+3 é false false false true true false false true true false false false false false false 233
+4 😀 false false true false true false false true true false false false false false false 128512
+5   false false true false true false true false true false false false true false false 32
+6 9 false false true false true false true false true true false true false false false 57
+7 Z false false true false true false false false false false true true false true false 90
+8 z false false true false true false false false false false true true false false true 122
+true true true 122
+true false false 90
+true false false 97
+[ab] 2 false false
+[] 0 true true
+[cd] 2 false false
+cd  2 0
+{'x': 1, '': 1}
+true 0
+aa|cbb|😀  |ééé| 😀😀|bcc|a 24
+false 24 25
+x  x
+é😀 2 é 😀

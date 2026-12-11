@@ -1,0 +1,4 @@
+# Parsing fixed-width numbers: values that need every check and values short enough to need none.
+print(u64("18446744073709551615"),u64("ffffffffffffffff",16),u64("1"*20),i32("-2147483648"),u8("ff",16),u16("1_0",2))
+print(u64("9223372036854775808"),u64("zzzzzzzzzzzz",36),i64("-9223372036854775808"))
+print(u64("18446744073709551616")??0,u8("100",16)??1,i32("2147483648")??2)

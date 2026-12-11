@@ -1,0 +1,15 @@
+# A new interpolated string reserves the length of its literal and string pieces once: the
+# pieces are still evaluated in order and formatted as before.
+type P(s,n)
+a="ab";b="";c="é😀"
+x=P("rec",3)
+print("({a} {b} {c})","[{a}{a}{a}]","{a}{b}","{c}={c.len}","{x.s}:{x.n}","{a[0]}-{c[-1]}","{a:>5}|{a:<4}|")
+l=[1,2,3];m={"k":"v"}
+print("{l} {m} {l[1]} {1.5} {true} {a}{l.len}")
+n=7;f=2.25
+s="n={n} f={f:.3f} a={a}"
+print(s,s.len)
+for i in range(3):print("row {i}: {a*i}|{str(i)+a}")
+q=[]
+for i in range(4):q.push("<{a}{i}{b}>")
+print(q)

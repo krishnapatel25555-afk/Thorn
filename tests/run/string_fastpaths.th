@@ -1,0 +1,20 @@
+for c in ["(", "x", "", "([", "é", "?", "\\", "\""]:print(c in "([{", c !in "([{", c in "", c in "a?\\\"b", c in "héllo")
+for s in ["", "a", "Z", "7", " ", "ab", "a1", "A b", "é", "\t\n", "ABC", "abc", "aBc", "12", "1a"]:print("[{s}]",s.isdigit,s.isalpha,s.isalnum,s.isspace,s.isupper,s.islower)
+for s in ["", "abc", "ABC", "MiXeD 123 é Ü", "already lower", "ÀÉ"]:print(s.lower,s.upper,s.lower.len,s.upper==s.upper.upper)
+w="héllo";a="plain"
+print(a[0],a[-1],a[2],w[1],w[-1],w[0])
+o=""
+for k in [3,0,-2,1]:
+ o+="ab"*k
+ o+="-"
+print(o)
+e="";e+=""*5;e+="x"*0;print("[{e}]")
+r=["x","yy"];z=[0,2]
+q=""
+for i in range(2):q+=r[i]*z[i]
+print(q)
+n=7;f=2.5
+t="";t+="{n}:{f:.2f}|{n*2:>4}|{r[1]}|{len(r)}";t+="!";print(t)
+print(ord("A"),ord("é"),ord("~"))
+u="abc";u+=u*2;print(u)
+v="ab";v+="{v}{v}";print(v)

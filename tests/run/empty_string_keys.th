@@ -1,0 +1,18 @@
+# Every empty string is the same key, however it was made: some operations leave an allocated
+# string of no bytes, which must hash like the literal "".
+a=""
+m={}
+m[a+a]=1
+m["{a}"]=2
+m[a*3]=3
+m["x".replace("x","")]=4
+m["  ".trim]=5
+m["a,".split(",")[1]]=6
+m["abc"[3:]]=7
+m[""]+=10
+print(m.len,m.get("",0),"" in m,m)
+s=set([a+a,"",a[0:0],"x"[1:],"{a}","x".replace("x","")])
+print(s.len,"" in s)
+c={}
+for w in ["",a+a,"{a}","b",""]:c[w]+=1
+print(c)

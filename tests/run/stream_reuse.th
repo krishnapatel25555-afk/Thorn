@@ -1,0 +1,9 @@
+# A streamed line reuses the loop variable's buffer only when nothing else holds it: the lines
+# kept in o must keep their text. Lines may be empty, end in \r\n, or have no final newline.
+o=[]
+n=0
+for l in stdin.lines:
+ if n%3==0:o.push(l)
+ n+=1
+ print(l.len,l)
+print(o,n)

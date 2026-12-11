@@ -6,6 +6,8 @@
 //! into a slot). Temporaries are declared at the top of the function, zeroed after release, and
 //! released on every exit path, so no path leaks or double-frees.
 
+mod guarded;
+mod narrow;
 mod templates;
 
 use crate::ast::{BinOp, UnOp};
@@ -57,8 +59,67 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         specs: String::new(),
         spec_count: 0,
         fnvals: String::new(),
+        stream: streamed_stdin(&p.fns, p.main),
     };
     g.run(p.main)
+}
+
+/// The loop that may read standard input in blocks instead of whole: the program's only use of
+/// `stdin`, as `for x in stdin.lines` or `for x in stdin.split` (or either from a constant
+/// slice such as `stdin.lines[1:]`), at the top level of the main
+/// program and outside every loop. It runs at most once and nothing else sees the input, so the
+/// pieces it walks are the same either way.
+fn streamed_stdin(fns: &[TFn], main: FnId) -> Option<&TExpr> {
+    fn find(b: &TBlock) -> Option<&TExpr> {
+        b.stmts.iter().find_map(|s| match s {
+            TStmt::For(
+                TFor::List {
+                    vars: ForVars::One(_),
+                    list,
+                },
+                _,
+            ) => stream_source(list).map(|_| list),
+            TStmt::If(arms, els) => arms
+                .iter()
+                .find_map(|(_, b)| find(b))
+                .or_else(|| els.as_ref().and_then(find)),
+            TStmt::Match(_, arms) => arms.iter().find_map(|a| find(&a.body)),
+            _ => None,
+        })
+    }
+    let mut uses = 0;
+    for f in fns {
+        visit_block(&f.body, &mut |n| {
+            if let Node::Expr(e) = n {
+                uses += usize::from(is_stdin(e));
+            }
+        });
+    }
+    if uses != 1 {
+        return None;
+    }
+    find(&fns[main as usize].body)
+}
+
+fn is_stdin(e: &TExpr) -> bool {
+    matches!(e.kind, TExprKind::Builtin(Builtin::Stdin, _))
+}
+
+/// What a streamed loop reads: `stdin.lines` or `stdin.split`, as the kind of piece, and how many
+/// pieces to skip first when it is sliced from a constant (`stdin.lines[1:]`).
+fn stream_source(list: &TExpr) -> Option<(&'static str, i64)> {
+    let (base, skip) = match &list.kind {
+        TExprKind::Slice(b, Some(lo), None) => match lo.kind {
+            TExprKind::Int(k) if k >= 0 => (b.as_ref(), i64::try_from(k).ok()?),
+            _ => return None,
+        },
+        _ => (list, 0),
+    };
+    match &base.kind {
+        TExprKind::Builtin(Builtin::Lines, a) if is_stdin(&a[0]) => Some(("line", skip)),
+        TExprKind::Builtin(Builtin::Split, a) if is_stdin(&a[0]) => Some(("ws", skip)),
+        _ => None,
+    }
 }
 
 struct Gen<'a> {
@@ -86,9 +147,13 @@ struct Gen<'a> {
     /// Function values' wrappers and makers (v1): they call instances, so they follow the
     /// instances' prototypes.
     fnvals: String,
+    /// The `stdin.lines` or `stdin.split` loop that streams its input (see `streamed_stdin`).
+    stream: Option<&'a TExpr>,
 }
 
-/// What a list-consuming builtin walks: a list value (C expression and type) or a range of ints.
+/// What a list-consuming builtin walks: a list value (C expression and type), a range of ints,
+/// or the pieces of a string (`s.lines`, `s.split`, `s.split(sep)`, `s.words`, `s.chars`) made
+/// one at a time by the runtime's `str_next_KIND`, each released at the end of its iteration.
 enum Seq {
     List(String, Ty),
     Range {
@@ -96,6 +161,93 @@ enum Seq {
         hi: String,
         step: String,
     },
+    Pieces {
+        kind: &'static str,
+        src: String,
+        sep: Option<String>,
+    },
+}
+
+/// A string builtin whose list result can be walked one piece at a time: the runtime cursor
+/// kind, the string, and the separator of `split(sep)`.
+/// The bytes of a non-empty ASCII literal as two C masks, for bytes below 64 and from 64 to 127.
+fn ascii_masks(lit: &str) -> Option<(String, String)> {
+    if lit.is_empty() || !lit.is_ascii() {
+        return None;
+    }
+    let (mut lo, mut hi) = (0u64, 0u64);
+    for b in lit.bytes() {
+        if b < 64 {
+            lo |= 1 << b;
+        } else {
+            hi |= 1 << (b - 64);
+        }
+    }
+    Some((format!("UINT64_C({lo:#x})"), format!("UINT64_C({hi:#x})")))
+}
+
+/// Loop variables that walk the characters of a string: `for c in s` or `for c in s.chars`.
+fn char_locals(f: &TFn) -> HashSet<LocalId> {
+    let mut out = HashSet::new();
+    visit_block(&f.body, &mut |n| match n {
+        Node::Stmt(TStmt::For(TFor::Str { var, .. }, _)) => {
+            out.insert(*var);
+        }
+        Node::Stmt(TStmt::For(
+            TFor::List {
+                vars: ForVars::One(var),
+                list,
+            },
+            _,
+        )) if matches!(list.kind, TExprKind::Builtin(Builtin::Chars, _)) => {
+            out.insert(*var);
+        }
+        _ => {}
+    });
+    out
+}
+
+/// Local strings that a statement appends to: `s+=t`, `s=s+t` or `s=t+s`.
+fn appended_strings(f: &TFn, t: &TypeTable) -> HashSet<LocalId> {
+    let mut out = HashSet::new();
+    visit_block(&f.body, &mut |n| {
+        let Node::Stmt(st) = n else { return };
+        let (place, l) = match st {
+            TStmt::Compound(p, BinOp::Add, _) => match p.kind {
+                TPlaceKind::Local(l) => (p, l),
+                _ => return,
+            },
+            TStmt::Assign(p, v) => match (&p.kind, &v.kind) {
+                (&TPlaceKind::Local(l), TExprKind::Binary(BinOp::Add, a, b))
+                    if [a, b]
+                        .iter()
+                        .any(|e| matches!(e.kind, TExprKind::Local(x) if x == l)) =>
+                {
+                    (p, l)
+                }
+                _ => return,
+            },
+            _ => return,
+        };
+        if matches!(t.kind(t.shallow(place.ty)), TyKind::Str) {
+            out.insert(l);
+        }
+    });
+    out
+}
+
+fn string_pieces(e: &TExpr) -> Option<(&'static str, &TExpr, Option<&TExpr>)> {
+    let TExprKind::Builtin(b, a) = &e.kind else {
+        return None;
+    };
+    match b {
+        Builtin::Lines => Some(("line", &a[0], None)),
+        Builtin::Split => Some(("ws", &a[0], None)),
+        Builtin::SplitSep => Some(("sep", &a[0], Some(&a[1]))),
+        Builtin::Words => Some(("word", &a[0], None)),
+        Builtin::Chars => Some(("char", &a[0], None)),
+        _ => None,
+    }
 }
 
 /// Where each suffix property last occurs. No suffix includes the first item.
@@ -141,6 +293,8 @@ impl Val {
 }
 
 struct Fx<'f> {
+    versioned: bool,
+    guarded_list: Option<LocalId>,
     f: &'f TFn,
     out: String,
     decls: Vec<String>,
@@ -156,6 +310,12 @@ struct Fx<'f> {
     inout: HashSet<LocalId>,
     /// `x=f(..x..)`: the local being moved into `f`'s changed parameter.
     moving: Option<LocalId>,
+    /// Locals kept as narrow tables (see `narrow.rs`).
+    narrow: HashSet<LocalId>,
+    /// Local strings that a statement appends to (see `appended_strings`).
+    appended: HashSet<LocalId>,
+    /// Loop variables that walk the characters of a string (see `char_locals`).
+    char_locals: HashSet<LocalId>,
 }
 
 impl<'a> Gen<'a> {
@@ -826,7 +986,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             Some(v) => (self.cty(v), self.key(v)),
             None => ("uint8_t".to_string(), "u8".to_string()),
         };
-        let pairs = [
+        let text_keys = self.kind(kt) == TyKind::Str;
+        let mut pairs = vec![
             ("$M", c.as_str()),
             ("$K", k.as_str()),
             ("$KT", ktc.as_str()),
@@ -834,9 +995,24 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             ("$VT", vtc.as_str()),
             ("$VK", vk.as_str()),
         ];
+        // Text keys keep a table for one-byte keys; `$CTREB` rebuilds it when entries move.
+        for (p, code) in templates::MAP_CTAB {
+            pairs.push((p, if text_keys { code } else { "" }));
+        }
+        pairs.push((
+            "$CTREB",
+            if text_keys {
+                "\n    if (m->ctab && !ctab_$K(m)) { rt_free(m->ctab); m->ctab = NULL; }"
+            } else {
+                ""
+            },
+        ));
         self.bodies += &fill(templates::MAP_STRUCT, &pairs);
         self.protos += &fill(templates::MAP_PROTOS, &pairs);
         self.helpers += &fill(templates::MAP_BODY, &pairs);
+        if text_keys {
+            self.helpers += &fill(templates::MAP_CHAR, &pairs);
+        }
         self.helpers += &fill(
             if vt.is_some() {
                 templates::MAP_REPR
@@ -1067,6 +1243,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let f = &self.fns[fid];
         // the base frame holds temporaries of the function's final value expression
         let mut fx = Fx {
+            versioned: false,
+            guarded_list: None,
             f,
             out: String::new(),
             decls: vec![],
@@ -1084,13 +1262,21 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 .map(|(&l, _)| l)
                 .collect(),
             moving: None,
+            narrow: narrow::narrow_locals(f, &self.t),
+            appended: appended_strings(f, &self.t),
+            char_locals: char_locals(f),
         };
         for (i, (_, ty)) in f.locals.iter().enumerate() {
             let i = i as LocalId;
             let param = f.params.iter().position(|&p| p == i);
             if param.is_none() {
+                let cty = if fx.narrow.contains(&i) {
+                    "RtNarrow".to_string()
+                } else {
+                    self.cty(*ty)
+                };
                 fx.decls
-                    .push(format!("{} {} = {{0}};", self.cty(*ty), local_name(f, i)));
+                    .push(format!("{cty} {} = {{0}};", local_name(f, i)));
             }
             // A parameter the body changes arrived +1 (it is consumed); other parameters are
             // borrowed, and `&` parameters belong to the caller.
@@ -1176,6 +1362,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let owned = fx.owned_locals.clone();
         for l in owned {
             let ty = fx.f.locals[l as usize].1;
+            if fx.narrow.contains(&l) {
+                fx.line(&format!("rt_narrow_free(&{});", local_name(fx.f, l)));
+                continue;
+            }
             fx.line(&format!(
                 "release_{}({});",
                 self.key(ty),
@@ -1271,7 +1461,66 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         self.pop_frame(fx);
     }
 
+    /// The C name of a narrow table that `p` indexes (`l[i]`), if it is one.
+    fn narrow_place(&self, fx: &Fx<'a>, p: &TPlace) -> Option<String> {
+        let TPlaceKind::Index(base, _) = &p.kind else {
+            return None;
+        };
+        match base.kind {
+            TPlaceKind::Local(l) if fx.narrow.contains(&l) => Some(local_name(fx.f, l)),
+            _ => None,
+        }
+    }
+
+    /// `l=[c]*n` and `l[i]=v` on a narrow table. The value is evaluated first, then the
+    /// subscript, as for a list.
+    fn narrow_assign(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) -> bool {
+        if let TPlaceKind::Local(l) = place.kind {
+            if !fx.narrow.contains(&l) {
+                return false;
+            }
+            let (elem, count, elem_first) =
+                narrow::repeat_of(value).expect("narrow tables are made by [c]*n");
+            let (first, second) = if elem_first {
+                (elem, count)
+            } else {
+                (count, elem)
+            };
+            let a = self.expr(fx, first);
+            let a = self.stable(fx, a, first.ty);
+            let b = self.expr(fx, second);
+            let (c, n) = if elem_first { (a.c, b.c) } else { (b.c, a.c) };
+            fx.line(&format!(
+                "rt_narrow_new(&{}, {c}, {n});",
+                local_name(fx.f, l)
+            ));
+            return true;
+        }
+        let Some(l) = self.narrow_place(fx, place) else {
+            return false;
+        };
+        let TPlaceKind::Index(_, idx) = &place.kind else {
+            unreachable!()
+        };
+        let v = self.expr(fx, value);
+        let v = self.stable(fx, v, value.ty);
+        let i = self.expr(fx, idx);
+        let line = self.line(idx.span);
+        fx.line(&format!("rt_narrow_set(&{l}, {}, {}, {line});", i.c, v.c));
+        true
+    }
+
     fn assign(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) {
+        if self.narrow_assign(fx, place, value) || self.concat_in_place(fx, place, value) {
+            return;
+        }
+        // `s=""` on a local string that is appended to keeps the buffer for the appends.
+        if let (&TPlaceKind::Local(x), TExprKind::Str(lit)) = (&place.kind, &value.kind) {
+            if lit.is_empty() && fx.appended.contains(&x) && !fx.inout.contains(&x) {
+                fx.line(&format!("str_clear(&{});", fx.lv(x)));
+                return;
+            }
+        }
         if let TPlaceKind::Local(x) = place.kind {
             if self.movable_into_call(fx, x, value) {
                 fx.moving = Some(x);
@@ -1342,7 +1591,124 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         uses == 1
     }
 
+    /// `s=s+t` and `s=t+s` on a local string: append or prepend to `s` in place (when nothing
+    /// else holds it) instead of building a new string. Only when `t` does not read `s` and can
+    /// leave the statement only by stopping the program.
+    fn concat_in_place(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) -> bool {
+        let TPlaceKind::Local(l) = place.kind else {
+            return false;
+        };
+        let TExprKind::Binary(BinOp::Add, a, b) = &value.kind else {
+            return false;
+        };
+        if self.kind(place.ty) != TyKind::Str || fx.inout.contains(&l) {
+            return false;
+        }
+        let is_s = |e: &TExpr| matches!(e.kind, TExprKind::Local(x) if x == l);
+        let (f, t) = match (is_s(a), is_s(b)) {
+            (true, false) => ("str_append", b),
+            (false, true) => ("str_prepend", a),
+            _ => return false,
+        };
+        if reads_roots(t, &[Root::Local(l)]) || !plain_operand(t) {
+            return false;
+        }
+        if f == "str_append" && self.is_ch(t) {
+            let c = self.ch_at(fx, t).expect("a character index");
+            let s = fx.lv(l);
+            fx.line(&format!("rt_ch_add(&{s}, {c});"));
+            return true;
+        }
+        let v = self.expr(fx, t);
+        let v = self.stable(fx, v, t.ty);
+        let s = fx.lv(l);
+        fx.line(&format!("{f}(&{s}, {});", v.c));
+        true
+    }
+
+    /// `s += t*k` and `s += "...{x}..."` on a local string: append to `s` directly instead of
+    /// building the right-hand side first. Only when the right-hand side does not read `s` (it
+    /// would see a half-built value) and cannot leave the statement early except by stopping the
+    /// program, which ends with `s` unobserved.
+    fn append_in_place(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, value: &'a TExpr) -> bool {
+        let TPlaceKind::Local(l) = place.kind else {
+            return false;
+        };
+        if self.kind(place.ty) != TyKind::Str
+            || fx.inout.contains(&l)
+            || reads_roots(value, &[Root::Local(l)])
+        {
+            return false;
+        }
+        match &value.kind {
+            TExprKind::Binary(BinOp::Mul, t, k)
+                if self.kind(t.ty) == TyKind::Str
+                    && self.kind(k.ty) == TyKind::Int
+                    && plain_operand(t)
+                    && plain_operand(k) =>
+            {
+                let line = self.line(value.span);
+                let tv = self.expr(fx, t);
+                let tv = self.stable(fx, tv, t.ty);
+                let kv = self.expr(fx, k);
+                let s = fx.lv(l);
+                fx.line(&format!(
+                    "str_append_repeat(&{s}, {}, {}, {line});",
+                    tv.c, kv.c
+                ));
+                true
+            }
+            TExprKind::Interp(parts)
+                if parts.iter().all(|p| match p {
+                    TInterp::Lit(_) => true,
+                    TInterp::Val(v, _) => plain_operand(v),
+                }) =>
+            {
+                let s = fx.lv(l);
+                self.interp_into(fx, &format!("&{s}"), parts);
+                true
+            }
+            TExprKind::Index(..) if self.is_ch(value) && plain_operand(value) => {
+                let c = self.ch_at(fx, value).expect("a character index");
+                let s = fx.lv(l);
+                fx.line(&format!("rt_ch_add(&{s}, {c});"));
+                true
+            }
+            _ => false,
+        }
+    }
+
     fn compound(&mut self, fx: &mut Fx<'a>, place: &'a TPlace, op: BinOp, value: &'a TExpr) {
+        if op == BinOp::Add && self.append_in_place(fx, place, value) {
+            return;
+        }
+        if let Some(l) = self.narrow_place(fx, place) {
+            // As with a list: the subscript, its check, the right-hand side, then the store
+            // (checked again, as the right-hand side cannot change the table's length).
+            let TPlaceKind::Index(_, idx) = &place.kind else {
+                unreachable!()
+            };
+            let line = self.line(idx.span);
+            let i = self.expr(fx, idx);
+            let i = self.stable(fx, i, idx.ty);
+            let old = fx.tmp_plain("int64_t".into());
+            fx.line(&format!("{old} = rt_narrow_get(&{l}, {}, {line});", i.c));
+            let v = self.expr(fx, value);
+            let vline = self.line(value.span);
+            let f = match op {
+                BinOp::Add => "rt_add",
+                BinOp::Sub => "rt_sub",
+                BinOp::Mul => "rt_mul",
+                BinOp::FloorDiv => "rt_floordiv",
+                BinOp::Mod => "rt_mod",
+                _ => unreachable!("narrow tables take only checked integer updates"),
+            };
+            fx.line(&format!(
+                "rt_narrow_set(&{l}, {}, {f}({old}, {}, {vline}), {line});",
+                i.c, v.c
+            ));
+            return;
+        }
         // Augmented assignment reads the target first. Evaluate its keys once, but do not
         // keep an interior pointer across a right-hand side that can change the container.
         // A map slot is created by a write, not by reading its default. The RHS can
@@ -1469,6 +1835,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 }
                 let value = if read { value } else { None };
                 let i = self.owned_tmp(fx, idx);
+                if let TPlaceKind::Local(id) = base.kind {
+                    if fx.guarded_list == Some(id) {
+                        let list = fx.lv(id);
+                        return (
+                            format!("(&{list}->data[{i}])"),
+                            value.map(|v| format!("({v})->data[{i}]")),
+                        );
+                    }
+                }
                 let k = self.key(base.ty);
                 match self.kind(base.ty) {
                     TyKind::Map(..) => (
@@ -1568,12 +1943,87 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     None => fx.line(&format!("{st} = 1;")),
                 }
                 let v = lname(fx, *var);
-                fx.line(&format!("for (; {st} > 0 ? {i} < {hi} : {i} > {hi}; ) {{"));
+                let emit_loop = |this: &mut Self, fx: &mut Fx<'a>| {
+                    fx.line(&format!("for (; {st} > 0 ? {i} < {hi} : {i} > {hi}; ) {{"));
+                    fx.indent += 1;
+                    fx.line(&format!("{v} = {i};"));
+                    fx.line(&format!(
+                        "if (__builtin_add_overflow({i}, {st}, &{i})) {i} = {hi};"
+                    ));
+                    this.loop_body(fx, body);
+                };
+                let proof = if !fx.versioned {
+                    guarded::prove(fx.f, &self.t, header, body)
+                        .filter(|p| !fx.narrow.contains(&p.local))
+                } else {
+                    None
+                };
+                if let Some(p) = proof {
+                    let list = fx.lv(p.local);
+                    fx.line(&format!("/* guarded list loop */ if ({list} && {list}->rc == 1 && {list}->len >= INT64_C({})) {{",p.length));
+                    fx.indent += 1;
+                    fx.versioned = true;
+                    fx.guarded_list = Some(p.local);
+                    emit_loop(self, fx);
+                    fx.guarded_list = None;
+                    fx.indent -= 1;
+                    fx.line("} else {");
+                    fx.indent += 1;
+                    emit_loop(self, fx);
+                    fx.versioned = false;
+                    fx.indent -= 1;
+                    fx.line("}");
+                } else {
+                    emit_loop(self, fx);
+                }
+            }
+            TFor::List {
+                vars: ForVars::One(var),
+                list,
+            } if self.stream.is_some_and(|e| std::ptr::eq(e, list)) => {
+                // The input is read in blocks as the loop goes (see `streamed_stdin`). Each piece
+                // replaces the loop variable's value, reusing its buffer when nothing else holds it.
+                // Pieces a constant slice drops are read into a temporary, so that the variable
+                // keeps its value if the loop never runs.
+                let (kind, skip) = stream_source(list).expect("a streamed loop");
+                if skip > 0 {
+                    let s = fx.tmp_plain(self.cty(Ty::STR));
+                    let k = fx.tmp_plain("int64_t".into());
+                    fx.line(&format!("{s} = NULL;"));
+                    fx.line(&format!(
+                        "for ({k} = 0; {k} < {skip} && rt_stdin_next_{kind}(&{s}); {k}++) {{}}"
+                    ));
+                    fx.line(&format!("release_str({s});"));
+                }
+                fx.line("for (;;) {");
                 fx.indent += 1;
-                fx.line(&format!("{v} = {i};"));
+                let v = lname(fx, *var);
+                fx.line(&format!("if (!rt_stdin_next_{kind}(&{v})) break;"));
+                self.loop_body(fx, body);
+            }
+            TFor::List {
+                vars: ForVars::One(var),
+                list,
+            } if string_pieces(list).is_some() => {
+                // `for l in s.lines`: walk the pieces without building the list. Each piece is a
+                // new reference that moves into the loop variable.
+                let (kind, s, sep) = string_pieces(list).unwrap();
+                let Seq::Pieces { kind, src, sep } =
+                    self.open_pieces(fx, kind, s, sep, self.line(list.span))
+                else {
+                    unreachable!()
+                };
+                let pos = fx.tmp_plain("int64_t".into());
+                let piece = fx.tmp_plain(self.cty(Ty::STR));
+                let sep = sep.map_or(String::new(), |s| format!("{s}, "));
+                fx.line(&format!("{pos} = 0;"));
+                fx.line("for (;;) {");
+                fx.indent += 1;
                 fx.line(&format!(
-                    "if (__builtin_add_overflow({i}, {st}, &{i})) {i} = {hi};"
+                    "if (!str_next_{kind}({src}, {sep}&{pos}, &{piece})) break;"
                 ));
+                let v = lname(fx, *var);
+                fx.line(&format!("release_str({v}); {v} = {piece};"));
                 self.loop_body(fx, body);
             }
             TFor::List { vars, list } => {
@@ -1947,54 +2397,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             TExprKind::Interp(parts) => {
                 let sb = fx.tmp(self.cty(Ty::STR), Ty::STR, true);
                 fx.line(&format!("{sb} = NULL;"));
-                for p in parts {
-                    match p {
-                        TInterp::Lit(s) => {
-                            fx.line(&format!("sb_add(&{sb}, \"{}\", {});", c_escape(s), s.len()))
-                        }
-                        TInterp::Val(v, spec) => {
-                            let x = self.expr(fx, v);
-                            match spec {
-                                None => {
-                                    fx.line(&format!("str_{}(&{sb}, {});", self.key(v.ty), x.c))
-                                }
-                                Some(spec) => {
-                                    let sp = self.spec(spec);
-                                    match self.kind(v.ty) {
-                                        TyKind::Int => fx
-                                            .line(&format!("fmt_int_spec(&{sb}, {}, &{sp});", x.c)),
-                                        TyKind::Num(Num::U64) => fx
-                                            .line(&format!("fmt_u64_spec(&{sb}, {}, &{sp});", x.c)),
-                                        TyKind::Num(Num::F32) => fx.line(&format!(
-                                            "fmt_float_spec(&{sb}, (double){}, &{sp});",
-                                            x.c
-                                        )),
-                                        TyKind::Num(_) => fx.line(&format!(
-                                            "fmt_int_spec(&{sb}, (int64_t){}, &{sp});",
-                                            x.c
-                                        )),
-                                        TyKind::Float => fx.line(&format!(
-                                            "fmt_float_spec(&{sb}, {}, &{sp});",
-                                            x.c
-                                        )),
-                                        TyKind::Str => fx.line(&format!(
-                                            "fmt_text_spec(&{sb}, {}, &{sp});",
-                                            x.c
-                                        )),
-                                        _ => {
-                                            let t = fx.tmp(self.cty(Ty::STR), Ty::STR, true);
-                                            fx.line(&format!(
-                                                "{t} = NULL; str_{}(&{t}, {});",
-                                                self.key(v.ty),
-                                                x.c
-                                            ));
-                                            fx.line(&format!("fmt_text_spec(&{sb}, {t}, &{sp});"));
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                if !self.interp_presized(fx, &format!("&{sb}"), parts) {
+                    self.interp_into(fx, &format!("&{sb}"), parts);
                 }
                 Val { c: sb, owned: true }
             }
@@ -2193,14 +2597,36 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 let call = self.call_code(*fid, &cv, &a);
                 self.call_result(fx, e.ty, call)
             }
+            TExprKind::Builtin(Builtin::Len, args) if matches!(args[0].kind, TExprKind::Local(l) if fx.narrow.contains(&l)) =>
+            {
+                let TExprKind::Local(l) = args[0].kind else {
+                    unreachable!()
+                };
+                Val::b(format!("{}.len", local_name(fx.f, l)))
+            }
             TExprKind::Builtin(b, args) => self.builtin(fx, *b, args, e.ty, line),
             TExprKind::BuiltinMut(b, place, args) => {
                 self.builtin_mut(fx, *b, place, args, e.ty, line)
+            }
+            TExprKind::Index(base, idx) if matches!(base.kind, TExprKind::Local(l) if fx.narrow.contains(&l)) =>
+            {
+                let TExprKind::Local(l) = base.kind else {
+                    unreachable!()
+                };
+                let i = self.expr(fx, idx);
+                Val::b(format!(
+                    "rt_narrow_get(&{}, {}, {line})",
+                    local_name(fx.f, l),
+                    i.c
+                ))
             }
             TExprKind::Index(base, idx) => {
                 let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
                 let i = self.expr(fx, idx);
                 match self.kind(base.ty) {
+                    TyKind::List(_) if matches!(base.kind,TExprKind::Local(id) if fx.guarded_list==Some(id)) => {
+                        Val::b(format!("({})->data[{}]", b.c, i.c))
+                    }
                     TyKind::List(_) => Val::b(format!(
                         "get_{}({}, {}, {line})",
                         self.key(base.ty),
@@ -2208,7 +2634,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         i.c
                     )),
                     TyKind::Map(..) => Val::b(format!(
-                        "get_{}({}, {}, {line})",
+                        "get{}_{}({}, {}, {line})",
+                        if self.char_key(fx, idx) { "1" } else { "" },
                         self.key(base.ty),
                         b.c,
                         i.c
@@ -2322,6 +2749,116 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     /// `x?`: on an error, return it from the function (in the program body: report it and exit
     /// with status 1); otherwise the success value, borrowed from the result.
+    /// Append the pieces of an interpolated string to the string that `sb` (a C `Str *`) points
+    /// to, in order.
+    fn interp_into(&mut self, fx: &mut Fx<'a>, sb: &str, parts: &'a [TInterp]) {
+        for p in parts {
+            match p {
+                TInterp::Lit(s) => {
+                    fx.line(&format!("sb_add({sb}, \"{}\", {});", c_escape(s), s.len()))
+                }
+                TInterp::Val(v, None) if self.is_ch(v) => {
+                    let c = self.ch_at(fx, v).expect("a character index");
+                    fx.line(&format!("rt_ch_add({sb}, {c});"));
+                }
+                TInterp::Val(v, spec) => {
+                    let x = self.expr(fx, v);
+                    self.interp_val(fx, sb, v, spec, x);
+                }
+            }
+        }
+    }
+
+    /// A new interpolated string whose pieces cannot change anything: evaluate them in order,
+    /// reserve the exact length of its literal and string pieces once, then append. Without this
+    /// the string grows by half again each time it fills.
+    fn interp_presized(&mut self, fx: &mut Fx<'a>, sb: &str, parts: &'a [TInterp]) -> bool {
+        let is_text = |g: &Self, v: &TExpr, spec: &Option<String>| {
+            spec.is_none() && g.kind(v.ty) == TyKind::Str
+        };
+        let plain = parts.iter().all(|p| match p {
+            TInterp::Lit(_) => true,
+            TInterp::Val(v, _) => plain_operand(v),
+        });
+        let any_text = parts
+            .iter()
+            .any(|p| matches!(p, TInterp::Val(v, spec) if is_text(self, v, spec)));
+        if !plain || !any_text {
+            return false;
+        }
+        let mut held = Vec::new();
+        for p in parts {
+            if let TInterp::Val(v, _) = p {
+                let x = self.expr(fx, v);
+                held.push(self.stable(fx, x, v.ty));
+            }
+        }
+        let lits: usize = parts
+            .iter()
+            .map(|p| match p {
+                TInterp::Lit(s) => s.len(),
+                TInterp::Val(..) => 0,
+            })
+            .sum();
+        let mut total = format!("INT64_C({lits})");
+        let mut it = held.iter();
+        for p in parts {
+            if let TInterp::Val(v, spec) = p {
+                let x = it.next().unwrap();
+                if is_text(self, v, spec) {
+                    total = format!("rt_len_add({total}, str_bytes({}))", x.c);
+                }
+            }
+        }
+        fx.line(&format!("str_reserve({sb}, {total});"));
+        let mut it = held.into_iter();
+        for p in parts {
+            match p {
+                TInterp::Lit(s) => {
+                    fx.line(&format!("sb_add({sb}, \"{}\", {});", c_escape(s), s.len()))
+                }
+                TInterp::Val(v, spec) => {
+                    let x = it.next().unwrap();
+                    self.interp_val(fx, sb, v, spec, x);
+                }
+            }
+        }
+        true
+    }
+
+    /// Append one interpolated value, `x`, formatted by its spec.
+    fn interp_val(&mut self, fx: &mut Fx<'a>, sb: &str, v: &TExpr, spec: &Option<String>, x: Val) {
+        match spec {
+            None => fx.line(&format!("str_{}({sb}, {});", self.key(v.ty), x.c)),
+            Some(spec) => {
+                let sp = self.spec(spec);
+                match self.kind(v.ty) {
+                    TyKind::Int => fx.line(&format!("fmt_int_spec({sb}, {}, &{sp});", x.c)),
+                    TyKind::Num(Num::U64) => {
+                        fx.line(&format!("fmt_u64_spec({sb}, {}, &{sp});", x.c))
+                    }
+                    TyKind::Num(Num::F32) => {
+                        fx.line(&format!("fmt_float_spec({sb}, (double){}, &{sp});", x.c))
+                    }
+                    TyKind::Num(_) => {
+                        fx.line(&format!("fmt_int_spec({sb}, (int64_t){}, &{sp});", x.c))
+                    }
+                    TyKind::Float => fx.line(&format!("fmt_float_spec({sb}, {}, &{sp});", x.c)),
+                    TyKind::Str => fx.line(&format!("fmt_text_spec({sb}, {}, &{sp});", x.c)),
+                    _ => {
+                        let t = fx.tmp(self.cty(Ty::STR), Ty::STR, true);
+                        fx.line(&format!(
+                            "{t} = NULL; str_{}(&{t}, {});",
+                            self.key(v.ty),
+                            x.c
+                        ));
+                        fx.line(&format!("fmt_text_spec({sb}, {t}, &{sp});"));
+                    }
+                }
+            }
+        }
+    }
+
     fn try_expr(&mut self, fx: &mut Fx<'a>, x: &'a TExpr, ty: Ty, line: usize) -> Val {
         let v = self.expr(fx, x);
         let owned = v.owned;
@@ -2604,6 +3141,138 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         Some(Val::b(format!("eq_rev_{}({local})", self.key(a.ty))))
     }
 
+    /// `s[i]` on a string, for an operation that reads only the character: an `RtCh` (see the
+    /// runtime), made where `str_at` would have run, after the same operands in the same order.
+    fn ch_at(&mut self, fx: &mut Fx<'a>, e: &'a TExpr) -> Option<String> {
+        let TExprKind::Index(base, idx) = &e.kind else {
+            return None;
+        };
+        if self.kind(base.ty) != TyKind::Str {
+            return None;
+        }
+        let line = self.line(e.span);
+        let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
+        let i = self.expr(fx, idx);
+        let t = fx.tmp_plain("RtCh".into());
+        fx.line(&format!("{t} = rt_ch_at({}, {}, {line});", b.c, i.c));
+        Some(t)
+    }
+
+    /// A text key the compiler sees is one character: a lookup by it may use the map's table of
+    /// one-byte keys. (Only a hint: the lookup checks the key itself.)
+    fn char_key(&self, fx: &Fx<'a>, e: &TExpr) -> bool {
+        self.kind(e.ty) == TyKind::Str
+            && match &e.kind {
+                TExprKind::Index(s, _) => self.kind(s.ty) == TyKind::Str,
+                TExprKind::Local(l) => fx.char_locals.contains(l),
+                TExprKind::Str(lit) => lit.len() == 1,
+                _ => false,
+            }
+    }
+
+    fn is_ch(&self, e: &TExpr) -> bool {
+        matches!(&e.kind, TExprKind::Index(s, _) if self.kind(s.ty) == TyKind::Str)
+    }
+
+    /// `s[i]==t[j]`, `s[i]=="x"`, `x!=s[i]` and `s[i] in "..."` on strings: the character is
+    /// compared without making a string of it. A character made for the first operand is
+    /// released by the comparison, so the second must be unable to leave the statement except
+    /// by stopping the program.
+    fn char_binary(
+        &mut self,
+        fx: &mut Fx<'a>,
+        op: BinOp,
+        a: &'a TExpr,
+        b: &'a TExpr,
+    ) -> Option<Val> {
+        use BinOp::*;
+        let test = match op {
+            In | NotIn => {
+                let TExprKind::Str(lit) = &b.kind else {
+                    return None;
+                };
+                if !self.is_ch(a) || lit.len() > 32 {
+                    return None;
+                }
+                let c = self.ch_at(fx, a)?;
+                let hay = self.expr(fx, b).c;
+                match ascii_masks(lit) {
+                    Some((lo, hi)) => format!("rt_ch_in_mask({c}, {hay}, {lo}, {hi})"),
+                    None => format!(
+                        "rt_ch_in_lit({c}, {hay}, \"{}\", {})",
+                        c_escape(lit),
+                        lit.len()
+                    ),
+                }
+            }
+            Eq | Ne if self.is_ch(a) => {
+                if !plain_operand(b) {
+                    return None;
+                }
+                let x = self.ch_at(fx, a)?;
+                if self.is_ch(b) {
+                    let y = self.ch_at(fx, b)?;
+                    format!("rt_ch_eq({x}, {y})")
+                } else {
+                    self.ch_eq_str(fx, &x, b)
+                }
+            }
+            Eq | Ne if self.is_ch(b) => {
+                let y = self.operand_before(fx, a, std::slice::from_ref(b)).c;
+                let x = self.ch_at(fx, b)?;
+                format!("rt_ch_eq_str({x}, {y})")
+            }
+            _ => return None,
+        };
+        let t = fx.tmp_plain("bool".into());
+        let not = if matches!(op, Ne | NotIn) { "!" } else { "" };
+        fx.line(&format!("{t} = {not}{test};"));
+        Some(Val::b(t))
+    }
+
+    /// The character `c` equals the string `e`: a byte comparison for a one-byte ASCII literal.
+    fn ch_eq_str(&mut self, fx: &mut Fx<'a>, c: &str, e: &'a TExpr) -> String {
+        let y = self.expr(fx, e).c;
+        match &e.kind {
+            TExprKind::Str(lit) if lit.len() == 1 && lit.as_bytes()[0] < 0x80 => {
+                format!("rt_ch_eq_byte({c}, {}, {y})", lit.as_bytes()[0])
+            }
+            _ => format!("rt_ch_eq_str({c}, {y})"),
+        }
+    }
+
+    /// A character test or `ord` of `s[i]` on a string, made on the character's byte.
+    fn char_builtin(
+        &mut self,
+        fx: &mut Fx<'a>,
+        b: Builtin,
+        args: &'a [TExpr],
+        line: usize,
+    ) -> Option<Val> {
+        use Builtin as B;
+        let (f, ty) = match b {
+            B::IsDigit => ("rt_ch_isdigit", "bool"),
+            B::IsAlpha => ("rt_ch_isalpha", "bool"),
+            B::IsAlnum => ("rt_ch_isalnum", "bool"),
+            B::IsSpace => ("rt_ch_isspace", "bool"),
+            B::IsUpper => ("rt_ch_isupper", "bool"),
+            B::IsLower => ("rt_ch_islower", "bool"),
+            B::Ord => ("rt_ch_ord", "int64_t"),
+            _ => return None,
+        };
+        let [arg] = args else {
+            return None;
+        };
+        let c = self.ch_at(fx, arg)?;
+        let t = fx.tmp_plain(ty.into());
+        if matches!(b, B::Ord) {
+            fx.line(&format!("{t} = {f}({c}, {line});"));
+        } else {
+            fx.line(&format!("{t} = {f}({c});"));
+        }
+        Some(Val::b(t))
+    }
+
     fn binary(
         &mut self,
         fx: &mut Fx<'a>,
@@ -2614,6 +3283,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use BinOp::*;
+        if self.kind(a.ty) == TyKind::Str {
+            if let Some(v) = self.char_binary(fx, op, a, b) {
+                return v;
+            }
+        }
         let unsigned_shift =
             matches!(op, Shl | Shr | WShl) && self.kind(b.ty) == TyKind::Num(Num::U64);
         let x = self.operand_before(fx, a, std::slice::from_ref(b));
@@ -2639,9 +3313,17 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let ak = self.key(a.ty);
         match op {
             In | NotIn => {
-                let test = match self.kind(b.ty) {
-                    TyKind::Str => format!("str_contains({y}, {x})"),
-                    TyKind::List(_) => format!("contains_{}({y}, {x})", self.key(b.ty)),
+                let test = match (self.kind(b.ty), &b.kind) {
+                    (TyKind::Str, TExprKind::Str(lit)) if lit.len() <= 32 => match ascii_masks(lit)
+                    {
+                        Some((lo, hi)) => format!("rt_in_mask({x}, {y}, {lo}, {hi})"),
+                        None => {
+                            format!("rt_in_lit({x}, {y}, \"{}\", {})", c_escape(lit), lit.len())
+                        }
+                    },
+                    (TyKind::Str, _) => format!("str_contains({y}, {x})"),
+                    (TyKind::List(_), _) => format!("contains_{}({y}, {x})", self.key(b.ty)),
+                    _ if self.char_key(fx, a) => format!("has1_{}({y}, {x})", self.key(b.ty)),
                     _ => format!("has_{}({y}, {x})", self.key(b.ty)),
                 };
                 Val::b(if op == In { test } else { format!("(!{test})") })
@@ -2927,6 +3609,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         match seq {
             Seq::List(c, ty) => format!("len_{}({c})", self.key(*ty)),
             Seq::Range { lo, hi, step } => format!("rt_range_len({lo}, {hi}, {step})"),
+            Seq::Pieces { .. } => {
+                unreachable!("pieces are walked only by builtins that need no length")
+            }
         }
     }
 
@@ -2953,10 +3638,47 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 ));
                 v
             }
+            Seq::Pieces { kind, src, sep } => {
+                let pos = fx.tmp_plain("int64_t".into());
+                fx.line(&format!("{pos} = 0;"));
+                fx.line(&format!("for ({i} = 0; ; {i}++) {{"));
+                fx.indent += 1;
+                fx.frames.push(vec![]);
+                // The piece belongs to this iteration's frame, which releases it at the end of
+                // the iteration and before any `break` a builtin emits.
+                let el = fx.tmp(self.cty(Ty::STR), Ty::STR, true);
+                let sep = sep.as_ref().map_or(String::new(), |s| format!("{s}, "));
+                fx.line(&format!(
+                    "if (!str_next_{kind}({src}, {sep}&{pos}, &{el})) break;"
+                ));
+                return (i, el);
+            }
         };
         fx.indent += 1;
         fx.frames.push(vec![]);
         (i, el)
+    }
+
+    /// Hold the string (and separator) of `s.lines`-like pieces for a walk: the walk reads them
+    /// after later code may have changed the variables they came from. An empty separator stops
+    /// the program here, where building the list would have.
+    fn open_pieces(
+        &mut self,
+        fx: &mut Fx<'a>,
+        kind: &'static str,
+        s: &'a TExpr,
+        sep: Option<&'a TExpr>,
+        line: usize,
+    ) -> Seq {
+        let src = self.owned_tmp(fx, s);
+        let sep = sep.map(|x| {
+            let v = self.owned_tmp(fx, x);
+            fx.line(&format!(
+                "if (str_bytes({v}) == 0) rt_panic({line}, \"split separator is empty\");"
+            ));
+            v
+        });
+        Seq::Pieces { kind, src, sep }
     }
 
     /// The sequence a list-consuming builtin iterates. `range(...)` is not built when the builtin
@@ -2983,12 +3705,20 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 | B::Join
                 | B::SetFrom
         );
-        let TExprKind::Builtin(B::Range, rargs) = &arg.kind else {
-            return None;
-        };
         if !walks_once {
             return None;
         }
+        // Pieces of a string: for builtins that need neither the length up front nor an element
+        // after the walk (min and max by key return the best element of the list).
+        if let Some((kind, s, sep)) = string_pieces(arg) {
+            if matches!(b, B::Sum | B::MinBy(_) | B::MaxBy(_) | B::Enumerate) {
+                return None;
+            }
+            return Some(self.open_pieces(fx, kind, s, sep, line));
+        }
+        let TExprKind::Builtin(B::Range, rargs) = &arg.kind else {
+            return None;
+        };
         // The fused range must freeze its bounds just like a materialized range, before
         // evaluating any trailing builtin arguments or entering the loop.
         let vals: Vec<String> = rargs.iter().map(|r| self.owned_tmp(fx, r)).collect();
@@ -3082,6 +3812,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let Some(v) = self.char_builtin(fx, b, args, line) {
+            return v;
+        }
         let fused = match args.first() {
             Some(first) => self.seq_arg(fx, b, first, line),
             None => None,
@@ -3149,7 +3882,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 Val::b("")
             }
             B::Len => Val::b(match self.kind(at(0)) {
-                TyKind::Str => format!("str_len({})", a[0]),
+                TyKind::Str => format!("rt_str_len({})", a[0]),
                 _ => format!("len_{k0}({})", a[0]),
             }),
             B::Stdin => Val::b("rt_stdin()"),
@@ -3234,6 +3967,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 match &seq {
                     Seq::Range { lo, step, .. } => Val::b(format!("({lo} + {best} * {step})")),
                     Seq::List(c, _) => Val::b(format!("{c}->data[{best}]")),
+                    Seq::Pieces { .. } => unreachable!("not walked as pieces"),
                 }
             }
             B::Sort => owned!(format!("sort_{k0}({})", a[0])),
@@ -3270,14 +4004,23 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 _ => owned!(format!("rev_{k0}({})", a[0])),
             },
             B::MapF(f) => {
-                let n = fx.tmp_plain("int64_t".into());
-                fx.line(&format!("{n} = {};", self.seq_len(&seq)));
-                let res = self.new_owned(fx, ty, &format!("{n} ? alloc_{rk}({n}) : NULL"));
+                let sized = !matches!(seq, Seq::Pieces { .. });
+                let res = if sized {
+                    let n = fx.tmp_plain("int64_t".into());
+                    fx.line(&format!("{n} = {};", self.seq_len(&seq)));
+                    self.new_owned(fx, ty, &format!("{n} ? alloc_{rk}({n}) : NULL"))
+                } else {
+                    self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)))
+                };
                 let clo = self.addressable(fx, vals[1].clone(), at(1));
                 let (_, el) = self.open_seq(fx, &seq);
                 let r = self.lambda_call(fx, f, &clo, &[el]);
                 let rv = self.take(fx, r, self.elem(ty));
-                fx.line(&format!("{}->data[{}->len++] = {rv};", res.c, res.c));
+                if sized {
+                    fx.line(&format!("{}->data[{}->len++] = {rv};", res.c, res.c));
+                } else {
+                    fx.line(&format!("push_{rk}(&{}, {rv});", res.c));
+                }
                 self.close_loop(fx);
                 res
             }
@@ -3557,13 +4300,19 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             B::Replace => owned!(format!("str_replace({}, {}, {})", a[0], a[1], a[2])),
             B::Starts => Val::b(format!("str_starts({}, {})", a[0], a[1])),
             B::Ends => Val::b(format!("str_ends({}, {})", a[0], a[1])),
-            B::IsDigit => Val::b(format!("str_all({}, rt_is_digit)", a[0])),
-            B::IsAlpha => Val::b(format!("str_all({}, rt_is_alpha)", a[0])),
-            B::IsAlnum => Val::b(format!("str_all({}, rt_is_alnum)", a[0])),
-            B::IsSpace => Val::b(format!("str_all({}, rt_is_space)", a[0])),
+            B::IsDigit => Val::b(format!("str_isdigit({})", a[0])),
+            B::IsAlpha => Val::b(format!("str_isalpha({})", a[0])),
+            B::IsAlnum => Val::b(format!("str_isalnum({})", a[0])),
+            B::IsSpace => Val::b(format!("str_isspace({})", a[0])),
             B::IsUpper => Val::b(format!("str_cased({}, true)", a[0])),
             B::IsLower => Val::b(format!("str_cased({}, false)", a[0])),
-            B::MapGet => Val::b(format!("getor_{k0}({}, {}, {})", a[0], a[1], a[2])),
+            B::MapGet => Val::b(format!(
+                "getor{}_{k0}({}, {}, {})",
+                if self.char_key(fx, &args[1]) { "1" } else { "" },
+                a[0],
+                a[1],
+                a[2]
+            )),
             B::Keys | B::Values | B::Items => {
                 let res = self.new_owned(
                     fx,
@@ -3812,6 +4561,28 @@ fn reads_roots(e: &TExpr, roots: &[Root]) -> bool {
         }
     });
     found
+}
+
+/// An operand that changes no variable and can leave the expression only by stopping the program
+/// (a failed index or division): variables, literals, fields, indexing, arithmetic, `len` and
+/// `str`. No calls, blocks or recovery (`?`, `??`).
+fn plain_operand(e: &TExpr) -> bool {
+    match &e.kind {
+        TExprKind::Int(_)
+        | TExprKind::Float(_)
+        | TExprKind::Bool(_)
+        | TExprKind::Str(_)
+        | TExprKind::Local(_)
+        | TExprKind::Global(_)
+        | TExprKind::Capture(_) => true,
+        TExprKind::ToFloat(x)
+        | TExprKind::Field(x, _)
+        | TExprKind::TupleGet(x, _)
+        | TExprKind::Unary(_, x) => plain_operand(x),
+        TExprKind::Binary(_, a, b) | TExprKind::Index(a, b) => plain_operand(a) && plain_operand(b),
+        TExprKind::Builtin(Builtin::Len | Builtin::ToStr, args) => args.iter().all(plain_operand),
+        _ => false,
+    }
 }
 
 fn is_pure(e: &TExpr) -> bool {

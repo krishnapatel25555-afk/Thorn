@@ -27,6 +27,7 @@
 #endif
 
 #define RT_UNLIKELY(x) __builtin_expect(!!(x), 0)
+#define RT_LIKELY(x) __builtin_expect(!!(x), 1)
 #define RT_NORETURN __attribute__((noreturn))
 #define RT_COLD __attribute__((cold, noinline))
 
@@ -165,6 +166,15 @@ static void *rt_realloc(void *p, size_t n) {
 }
 #else
 #define RT_CHECK_LIVE(rc) ((void)0)
+/* Sanitizer builds use malloc for every block, so that their checks see each one. */
+#if defined(__SANITIZE_ADDRESS__) || defined(THORN_PLAIN_MALLOC)
+#define RT_PLAIN_MALLOC 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
+#define RT_PLAIN_MALLOC 1
+#endif
+#endif
+#ifdef RT_PLAIN_MALLOC
 static inline void *rt_alloc(size_t n) {
     void *p = malloc(n);
     if (RT_UNLIKELY(!p)) rt_oom();
@@ -181,7 +191,139 @@ static inline void *rt_realloc(void *p, size_t n) {
     return p;
 }
 static inline void rt_free(void *p) { free(p); }
+#else
+/* Small blocks come from size classes: a free list per 16-byte class, refilled from 64 KiB
+   chunks, so most allocations and frees take a few instructions instead of malloc's bins.
+   Programs are single-threaded; threads will need lists of their own. Every block starts with an
+   8-byte header holding its class, or 0 for a block from malloc. A class block that grows past
+   RT_GROW_MAX moves to malloc, which can extend it in place: a container that keeps growing
+   would otherwise leave a free block behind in every class it passed through. */
+#define RT_GRAIN 16
+#define RT_SMALL_MAX 512 /* the largest class block, header included */
+#define RT_GROW_MAX 128  /* the largest class block a growing block moves into */
+static void *rt_free_lists[RT_SMALL_MAX / RT_GRAIN + 1];
+static char *rt_chunk_p, *rt_chunk_e;
+
+static inline void rt_push_free(void *p, size_t c) {
+    *(void **)p = rt_free_lists[c];
+    rt_free_lists[c] = p;
+}
+
+RT_COLD static void *rt_carve(size_t c) {
+    size_t bytes = c * RT_GRAIN;
+    if ((size_t)(rt_chunk_e - rt_chunk_p) < bytes) {
+        /* What is left of the chunk becomes a free block of its own size. */
+        size_t rest = (size_t)(rt_chunk_e - rt_chunk_p);
+        if (rest >= RT_GRAIN) {
+            ((uint64_t *)rt_chunk_p)[0] = rest / RT_GRAIN;
+            rt_push_free((uint64_t *)rt_chunk_p + 1, rest / RT_GRAIN);
+        }
+        size_t size = (size_t)64 << 10;
+        rt_chunk_p = (char *)malloc(size);
+        if (RT_UNLIKELY(!rt_chunk_p)) rt_oom();
+        rt_chunk_e = rt_chunk_p + size;
+    }
+    uint64_t *b = (uint64_t *)rt_chunk_p;
+    rt_chunk_p += bytes;
+    b[0] = c;
+    return b + 1;
+}
+
+static void *rt_big_alloc(size_t n) {
+    if (RT_UNLIKELY(n > SIZE_MAX - 8)) rt_oom();
+    uint64_t *b = (uint64_t *)malloc(n + 8);
+    if (RT_UNLIKELY(!b)) rt_oom();
+    b[0] = 0;
+    return b + 1;
+}
+
+static inline void *rt_alloc(size_t n) {
+    if (RT_LIKELY(n <= RT_SMALL_MAX - 8)) {
+        size_t c = (n + 8 + RT_GRAIN - 1) / RT_GRAIN;
+        void *p = rt_free_lists[c];
+        if (RT_LIKELY(p != NULL)) {
+            rt_free_lists[c] = *(void **)p;
+            return p;
+        }
+        return rt_carve(c);
+    }
+    return rt_big_alloc(n);
+}
+
+static inline void rt_free(void *p) {
+    if (!p) return;
+    uint64_t c = ((uint64_t *)p)[-1];
+    if (RT_LIKELY(c != 0)) rt_push_free(p, c);
+    else free((uint64_t *)p - 1);
+}
+
+static inline void *rt_calloc(size_t count, size_t size) {
+    size_t n;
+    if (RT_UNLIKELY(__builtin_mul_overflow(count, size, &n))) rt_oom();
+    if (n <= RT_SMALL_MAX - 8) {
+        void *p = rt_alloc(n);
+        memset(p, 0, n);
+        return p;
+    }
+    if (RT_UNLIKELY(n > SIZE_MAX - 8)) rt_oom();
+    /* calloc can hand over pages the system already zeroed, where memset would touch them all. */
+    uint64_t *b = (uint64_t *)calloc(1, n + 8);
+    if (RT_UNLIKELY(!b)) rt_oom();
+    return b + 1;
+}
+
+static void *rt_realloc(void *p, size_t n) {
+    if (!p) return rt_alloc(n);
+    uint64_t c = ((uint64_t *)p)[-1];
+    if (c != 0) {
+        size_t have = c * RT_GRAIN - 8;
+        if (n <= have) return p;
+        void *q = n <= RT_GROW_MAX - 8 ? rt_alloc(n) : rt_big_alloc(n);
+        memcpy(q, p, have);
+        rt_free(p);
+        return q;
+    }
+    if (RT_UNLIKELY(n > SIZE_MAX - 8)) rt_oom();
+    uint64_t *b = (uint64_t *)realloc((uint64_t *)p - 1, n + 8);
+    if (RT_UNLIKELY(!b)) rt_oom();
+    return b + 1;
+}
 #endif
+#endif
+
+/* Tables: the storage of a local `[int]` list that the compiler keeps narrow (codegen/narrow.rs).
+   On Linux a table of 2 MiB or more starts on a 2 MiB boundary, so transparent huge pages can
+   back it: far fewer page faults and TLB misses for a big table read at random (Collatz). */
+static void *rt_table_alloc(size_t bytes) {
+    if (!bytes) return NULL;
+#if defined(__linux__) && !defined(THORN_DEBUG_ALLOC)
+    void *p;
+    if (bytes >= ((size_t)2 << 20)) {
+        if (posix_memalign(&p, (size_t)2 << 20, bytes)) rt_oom();
+    } else if (!(p = malloc(bytes))) {
+        rt_oom();
+    }
+    return p;
+#else
+    return rt_alloc(bytes);
+#endif
+}
+static void rt_table_free(void *p) {
+#if defined(__linux__) && !defined(THORN_DEBUG_ALLOC)
+    free(p);
+#else
+    rt_free(p);
+#endif
+}
+static void *rt_table_realloc(void *p, size_t bytes) {
+#if defined(__linux__) && !defined(THORN_DEBUG_ALLOC)
+    void *q = realloc(p, bytes);
+    if (RT_UNLIKELY(!q)) rt_oom();
+    return q;
+#else
+    return rt_realloc(p, bytes);
+#endif
+}
 
 static inline int64_t rt_grow(int64_t cap, int64_t need) {
     int64_t c = 4;
@@ -192,17 +334,46 @@ static inline int64_t rt_grow(int64_t cap, int64_t need) {
 
 /* ------------------------------------------------------------------ checked integer arithmetic */
 
+/* With a constant operand (`i+1`, `3*x`), `+` and `*` check overflow as a range test on the other
+   operand before plain arithmetic. The result and the check are the same as the overflow
+   builtins', but the C compiler can still see what the arithmetic does to known bits and
+   ranges, which it cannot through the builtins: after `x=3*x+1` with x odd, it knows x is even
+   (Collatz, 10% faster). */
 static inline int64_t rt_add(int64_t a, int64_t b, int line) {
+    if (__builtin_constant_p(a) && !__builtin_constant_p(b)) {
+        int64_t t = a;
+        a = b;
+        b = t;
+    }
+    if (__builtin_constant_p(b)) {
+        if (RT_UNLIKELY(b >= 0 ? a > INT64_MAX - b : a < INT64_MIN - b)) rt_panic(line, "integer overflow in +");
+        return a + b;
+    }
     int64_t r;
     if (RT_UNLIKELY(__builtin_add_overflow(a, b, &r))) rt_panic(line, "integer overflow in +");
     return r;
 }
+/* Not for `-`: with `r-1` and `r+2` both visible, GCC relates the bounds of a 3x3 neighbour
+   loop (Life) and reshapes it with a spilled counter, 18% slower. */
 static inline int64_t rt_sub(int64_t a, int64_t b, int line) {
     int64_t r;
     if (RT_UNLIKELY(__builtin_sub_overflow(a, b, &r))) rt_panic(line, "integer overflow in -");
     return r;
 }
 static inline int64_t rt_mul(int64_t a, int64_t b, int line) {
+    if (__builtin_constant_p(a) && !__builtin_constant_p(b)) {
+        int64_t t = a;
+        a = b;
+        b = t;
+    }
+    if (__builtin_constant_p(b)) {
+        bool over = b > 1    ? a > INT64_MAX / b || a < INT64_MIN / b
+                    : b < -1 ? a < INT64_MAX / b || a > INT64_MIN / b
+                    : b == -1 ? a == INT64_MIN
+                              : false;
+        if (RT_UNLIKELY(over)) rt_panic(line, "integer overflow in *");
+        return b == -1 ? -a : a * b;
+    }
     int64_t r;
     if (RT_UNLIKELY(__builtin_mul_overflow(a, b, &r))) rt_panic(line, "integer overflow in *");
     return r;
@@ -212,17 +383,21 @@ static inline int64_t rt_neg(int64_t a, int line) {
     return -a;
 }
 static inline int64_t rt_abs(int64_t a, int line) { return a < 0 ? rt_neg(a, line) : a; }
+/* `//` and `%` divide by the same d (b, or 1 for b == -1, where `//` negates instead, so that
+   INT64_MIN % -1 cannot trap): `n%b` and a later `n//b` can then share one division. */
 static inline int64_t rt_floordiv(int64_t a, int64_t b, int line) {
     if (RT_UNLIKELY(b == 0)) rt_panic(line, "division by zero");
     if (RT_UNLIKELY(a == INT64_MIN && b == -1)) rt_panic(line, "integer overflow in //");
-    int64_t q = a / b;
-    if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
+    int64_t d = b + 2 * (int64_t)(b == -1); /* 1 for b == -1, else b; no branch, so GCC sees one value */
+    int64_t q = a / d, r = a % d;
+    if (b == -1) q = -q;
+    if (r != 0 && ((r < 0) != (b < 0))) q--;
     return q;
 }
 static inline int64_t rt_mod(int64_t a, int64_t b, int line) {
     if (RT_UNLIKELY(b == 0)) rt_panic(line, "modulo by zero");
-    if (RT_UNLIKELY(b == -1)) return 0;
-    int64_t r = a % b;
+    int64_t d = b + 2 * (int64_t)(b == -1); /* 1 for b == -1, else b; no branch, so GCC sees one value */
+    int64_t r = a % d;
     if (r != 0 && ((r < 0) != (b < 0))) r += b;
     return r;
 }
@@ -308,6 +483,73 @@ static inline int64_t rt_index(int64_t i, int64_t n, int line) {
     int64_t j = i < 0 ? i + n : i;
     if (RT_UNLIKELY((uint64_t)j >= (uint64_t)n)) rt_panic(line, "index %lld out of range (length %lld)", (long long)i, (long long)n);
     return j;
+}
+
+/* A narrow list: 32-bit values until one does not fit, then 64-bit. Only the function that owns
+   it sees it, through these functions, so no other code depends on the representation. */
+typedef struct {
+    int64_t len;
+    void *data;
+    bool wide;
+} RtNarrow;
+
+static inline bool rt_fits_i32(int64_t v) { return v >= INT32_MIN && v <= INT32_MAX; }
+
+/* `l=[c]*n`. The old storage is released after the new one is made, as for a list. */
+static void rt_narrow_new(RtNarrow *l, int64_t c, int64_t n) {
+    if (n < 0) n = 0;
+    bool wide = !rt_fits_i32(c);
+    void *d = rt_table_alloc(rt_array_bytes(0, (uint64_t)n, wide ? 8 : 4));
+    if (wide) {
+        for (int64_t j = 0; j < n; j++) ((int64_t *)d)[j] = c;
+    } else if (c == 0) {
+        if (n) memset(d, 0, (size_t)n * 4);
+    } else {
+        for (int64_t j = 0; j < n; j++) ((int32_t *)d)[j] = (int32_t)c;
+    }
+    rt_table_free(l->data);
+    l->data = d;
+    l->len = n;
+    l->wide = wide;
+}
+
+static inline void rt_narrow_free(RtNarrow *l) {
+    rt_table_free(l->data);
+    l->data = NULL;
+    l->len = 0;
+}
+
+/* Every value to 64 bits, in place from the end: element j moves from bytes [4j, 4j+4) to
+   [8j, 8j+8), which hold only elements already moved. memcpy keeps the C compiler from
+   reordering the two views of the same bytes. */
+RT_COLD static void rt_narrow_widen(RtNarrow *l) {
+    int64_t n = l->len;
+    char *d = (char *)rt_table_realloc(l->data, rt_array_bytes(0, (uint64_t)n, 8));
+    for (int64_t j = n - 1; j >= 0; j--) {
+        int32_t v;
+        memcpy(&v, d + 4 * j, 4);
+        int64_t w = v;
+        memcpy(d + 8 * j, &w, 8);
+    }
+    l->data = d;
+    l->wide = true;
+}
+
+static inline int64_t rt_narrow_get(const RtNarrow *l, int64_t i, int line) {
+    int64_t j = rt_index(i, l->len, line);
+    return l->wide ? ((const int64_t *)l->data)[j] : ((const int32_t *)l->data)[j];
+}
+
+static inline void rt_narrow_set(RtNarrow *l, int64_t i, int64_t v, int line) {
+    int64_t j = rt_index(i, l->len, line);
+    if (!l->wide) {
+        if (__builtin_expect(rt_fits_i32(v), 1)) {
+            ((int32_t *)l->data)[j] = (int32_t)v;
+            return;
+        }
+        rt_narrow_widen(l);
+    }
+    ((int64_t *)l->data)[j] = v;
 }
 
 /* Ranges that are iterated without being built (`range(a,b,s).map{...}`). */
@@ -399,10 +641,37 @@ static Str str_alloc(int64_t cap) {
     return s;
 }
 
+/* memmove for the short strings most programs make, without a call: all reads come before any
+   write, so the regions may overlap. */
+static inline void rt_copy(char *d, const char *s, int64_t n) {
+    if (n <= 16) {
+        if (n >= 8) {
+            uint64_t a, b;
+            memcpy(&a, s, 8);
+            memcpy(&b, s + n - 8, 8);
+            memcpy(d, &a, 8);
+            memcpy(d + n - 8, &b, 8);
+        } else if (n >= 4) {
+            uint32_t a, b;
+            memcpy(&a, s, 4);
+            memcpy(&b, s + n - 4, 4);
+            memcpy(d, &a, 4);
+            memcpy(d + n - 4, &b, 4);
+        } else if (n > 0) {
+            char a = s[0], b = s[n / 2], c = s[n - 1];
+            d[0] = a;
+            d[n / 2] = b;
+            d[n - 1] = c;
+        }
+        return;
+    }
+    memmove(d, s, (size_t)n);
+}
+
 static Str str_new(const char *p, int64_t n) {
     if (n == 0) return NULL;
     Str s = str_alloc(n);
-    memcpy(s->data, p, (size_t)n);
+    rt_copy(s->data, p, n);
     s->data[n] = 0;
     s->len = n;
     return s;
@@ -422,7 +691,7 @@ static Str rt_char_strs[256];
 static inline Str str_char(unsigned char c) { return rt_char_strs[c]; }
 
 /* Make *sb unique with room for `extra` more bytes, for in-place appends. */
-static void str_reserve(Str *sb, int64_t extra) {
+static void str_reserve_more(Str *sb, int64_t extra) {
     Str s = *sb;
     int64_t len = str_bytes(s), need = rt_len_add(len, extra);
     if (s && s->rc == 1 && s->cap >= need) return;
@@ -443,11 +712,19 @@ static void str_reserve(Str *sb, int64_t extra) {
     *sb = s;
 }
 
-static void sb_add(Str *sb, const char *p, int64_t n) {
+static inline void str_reserve(Str *sb, int64_t extra) {
+    Str s = *sb;
+    if (RT_LIKELY(s && s->rc == 1 && extra >= 0 && s->cap - s->len >= extra)) return;
+    str_reserve_more(sb, extra);
+}
+
+/* Out of line: inlined, it changed register allocation in hot loops that only end with output
+   (Life 9.7 -> 11.9 ms). */
+static __attribute__((noinline)) void sb_add(Str *sb, const char *p, int64_t n) {
     if (n == 0) return;
     str_reserve(sb, n);
     Str s = *sb;
-    memcpy(s->data + s->len, p, (size_t)n);
+    rt_copy(s->data + s->len, p, n);
     s->len += n;
     s->data[s->len] = 0;
     s->hash = 0;
@@ -515,6 +792,41 @@ static inline Str str_concat(Str a, Str b) {
     return r;
 }
 
+/* s = t + s, in place when s is unique. The caller ensures t is not s. */
+static void str_prepend(Str *s, Str t) {
+    int64_t m = str_bytes(t);
+    if (!m) return;
+    Str d = *s;
+    if (!d || d->rc != 1) {
+        *s = str_concat(t, d);
+        release_str(d);
+        return;
+    }
+    int64_t n = d->len;
+    int32_t ascii = d->ascii == 1 && t->ascii == 1 ? 1 : -1;
+    str_reserve(s, m);
+    d = *s;
+    rt_copy(d->data + m, d->data, n + 1);
+    rt_copy(d->data, t->data, m);
+    d->len = n + m;
+    d->hash = 0;
+    d->ascii = ascii;
+}
+
+/* s = "": keep the buffer when nothing else holds the string, for the appends that follow. */
+static inline void str_clear(Str *s) {
+    Str d = *s;
+    if (d && d->rc == 1) {
+        d->len = 0;
+        d->data[0] = 0;
+        d->hash = 0;
+        d->ascii = 1;
+        return;
+    }
+    *s = NULL;
+    release_str(d);
+}
+
 /* s += t, in place when s is unique. In `s+=s` the bytes to add belong to the string that grows,
    and growing may move or free them: a second reference keeps them until they are copied. */
 static inline void str_append(Str *s, Str t) {
@@ -527,17 +839,36 @@ static inline void str_append(Str *s, Str t) {
     sb_addstr(s, t);
 }
 
+/* Whether the bytes are all ASCII: eight at a time, 64 between exits. */
+static bool rt_bytes_ascii(const char *p, int64_t n) {
+    uint64_t any = 0;
+    while (n >= 64) {
+        for (int k = 0; k < 8; k++) {
+            uint64_t w;
+            memcpy(&w, p + 8 * k, 8);
+            any |= w;
+        }
+        if (any & 0x8080808080808080ULL) return false;
+        p += 64;
+        n -= 64;
+    }
+    while (n >= 8) {
+        uint64_t w;
+        memcpy(&w, p, 8);
+        any |= w;
+        p += 8;
+        n -= 8;
+    }
+    while (n > 0) {
+        any |= (unsigned char)*p++;
+        n--;
+    }
+    return !(any & 0x8080808080808080ULL);
+}
+
 static bool str_is_ascii(Str s) {
     if (!s) return true;
-    if (s->ascii < 0) {
-        int32_t a = 1;
-        for (int64_t i = 0; i < s->len; i++)
-            if ((unsigned char)s->data[i] >= 0x80) {
-                a = 0;
-                break;
-            }
-        s->ascii = a;
-    }
+    if (s->ascii < 0) s->ascii = rt_bytes_ascii(s->data, s->len);
     return s->ascii == 1;
 }
 
@@ -548,6 +879,11 @@ static int64_t str_len(Str s) {
     for (int64_t i = 0; i < s->len; i++) n += ((unsigned char)s->data[i] & 0xC0) != 0x80;
     return n;
 }
+
+/* `s.len` in a program: the length of a string already known to be ASCII without a call. (The
+   runtime's own callers keep str_len out of line: inlining it there changed register allocation
+   in unrelated hot loops, 18% on Life.) */
+static inline int64_t rt_str_len(Str s) { return s && s->ascii == 1 ? s->len : str_len(s); }
 
 /* Byte offset of code point `cp` (cp may equal the length). */
 static int64_t str_offset(Str s, int64_t cp) {
@@ -579,7 +915,10 @@ static Str str_at_e(Str s, int64_t i, int line, Str *err) {
     int64_t off = str_offset(s, j);
     return str_new(s->data + off, utf8_bounded_width((unsigned char)s->data[off], s->len - off));
 }
-static inline Str str_at(Str s, int64_t i, int line) { return str_at_e(s, i, line, NULL); }
+static inline Str str_at(Str s, int64_t i, int line) {
+    if (s && s->ascii == 1) return str_char((unsigned char)s->data[rt_index(i, s->len, line)]);
+    return str_at_e(s, i, line, NULL);
+}
 
 static inline void slice_bounds(int64_t n, bool has_lo, int64_t lo, bool has_hi, int64_t hi, int64_t *a, int64_t *b) {
     lo = has_lo ? (lo < 0 ? lo + n : lo) : 0;
@@ -613,15 +952,30 @@ static inline int cmp_str(Str a, Str b) {
 static inline bool eq_str(Str a, Str b) { return str_eq(a, b); }
 
 static inline uint64_t hash_str(Str s) {
-    if (!s) return 0x51ed270b27a5d0c7ULL;
+    /* Every empty string hashes alike: most are NULL, but some operations (`a+a` on empty
+       strings, an interpolation of empty pieces) leave an allocated string of no bytes. */
+    if (!s || !s->len) return 0x51ed270b27a5d0c7ULL;
     if (!s->hash) s->hash = rt_hash_bytes(s->data, s->len) | 1;
     return s->hash;
+}
+
+/* The first `c` in h[from..n), or -1. A short range is scanned inline: a call to memchr costs
+   more than the scan for the few bytes of a typical `c in "([{"`. */
+static inline int64_t rt_find_byte(const char *h, int64_t from, int64_t n, char c) {
+    if (n - from <= 32) {
+        for (int64_t i = from; i < n; i++)
+            if (h[i] == c) return i;
+        return -1;
+    }
+    const char *p = (const char *)memchr(h + from, c, (size_t)(n - from));
+    return p ? p - h : -1;
 }
 
 static int64_t str_find_bytes(Str hay, Str needle, int64_t from) {
     int64_t n = str_bytes(hay), m = str_bytes(needle);
     if (m == 0) return from <= n ? from : -1;
     const char *h = str_ptr(hay), *nd = str_ptr(needle);
+    if (m == 1) return from < n ? rt_find_byte(h, from, n, nd[0]) : -1;
     for (int64_t i = from; i + m <= n; i++) {
         const char *p = memchr(h + i, nd[0], (size_t)(n - m - i + 1));
         if (!p) return -1;
@@ -631,7 +985,36 @@ static int64_t str_find_bytes(Str hay, Str needle, int64_t from) {
     return -1;
 }
 
-static inline bool str_contains(Str hay, Str needle) { return str_find_bytes(hay, needle, 0) >= 0; }
+static inline bool str_contains(Str hay, Str needle) {
+    if (needle && needle->len == 1) return rt_find_byte(str_ptr(hay), 0, str_bytes(hay), needle->data[0]) >= 0;
+    return str_find_bytes(hay, needle, 0) >= 0;
+}
+
+/* `x in "..."` with a literal: a one-byte needle is compared with the literal's bytes, which the C
+   compiler sees as constants. Anything else is an ordinary substring search. */
+/* The byte of a one-byte ASCII string, or -1: the keys a text map keeps a direct table for. */
+static inline int rt_key_byte(Str k) { return k && k->len == 1 && (unsigned char)k->data[0] < 128 ? (unsigned char)k->data[0] : -1; }
+
+/* Whether byte b is one of an ASCII literal's bytes: lo and hi hold its bytes below 64 and
+   from 64 to 127. */
+static inline bool rt_byte_in_mask(unsigned b, uint64_t lo, uint64_t hi) {
+    /* without branches: text mixes bytes below and above 64 unpredictably */
+    return ((b < 64 ? lo : hi) >> (b & 63)) & (b < 128);
+}
+/* needle in an ASCII literal, also given as its masks */
+static inline bool rt_in_mask(Str needle, Str hay, uint64_t lo, uint64_t hi) {
+    if (needle && needle->len == 1) return rt_byte_in_mask((unsigned char)needle->data[0], lo, hi);
+    return str_contains(hay, needle);
+}
+static inline bool rt_in_lit(Str needle, Str hay, const char *lit, int64_t n) {
+    if (needle && needle->len == 1) {
+        char c = needle->data[0];
+        for (int64_t i = 0; i < n; i++)
+            if (lit[i] == c) return true;
+        return false;
+    }
+    return str_contains(hay, needle);
+}
 
 /* index in code points, or -1 */
 static int64_t str_find(Str hay, Str needle) {
@@ -671,10 +1054,37 @@ static Str str_repeat(Str s, int64_t k, int line) {
     if (k <= 0 || !s) return NULL;
     int64_t total;
     if (__builtin_mul_overflow(str_bytes(s), k, &total)) rt_panic(line, "string repetition is too large");
-    Str r = NULL;
-    str_reserve(&r, total);
-    for (int64_t i = 0; i < k; i++) sb_addstr(&r, s);
+    Str r = str_alloc(total);
+    int64_t n = s->len;
+    for (int64_t i = 0; i < k; i++) memcpy(r->data + i * n, s->data, (size_t)n);
+    r->data[total] = 0;
+    r->len = total;
+    r->ascii = s->ascii;
     return r;
+}
+
+/* s += t*k without making t*k. */
+static void str_append_repeat_more(Str *s, Str t, int64_t k, int line) {
+    int64_t total;
+    if (__builtin_mul_overflow(str_bytes(t), k, &total)) rt_panic(line, "string repetition is too large");
+    if (RT_UNLIKELY(t == *s)) {
+        Str r = str_repeat(t, k, line);
+        str_append(s, r);
+        release_str(r);
+        return;
+    }
+    str_reserve(s, total);
+    Str d = *s;
+    int64_t n = t->len;
+    for (int64_t i = 0; i < k; i++) rt_copy(d->data + d->len + i * n, t->data, n);
+    d->len += total;
+    d->data[d->len] = 0;
+    d->hash = 0;
+    d->ascii = d->ascii == 1 && t->ascii == 1 ? 1 : -1;
+}
+/* The count is often 0 (roman numerals): no call then. */
+static inline void str_append_repeat(Str *s, Str t, int64_t k, int line) {
+    if (k > 0 && t) str_append_repeat_more(s, t, k, line);
 }
 
 static inline bool rt_isspace(unsigned char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
@@ -691,12 +1101,20 @@ static Str str_trim(Str s) {
 static Str str_case(Str s, bool upper) {
     int64_t n = str_bytes(s);
     if (!n) return NULL;
-    Str r = str_new(s->data, n);
-    for (int64_t i = 0; i < n; i++) {
-        char c = r->data[i];
-        if (upper && c >= 'a' && c <= 'z') r->data[i] = (char)(c - 32);
-        if (!upper && c >= 'A' && c <= 'Z') r->data[i] = (char)(c + 32);
+    /* Only ASCII letters change. A string with none to change is shared, not copied. */
+    const unsigned char from = upper ? 'a' : 'A';
+    const unsigned char *p = (const unsigned char *)s->data;
+    int64_t i = 0;
+    while (i < n && (unsigned char)(p[i] - from) >= 26) i++;
+    if (i == n) return retain_str(s);
+    Str r = str_alloc(n);
+    memcpy(r->data, p, (size_t)i);
+    for (; i < n; i++) {
+        unsigned char c = p[i];
+        r->data[i] = (char)(c ^ ((unsigned char)(c - from) < 26 ? 32 : 0));
     }
+    r->data[n] = 0;
+    r->len = n;
     r->ascii = s->ascii;
     return r;
 }
@@ -726,21 +1144,40 @@ static Str str_rev(Str s) {
 }
 
 typedef bool (*rt_charpred)(unsigned char);
-static bool rt_is_digit(unsigned char c) { return c >= '0' && c <= '9'; }
-static bool rt_is_alpha(unsigned char c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; }
-static bool rt_is_alnum(unsigned char c) { return rt_is_digit(c) || rt_is_alpha(c); }
-static bool rt_is_space(unsigned char c) { return rt_isspace(c); }
-static bool rt_is_upper(unsigned char c) { return c >= 'A' && c <= 'Z'; }
-static bool rt_is_lower(unsigned char c) { return c >= 'a' && c <= 'z'; }
-static bool str_all(Str s, rt_charpred f) {
+static inline bool rt_is_digit(unsigned char c) { return c >= '0' && c <= '9'; }
+static inline bool rt_is_alpha(unsigned char c) { return (c | 32) >= 'a' && (c | 32) <= 'z'; }
+static inline bool rt_is_alnum(unsigned char c) { return rt_is_digit(c) || rt_is_alpha(c); }
+static inline bool rt_is_space(unsigned char c) { return rt_isspace(c); }
+static inline bool rt_is_upper(unsigned char c) { return c >= 'A' && c <= 'Z'; }
+static inline bool rt_is_lower(unsigned char c) { return c >= 'a' && c <= 'z'; }
+static inline bool str_all(Str s, rt_charpred f) {
     int64_t n = str_bytes(s);
     if (!n) return false;
     for (int64_t i = 0; i < n; i++)
         if (!f((unsigned char)s->data[i])) return false;
     return true;
 }
+/* `isdigit` and friends: true for a non-empty string of such characters. Spelled out per test so
+   the test is inlined; a one-character string (from `chars` or indexing) is the common case. */
+#define RT_ALL_CHARS(name, pred)                                          \
+    static inline bool name(Str s) {                                      \
+        int64_t n = str_bytes(s);                                         \
+        if (n == 1) return pred((unsigned char)s->data[0]);              \
+        if (!n) return false;                                             \
+        for (int64_t i = 0; i < n; i++)                                   \
+            if (!pred((unsigned char)s->data[i])) return false;          \
+        return true;                                                      \
+    }
+RT_ALL_CHARS(str_isdigit, rt_is_digit)
+RT_ALL_CHARS(str_isalpha, rt_is_alpha)
+RT_ALL_CHARS(str_isalnum, rt_is_alnum)
+RT_ALL_CHARS(str_isspace, rt_is_space)
 /* Python semantics: isupper/islower need at least one cased character and no opposite case. */
-static bool str_cased(Str s, bool upper) {
+static inline bool str_cased(Str s, bool upper) {
+    if (s && s->len == 1) {
+        unsigned char c = (unsigned char)s->data[0];
+        return upper ? rt_is_upper(c) : rt_is_lower(c);
+    }
     bool any = false;
     for (int64_t i = 0; i < str_bytes(s); i++) {
         unsigned char c = (unsigned char)s->data[i];
@@ -763,74 +1200,121 @@ static void strs_push(RtStrs *v, Str s) {
     v->p[v->n++] = s;
 }
 
+/* Pieces of a string, one at a time. Each `str_next_*` returns false when no piece is left;
+   otherwise it stores a new reference to the next piece in *out and advances *pos, which starts
+   at 0. The list builders below are made from them, so a loop that walks the pieces without
+   building the list (generated code does this for `for l in s.lines` and `s.split.map{...}`)
+   sees exactly the pieces the list would hold. */
+static inline bool str_next_ws(Str s, int64_t *pos, Str *out) {
+    int64_t n = str_bytes(s), i = *pos;
+    const char *p = str_ptr(s);
+    while (i < n && rt_isspace((unsigned char)p[i])) i++;
+    if (i >= n) {
+        *pos = n;
+        return false;
+    }
+    int64_t j = i;
+    while (j < n && !rt_isspace((unsigned char)p[j])) j++;
+    *out = j - i == 1 ? str_char((unsigned char)p[i]) : str_new(p + i, j - i);
+    *pos = j;
+    return true;
+}
+
+/* The separator is not empty (callers check). *pos is -1 once the last piece is taken. */
+static inline bool str_next_sep(Str s, Str sep, int64_t *pos, Str *out) {
+    int64_t i = *pos;
+    if (i < 0) return false;
+    int64_t j = str_find_bytes(s, sep, i);
+    if (j >= 0) {
+        *out = str_new(s->data + i, j - i);
+        *pos = j + str_bytes(sep);
+    } else {
+        *out = str_new(str_ptr(s) + i, str_bytes(s) - i);
+        *pos = -1;
+    }
+    return true;
+}
+
+static inline bool str_next_line(Str s, int64_t *pos, Str *out) {
+    int64_t n = str_bytes(s), i = *pos;
+    if (i >= n) return false;
+    const char *p = s->data;
+    const char *nl = memchr(p + i, '\n', (size_t)(n - i));
+    int64_t j = nl ? nl - p : n;
+    int64_t e = (j > i && p[j - 1] == '\r') ? j - 1 : j;
+    *out = str_new(p + i, e - i);
+    *pos = j + 1;
+    return true;
+}
+
+static inline bool str_next_word(Str s, int64_t *pos, Str *out) {
+    int64_t n = str_bytes(s), i = *pos;
+    const char *p = str_ptr(s);
+    while (i < n && !rt_is_alpha((unsigned char)p[i])) i++;
+    if (i >= n) {
+        *pos = n;
+        return false;
+    }
+    int64_t j = i;
+    while (j < n && rt_is_alpha((unsigned char)p[j])) j++;
+    *out = j - i == 1 ? str_char((unsigned char)p[i]) : str_new(p + i, j - i);
+    *pos = j;
+    return true;
+}
+
+static inline bool str_next_char(Str s, int64_t *pos, Str *out) {
+    int64_t n = str_bytes(s), i = *pos;
+    if (i >= n) return false;
+    unsigned char c = (unsigned char)s->data[i];
+    int64_t w = utf8_bounded_width(c, n - i);
+    *out = w == 1 ? str_char(c) : str_new(s->data + i, w);
+    *pos = i + w;
+    return true;
+}
+
 static RtStrs str_split_ws(Str s) {
     RtStrs v = {0};
-    int64_t n = str_bytes(s), i = 0;
-    const char *p = str_ptr(s);
-    while (i < n) {
-        while (i < n && rt_isspace((unsigned char)p[i])) i++;
-        int64_t j = i;
-        while (j < n && !rt_isspace((unsigned char)p[j])) j++;
-        if (j > i) strs_push(&v, j - i == 1 ? str_char((unsigned char)p[i]) : str_new(p + i, j - i));
-        i = j;
-    }
+    int64_t i = 0;
+    Str x;
+    while (str_next_ws(s, &i, &x)) strs_push(&v, x);
     return v;
 }
 
 static RtStrs str_split_sep(Str s, Str sep, int line) {
     RtStrs v = {0};
-    int64_t m = str_bytes(sep);
-    if (m == 0) rt_panic(line, "split separator is empty");
-    int64_t i = 0, j;
-    while ((j = str_find_bytes(s, sep, i)) >= 0) {
-        strs_push(&v, str_new(s->data + i, j - i));
-        i = j + m;
-    }
-    strs_push(&v, str_new(str_ptr(s) + i, str_bytes(s) - i));
+    if (str_bytes(sep) == 0) rt_panic(line, "split separator is empty");
+    int64_t i = 0;
+    Str x;
+    while (str_next_sep(s, sep, &i, &x)) strs_push(&v, x);
     return v;
 }
 
 static RtStrs str_lines(Str s) {
     RtStrs v = {0};
-    int64_t n = str_bytes(s), i = 0;
-    const char *p = str_ptr(s);
-    while (i < n) {
-        const char *nl = memchr(p + i, '\n', (size_t)(n - i));
-        int64_t j = nl ? nl - p : n;
-        int64_t e = (j > i && p[j - 1] == '\r') ? j - 1 : j;
-        strs_push(&v, str_new(p + i, e - i));
-        i = j + 1;
-    }
+    int64_t i = 0;
+    Str x;
+    while (str_next_line(s, &i, &x)) strs_push(&v, x);
     return v;
 }
 
 static RtStrs str_words(Str s) {
     RtStrs v = {0};
-    int64_t n = str_bytes(s), i = 0;
-    const char *p = str_ptr(s);
-    while (i < n) {
-        while (i < n && !rt_is_alpha((unsigned char)p[i])) i++;
-        int64_t j = i;
-        while (j < n && rt_is_alpha((unsigned char)p[j])) j++;
-        if (j > i) strs_push(&v, str_new(p + i, j - i));
-        i = j;
-    }
+    int64_t i = 0;
+    Str x;
+    while (str_next_word(s, &i, &x)) strs_push(&v, x);
     return v;
 }
 
 static RtStrs str_chars(Str s) {
     RtStrs v = {0};
-    int64_t n = str_bytes(s), i = 0;
-    while (i < n) {
-        unsigned char c = (unsigned char)s->data[i];
-        int64_t w = utf8_bounded_width(c, n - i);
-        strs_push(&v, w == 1 ? str_char(c) : str_new(s->data + i, w));
-        i += w;
-    }
+    int64_t i = 0;
+    Str x;
+    while (str_next_char(s, &i, &x)) strs_push(&v, x);
     return v;
 }
 
 static int64_t rt_ord(Str s, int line) {
+    if (s && s->len == 1 && (unsigned char)s->data[0] < 0x80) return (unsigned char)s->data[0];
     if (str_len(s) != 1) rt_panic(line, "ord() needs a string of length 1, got length %lld", (long long)str_len(s));
     const unsigned char *p = (const unsigned char *)s->data;
     int64_t w = utf8_width(p[0]);
@@ -838,6 +1322,107 @@ static int64_t rt_ord(Str s, int line) {
     int64_t cp = p[0] & (0x7F >> w);
     for (int64_t i = 1; i < w && i < s->len; i++) cp = (cp << 6) | (p[i] & 0x3F);
     return cp;
+}
+
+/* s[i] read only by a comparison, an `in "..."` test, a character test or ord(): an ASCII
+   character stays a byte and makes no string. Any other character is the one-character string
+   str_at gives, a new reference that the operation releases. It is made where str_at would have
+   run, so the index check and its error stay where they were. */
+typedef struct {
+    int32_t b; /* the byte of an ASCII character, or -1 */
+    Str s;     /* otherwise the character */
+} RtCh;
+RT_COLD static RtCh rt_ch_at_slow(Str s, int64_t i, int line) {
+    Str c = str_at_e(s, i, line, NULL);
+    if (c && c->len == 1 && (unsigned char)c->data[0] < 0x80) {
+        int32_t b = (unsigned char)c->data[0];
+        release_str(c);
+        return (RtCh){b, NULL};
+    }
+    return (RtCh){-1, c};
+}
+static inline RtCh rt_ch_at(Str s, int64_t i, int line) {
+    if (RT_LIKELY(s && s->ascii == 1)) return (RtCh){(unsigned char)s->data[rt_index(i, s->len, line)], NULL};
+    return rt_ch_at_slow(s, i, line);
+}
+/* The character as a string again, for the slow paths: borrowed. */
+static inline Str rt_ch_str(RtCh c) { return c.b >= 0 ? str_char((unsigned char)c.b) : c.s; }
+RT_COLD static bool rt_ch_eq_slow(RtCh a, Str b) {
+    bool r = str_eq(rt_ch_str(a), b);
+    release_str(a.s);
+    return r;
+}
+/* a == b for two characters */
+static inline bool rt_ch_eq(RtCh a, RtCh b) {
+    if (RT_LIKELY((a.b | b.b) >= 0)) return a.b == b.b;
+    bool r = rt_ch_eq_slow(a, rt_ch_str(b));
+    release_str(b.s);
+    return r;
+}
+/* a == t for a character and any string */
+static inline bool rt_ch_eq_str(RtCh a, Str t) {
+    if (RT_LIKELY(a.b >= 0)) return t && t->len == 1 && (unsigned char)t->data[0] == (unsigned)a.b;
+    return rt_ch_eq_slow(a, t);
+}
+/* a == t for a character and a literal of one ASCII byte, `byte` */
+static inline bool rt_ch_eq_byte(RtCh a, int32_t byte, Str t) {
+    if (RT_LIKELY(a.b >= 0)) return a.b == byte;
+    return rt_ch_eq_slow(a, t);
+}
+/* a in an ASCII literal, given as its masks */
+static inline bool rt_ch_in_mask(RtCh a, Str hay, uint64_t lo, uint64_t hi) {
+    if (RT_LIKELY(a.b >= 0)) return rt_byte_in_mask((unsigned)a.b, lo, hi);
+    bool r = str_contains(hay, a.s);
+    release_str(a.s);
+    return r;
+}
+/* a in "...", the literal also given as its bytes */
+static inline bool rt_ch_in_lit(RtCh a, Str hay, const char *lit, int64_t n) {
+    if (RT_LIKELY(a.b >= 0)) {
+        for (int64_t k = 0; k < n; k++)
+            if ((unsigned char)lit[k] == (unsigned)a.b) return true;
+        return false;
+    }
+    bool r = str_contains(hay, a.s);
+    release_str(a.s);
+    return r;
+}
+/* *sb += a character. An ASCII byte leaves the string's ASCII flag as it was. */
+static inline void rt_ch_add(Str *sb, RtCh c) {
+    if (RT_LIKELY(c.b >= 0)) {
+        Str s = *sb;
+        if (RT_LIKELY(s && s->rc == 1 && s->cap > s->len)) {
+            s->data[s->len] = (char)c.b;
+            s->data[++s->len] = 0;
+            s->hash = 0;
+            return;
+        }
+        sb_addstr(sb, str_char((unsigned char)c.b));
+        return;
+    }
+    sb_addstr(sb, c.s);
+    release_str(c.s);
+}
+
+/* Character tests and ord() on a character: the byte's own test when it is ASCII. */
+#define RT_CH_TEST(name, test, slow)                       \
+    static inline bool name(RtCh a) {                      \
+        if (RT_LIKELY(a.b >= 0)) return test((unsigned char)a.b); \
+        bool r = slow;                                     \
+        release_str(a.s);                                  \
+        return r;                                          \
+    }
+RT_CH_TEST(rt_ch_isdigit, rt_is_digit, str_isdigit(a.s))
+RT_CH_TEST(rt_ch_isalpha, rt_is_alpha, str_isalpha(a.s))
+RT_CH_TEST(rt_ch_isalnum, rt_is_alnum, str_isalnum(a.s))
+RT_CH_TEST(rt_ch_isspace, rt_is_space, str_isspace(a.s))
+RT_CH_TEST(rt_ch_isupper, rt_is_upper, str_cased(a.s, true))
+RT_CH_TEST(rt_ch_islower, rt_is_lower, str_cased(a.s, false))
+static inline int64_t rt_ch_ord(RtCh a, int line) {
+    if (RT_LIKELY(a.b >= 0)) return a.b;
+    int64_t r = rt_ord(a.s, line);
+    release_str(a.s);
+    return r;
 }
 
 static Str rt_chr(int64_t cp, int line) {
@@ -890,14 +1475,26 @@ static inline void rt_fn_release(RtFnEnv *e) {
 
 /* ------------------------------------------------------------------ number <-> text */
 
+static const char rt_digit_pairs[201] =
+    "00010203040506070809101112131415161718192021222324252627282930313233343536373839"
+    "40414243444546474849505152535455565758596061626364656667686970717273747576777879"
+    "8081828384858687888990919293949596979899";
+/* v in decimal: count the digits, then write them two at a time from the end. */
 static int rt_fmt_u64(char *buf, uint64_t v) {
-    char tmp[24];
-    int n = 0;
-    do {
-        tmp[n++] = (char)('0' + v % 10);
-        v /= 10;
-    } while (v);
-    for (int i = 0; i < n; i++) buf[i] = tmp[n - 1 - i];
+    int n = 1;
+    for (uint64_t t = v; t >= 10; t /= 10) n++;
+    char *p = buf + n;
+    while (v >= 100) {
+        uint64_t q = v / 100;
+        p -= 2;
+        memcpy(p, rt_digit_pairs + 2 * (v - q * 100), 2);
+        v = q;
+    }
+    if (v >= 10) {
+        memcpy(p - 2, rt_digit_pairs + 2 * v, 2);
+    } else {
+        p[-1] = (char)('0' + v);
+    }
     return n;
 }
 
@@ -1049,6 +1646,24 @@ static Str to_str_float(double v) {
 static inline Str to_str_bool(bool v) { return v ? str_new("true", 4) : str_new("false", 5); }
 
 /* Parse an integer for `what` (int or u64; u64 takes no minus sign), returning its bits. */
+/* The value of a digit character in bases up to 36, or 99. */
+static const uint8_t rt_digit_val[256] = {
+#define RT_D99_16 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99, 99
+    RT_D99_16, RT_D99_16, RT_D99_16,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 99, 99, 99, 99, 99, 99,
+    99, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99, 99, 99, 99, 99,
+    99, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+    25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 99, 99, 99, 99, 99,
+    RT_D99_16, RT_D99_16, RT_D99_16, RT_D99_16, RT_D99_16, RT_D99_16, RT_D99_16, RT_D99_16,
+#undef RT_D99_16
+};
+/* The most digits in each base whose value cannot pass INT64_MAX: the largest k with
+   base^k <= 2^63. Below every limit of rt_parse_bits, so such a number needs no checks. */
+static const uint8_t rt_safe_digits[37] = {0,  0,  63, 39, 31, 27, 24, 22, 21, 19, 18, 18, 17,
+                                           17, 16, 16, 15, 15, 15, 14, 14, 14, 14, 13, 13, 13,
+                                           13, 13, 13, 12, 12, 12, 12, 12, 12, 12, 12};
+
 static uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, int line, Str *err) {
     /* a bad base is a bug in the program, not bad data: always a runtime error */
     if (base < 2 || base > 36) rt_panic(line, "%s() base must be between 2 and 36", what);
@@ -1060,15 +1675,22 @@ static uint64_t rt_parse_bits(Str s, int64_t base, bool u64, const char *what, i
     if (i < n && (p[i] == '+' || (p[i] == '-' && !u64))) neg = p[i++] == '-';
     if (i >= n) goto bad;
     uint64_t v = 0, limit = u64 ? UINT64_MAX : neg ? (uint64_t)INT64_MAX + 1 : (uint64_t)INT64_MAX;
-    bool any = false;
+    bool any = false, unchecked = n - i <= rt_safe_digits[base];
     for (; i < n; i++) {
-        char c = p[i];
-        if (c == '_' && any && i + 1 < n && p[i + 1] != '_') continue;
-        int d = (c >= '0' && c <= '9') ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'z' ? (c | 32) - 'a' + 10 : 99;
-        if (d >= base) goto bad;
-        if (v > (limit - (uint64_t)d) / (uint64_t)base)
-            RT_FAIL(err, line, 0, "%s() value is too large: '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
-        v = v * (uint64_t)base + (uint64_t)d;
+        unsigned d = rt_digit_val[(unsigned char)p[i]];
+        if (RT_UNLIKELY(d >= (unsigned)base)) {
+            if (p[i] == '_' && any && i + 1 < n && p[i + 1] != '_') continue;
+            goto bad;
+        }
+        if (unchecked) {
+            v = v * (uint64_t)base + d;
+        } else {
+            /* v*base+d > limit, tested without a division per digit */
+            uint64_t t;
+            if (__builtin_mul_overflow(v, (uint64_t)base, &t) || __builtin_add_overflow(t, (uint64_t)d, &t) || t > limit)
+                RT_FAIL(err, line, 0, "%s() value is too large: '%.*s'", what, (int)(str_bytes(s) > 60 ? 60 : str_bytes(s)), str_ptr(s));
+            v = t;
+        }
         any = true;
     }
     return neg ? 0 - v : v;
@@ -1255,6 +1877,112 @@ static Str rt_stdin(void) {
         rt_stdin_cache = s;
     }
     return rt_stdin_cache;
+}
+
+/* Streamed stdin. When the program's only use of `stdin` is one `for x in stdin.lines` (or
+   `stdin.split`) that runs at most once, the loop reads the input in blocks instead of keeping all
+   of it: nothing else can see the difference. The pieces are exactly those str_next_line and
+   str_next_ws give on the whole input. The block buffer is the runtime's own, like stdio's. */
+static struct {
+    char *buf;
+    int64_t lo, hi, cap; /* unconsumed input is buf[lo..hi) */
+    bool eof;
+    bool ascii; /* buf[lo..hi) is all ASCII, so every piece from it is */
+} rt_in;
+
+/* Read more input after the unconsumed bytes, which move to the front first; the buffer grows
+   only when they fill it. False at the end of the input. */
+static bool rt_in_fill(void) {
+    if (rt_in.eof) return false;
+    if (rt_in.lo > 0) {
+        memmove(rt_in.buf, rt_in.buf + rt_in.lo, (size_t)(rt_in.hi - rt_in.lo));
+        rt_in.hi -= rt_in.lo;
+        rt_in.lo = 0;
+    }
+    if (rt_in.hi == rt_in.cap) {
+        int64_t cap;
+        if (!rt_in.cap) cap = (int64_t)1 << 16;
+        else if (__builtin_mul_overflow(rt_in.cap, 2, &cap)) rt_oom();
+        char *b = (char *)realloc(rt_in.buf, (size_t)cap);
+        if (!b) rt_oom();
+        rt_in.buf = b;
+        rt_in.cap = cap;
+    }
+    size_t n = fread(rt_in.buf + rt_in.hi, 1, (size_t)(rt_in.cap - rt_in.hi), stdin);
+    if (n == 0) {
+        rt_in.eof = true;
+        return false;
+    }
+    rt_in.hi += (int64_t)n;
+    rt_in.ascii = rt_bytes_ascii(rt_in.buf + rt_in.lo, rt_in.hi - rt_in.lo);
+    return true;
+}
+
+/* The next piece of input, p[0..n), into *out in place of its old value: the old buffer is
+   reused when nothing else holds it and it is large enough. */
+static void rt_in_piece(Str *out, const char *p, int64_t n) {
+    Str d = *out;
+    if (d && d->rc == 1 && d->cap >= n) {
+        rt_copy(d->data, p, n);
+        d->data[n] = 0;
+        d->len = n;
+        d->hash = 0;
+    } else {
+        release_str(d);
+        d = str_new(p, n);
+        *out = d;
+    }
+    if (d) d->ascii = rt_in.ascii ? 1 : -1;
+}
+
+static bool rt_stdin_next_line(Str *out) {
+    int64_t scanned = 0; /* bytes after lo known to hold no newline */
+    for (;;) {
+        int64_t from = rt_in.lo + scanned;
+        if (from < rt_in.hi) {
+            const char *nl = (const char *)memchr(rt_in.buf + from, '\n', (size_t)(rt_in.hi - from));
+            if (nl) {
+                int64_t i = rt_in.lo, j = nl - rt_in.buf;
+                int64_t e = (j > i && rt_in.buf[j - 1] == '\r') ? j - 1 : j;
+                rt_in_piece(out, rt_in.buf + i, e - i);
+                rt_in.lo = j + 1;
+                return true;
+            }
+        }
+        scanned = rt_in.hi - rt_in.lo;
+        if (!rt_in_fill()) break;
+    }
+    /* The last line has no newline after it. */
+    int64_t i = rt_in.lo, j = rt_in.hi;
+    if (i >= j) return false;
+    int64_t e = rt_in.buf[j - 1] == '\r' ? j - 1 : j;
+    rt_in_piece(out, rt_in.buf + i, e - i);
+    rt_in.lo = j;
+    return true;
+}
+
+static bool rt_stdin_next_ws(Str *out) {
+    for (;;) {
+        while (rt_in.lo < rt_in.hi && rt_isspace((unsigned char)rt_in.buf[rt_in.lo])) rt_in.lo++;
+        if (rt_in.lo < rt_in.hi) break;
+        if (!rt_in_fill()) return false;
+    }
+    int64_t len = 0; /* bytes of the piece found so far, from lo */
+    for (;;) {
+        int64_t j = rt_in.lo + len;
+        while (j < rt_in.hi && !rt_isspace((unsigned char)rt_in.buf[j])) j++;
+        len = j - rt_in.lo;
+        if (j < rt_in.hi || !rt_in_fill()) break;
+    }
+    const char *p = rt_in.buf + rt_in.lo;
+    if (len == 1) {
+        release_str(*out);
+        *out = str_char((unsigned char)p[0]);
+    } else {
+        rt_in_piece(out, p, len);
+    }
+    rt_in.lo += len;
+    return true;
 }
 
 static Str rt_read_file_e(Str path, int line, Str *err) {

@@ -1,0 +1,5 @@
+# Leaving a streamed loop early reads no further; the lines before are the same.
+for l in stdin.lines:
+ if l=="stop":break
+ print(l)
+print("after")

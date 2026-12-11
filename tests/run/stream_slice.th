@@ -1,0 +1,9 @@
+# A loop over stdin.lines[k:] streams, skipping k lines first; the loop variable keeps its
+# value when the input has k lines or fewer and the loop never runs.
+x="before"
+n=0
+for x in stdin.lines[1:]:
+ n+=1
+ print(n,x)
+print(x,n)
+for s in ["a","b"][5:]:print(s)

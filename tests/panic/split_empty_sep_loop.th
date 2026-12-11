@@ -1,0 +1,4 @@
+# panic: split separator is empty
+n=0
+for p in "a,b".split(""):n+=1
+print(n)

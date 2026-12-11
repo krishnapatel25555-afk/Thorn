@@ -1,0 +1,9 @@
+# The only use of stdin is this loop, so it reads the input in blocks. Lines cross block
+# boundaries, one is longer than the first block, and the last has a CR and no newline.
+n=0;t=0
+for l in stdin.lines:
+ n+=1
+ t+=l.len
+ if l.len<30:print("[{l}]",l.len)
+ else:print(l.len,l[:4],l[-4:])
+print(n,t)

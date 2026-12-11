@@ -277,6 +277,8 @@ The review also suspected that AGENTS.md and this record disagree on the spec's 
 
 The [bounded follow-up review](phase-3-followup-review.md) records the subsequent checklist, fixes, before/after counts, two-compiler replay and remaining limits. The list below is the historical stopping point of the original review.
 
+**Since then:** [#22](https://github.com/skylarryan212-maker/Thorn/pull/22) fixed the findings tracked in #16 to #20. For the last row of the first table it documents the limit on handing over top-level values instead of removing it. [#23](https://github.com/skylarryan212-maker/Thorn/pull/23) closed #21. The tables above are left as the review found them.
+
 **Not reviewed**, so unconfirmed issues may remain in each ([#21](https://github.com/skylarryan212-maker/Thorn/issues/21)):
 - **Checker:** about 3,900 of `check.rs`'s 5,186 lines.
 - **Not read at all:** `check_builtins.rs`, `types.rs`, `modules.rs` (including path traversal through `use`), the lexer, the parser, `diag.rs` and `format.rs`.

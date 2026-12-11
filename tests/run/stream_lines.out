@@ -1,0 +1,1810 @@
+[plain] 5
+[crlf] 4
+[] 0
+[] 0
+[ab] 3
+[] 0
+[b] 1
+[cd] 2
+[def] 3
+[efgh] 4
+[fghij] 5
+[ghijkl] 6
+[hijklmn] 7
+[ijklmnop] 8
+[jklmnopqr] 9
+[klmnopqrst] 10
+[lmnopqrstuv] 11
+[mnopqrstuvwx] 12
+[nopqrstuvwxyz] 13
+[opqrstuvwxyzab] 14
+[pqrstuvwxyzabcd] 15
+[qrstuvwxyzabcdef] 16
+[rstuvwxyzabcdefgh] 17
+[stuvwxyzabcdefghij] 18
+[tuvwxyzabcdefghijkl] 19
+[uvwxyzabcdefghijklmn] 20
+[vwxyzabcdefghijklmnop] 21
+[wxyzabcdefghijklmnopqr] 22
+[xyzabcdefghijklmnopqrst] 23
+[yzabcdefghijklmnopqrstuv] 24
+[zabcdefghijklmnopqrstuvwx] 25
+[abcdefghijklmnopqrstuvwxyz] 26
+[bcdefghijklmnopqrstuvwxyzab] 27
+[cdefghijklmnopqrstuvwxyzabcd] 28
+[defghijklmnopqrstuvwxyzabcdef] 29
+30 efgh efgh
+31 fghi ghij
+32 ghij ijkl
+33 hijk klmn
+34 ijkl mnop
+35 jklm opqr
+36 klmn qrst
+37 lmno stuv
+38 mnop uvwx
+39 nopq wxyz
+40 opqr yzab
+41 pqrs abcd
+42 qrst cdef
+43 rstu efgh
+44 stuv ghij
+45 tuvw ijkl
+46 uvwx klmn
+47 vwxy mnop
+48 wxyz opqr
+49 xyza qrst
+50 yzab stuv
+51 zabc uvwx
+52 abcd wxyz
+53 bcde yzab
+54 cdef abcd
+55 defg cdef
+56 efgh efgh
+57 fghi ghij
+58 ghij ijkl
+59 hijk klmn
+60 ijkl mnop
+61 jklm opqr
+62 klmn qrst
+63 lmno stuv
+64 mnop uvwx
+65 nopq wxyz
+66 opqr yzab
+67 pqrs abcd
+68 qrst cdef
+69 rstu efgh
+70 stuv ghij
+71 tuvw ijkl
+72 uvwx klmn
+73 vwxy mnop
+74 wxyz opqr
+75 xyza qrst
+76 yzab stuv
+77 zabc uvwx
+78 abcd wxyz
+79 bcde yzab
+80 cdef abcd
+81 defg cdef
+82 efgh efgh
+[] 0
+[g] 1
+[hi] 2
+[ijk] 3
+[jklm] 4
+[klmno] 5
+[lmnopq] 6
+[mnopqrs] 7
+[nopqrstu] 8
+[opqrstuvw] 9
+[pqrstuvwxy] 10
+[qrstuvwxyza] 11
+[rstuvwxyzabc] 12
+[stuvwxyzabcde] 13
+[tuvwxyzabcdefg] 14
+[uvwxyzabcdefghi] 15
+[vwxyzabcdefghijk] 16
+[wxyzabcdefghijklm] 17
+[xyzabcdefghijklmno] 18
+[yzabcdefghijklmnopq] 19
+[zabcdefghijklmnopqrs] 20
+[abcdefghijklmnopqrstu] 21
+[bcdefghijklmnopqrstuvw] 22
+[cdefghijklmnopqrstuvwxy] 23
+[defghijklmnopqrstuvwxyza] 24
+[efghijklmnopqrstuvwxyzabc] 25
+[fghijklmnopqrstuvwxyzabcde] 26
+[ghijklmnopqrstuvwxyzabcdefg] 27
+[hijklmnopqrstuvwxyzabcdefghi] 28
+[ijklmnopqrstuvwxyzabcdefghijk] 29
+30 jklm jklm
+31 klmn lmno
+32 lmno nopq
+33 mnop pqrs
+34 nopq rstu
+35 opqr tuvw
+36 pqrs vwxy
+37 qrst xyza
+38 rstu zabc
+39 stuv bcde
+40 tuvw defg
+41 uvwx fghi
+42 vwxy hijk
+43 wxyz jklm
+44 xyza lmno
+45 yzab nopq
+46 zabc pqrs
+47 abcd rstu
+48 bcde tuvw
+49 cdef vwxy
+50 defg xyza
+51 efgh zabc
+52 fghi bcde
+53 ghij defg
+54 hijk fghi
+55 ijkl hijk
+56 jklm jklm
+57 klmn lmno
+58 lmno nopq
+59 mnop pqrs
+60 nopq rstu
+61 opqr tuvw
+62 pqrs vwxy
+63 qrst xyza
+64 rstu zabc
+65 stuv bcde
+66 tuvw defg
+67 uvwx fghi
+68 vwxy hijk
+69 wxyz jklm
+70 xyza lmno
+71 yzab nopq
+72 zabc pqrs
+73 abcd rstu
+74 bcde tuvw
+75 cdef vwxy
+76 defg xyza
+77 efgh zabc
+78 fghi bcde
+79 ghij defg
+80 hijk fghi
+81 ijkl hijk
+82 jklm jklm
+[] 0
+[l] 1
+[mn] 2
+[nop] 3
+[opqr] 4
+[pqrst] 5
+[qrstuv] 6
+[rstuvwx] 7
+[stuvwxyz] 8
+[tuvwxyzab] 9
+[uvwxyzabcd] 10
+[vwxyzabcdef] 11
+[wxyzabcdefgh] 12
+[xyzabcdefghij] 13
+[yzabcdefghijkl] 14
+[zabcdefghijklmn] 15
+[abcdefghijklmnop] 16
+[bcdefghijklmnopqr] 17
+[cdefghijklmnopqrst] 18
+[defghijklmnopqrstuv] 19
+[efghijklmnopqrstuvwx] 20
+[fghijklmnopqrstuvwxyz] 21
+[ghijklmnopqrstuvwxyzab] 22
+[hijklmnopqrstuvwxyzabcd] 23
+[ijklmnopqrstuvwxyzabcdef] 24
+[jklmnopqrstuvwxyzabcdefgh] 25
+[klmnopqrstuvwxyzabcdefghij] 26
+[lmnopqrstuvwxyzabcdefghijkl] 27
+[mnopqrstuvwxyzabcdefghijklmn] 28
+[nopqrstuvwxyzabcdefghijklmnop] 29
+30 opqr opqr
+31 pqrs qrst
+32 qrst stuv
+33 rstu uvwx
+34 stuv wxyz
+35 tuvw yzab
+36 uvwx abcd
+37 vwxy cdef
+38 wxyz efgh
+39 xyza ghij
+40 yzab ijkl
+41 zabc klmn
+42 abcd mnop
+43 bcde opqr
+44 cdef qrst
+45 defg stuv
+46 efgh uvwx
+47 fghi wxyz
+48 ghij yzab
+49 hijk abcd
+50 ijkl cdef
+51 jklm efgh
+52 klmn ghij
+53 lmno ijkl
+54 mnop klmn
+55 nopq mnop
+56 opqr opqr
+57 pqrs qrst
+58 qrst stuv
+59 rstu uvwx
+60 stuv wxyz
+61 tuvw yzab
+62 uvwx abcd
+63 vwxy cdef
+64 wxyz efgh
+65 xyza ghij
+66 yzab ijkl
+67 zabc klmn
+68 abcd mnop
+69 bcde opqr
+70 cdef qrst
+71 defg stuv
+72 efgh uvwx
+73 fghi wxyz
+74 ghij yzab
+75 hijk abcd
+76 ijkl cdef
+77 jklm efgh
+78 klmn ghij
+79 lmno ijkl
+80 mnop klmn
+81 nopq mnop
+82 opqr opqr
+[] 0
+[q] 1
+[rs] 2
+[stu] 3
+[tuvw] 4
+[uvwxy] 5
+[vwxyza] 6
+[wxyzabc] 7
+[xyzabcde] 8
+[yzabcdefg] 9
+[zabcdefghi] 10
+[abcdefghijk] 11
+[bcdefghijklm] 12
+[cdefghijklmno] 13
+[defghijklmnopq] 14
+[efghijklmnopqrs] 15
+[fghijklmnopqrstu] 16
+[ghijklmnopqrstuvw] 17
+[hijklmnopqrstuvwxy] 18
+[ijklmnopqrstuvwxyza] 19
+[jklmnopqrstuvwxyzabc] 20
+[klmnopqrstuvwxyzabcde] 21
+[lmnopqrstuvwxyzabcdefg] 22
+[mnopqrstuvwxyzabcdefghi] 23
+[nopqrstuvwxyzabcdefghijk] 24
+[opqrstuvwxyzabcdefghijklm] 25
+[pqrstuvwxyzabcdefghijklmno] 26
+[qrstuvwxyzabcdefghijklmnopq] 27
+[rstuvwxyzabcdefghijklmnopqrs] 28
+[stuvwxyzabcdefghijklmnopqrstu] 29
+30 tuvw tuvw
+31 uvwx vwxy
+32 vwxy xyza
+33 wxyz zabc
+34 xyza bcde
+35 yzab defg
+36 zabc fghi
+37 abcd hijk
+38 bcde jklm
+39 cdef lmno
+40 defg nopq
+41 efgh pqrs
+42 fghi rstu
+43 ghij tuvw
+44 hijk vwxy
+45 ijkl xyza
+46 jklm zabc
+47 klmn bcde
+48 lmno defg
+49 mnop fghi
+50 nopq hijk
+51 opqr jklm
+52 pqrs lmno
+53 qrst nopq
+54 rstu pqrs
+55 stuv rstu
+56 tuvw tuvw
+57 uvwx vwxy
+58 vwxy xyza
+59 wxyz zabc
+60 xyza bcde
+61 yzab defg
+62 zabc fghi
+63 abcd hijk
+64 bcde jklm
+65 cdef lmno
+66 defg nopq
+67 efgh pqrs
+68 fghi rstu
+69 ghij tuvw
+70 hijk vwxy
+71 ijkl xyza
+72 jklm zabc
+73 klmn bcde
+74 lmno defg
+75 mnop fghi
+76 nopq hijk
+77 opqr jklm
+78 pqrs lmno
+79 qrst nopq
+80 rstu pqrs
+81 stuv rstu
+82 tuvw tuvw
+[] 0
+[v] 1
+[wx] 2
+[xyz] 3
+[yzab] 4
+[zabcd] 5
+[abcdef] 6
+[bcdefgh] 7
+[cdefghij] 8
+[defghijkl] 9
+[efghijklmn] 10
+[fghijklmnop] 11
+[ghijklmnopqr] 12
+[hijklmnopqrst] 13
+[ijklmnopqrstuv] 14
+[jklmnopqrstuvwx] 15
+[klmnopqrstuvwxyz] 16
+[lmnopqrstuvwxyzab] 17
+[mnopqrstuvwxyzabcd] 18
+[nopqrstuvwxyzabcdef] 19
+[opqrstuvwxyzabcdefgh] 20
+[pqrstuvwxyzabcdefghij] 21
+[qrstuvwxyzabcdefghijkl] 22
+[rstuvwxyzabcdefghijklmn] 23
+[stuvwxyzabcdefghijklmnop] 24
+[tuvwxyzabcdefghijklmnopqr] 25
+[uvwxyzabcdefghijklmnopqrst] 26
+[vwxyzabcdefghijklmnopqrstuv] 27
+[wxyzabcdefghijklmnopqrstuvwx] 28
+[xyzabcdefghijklmnopqrstuvwxyz] 29
+30 yzab yzab
+31 zabc abcd
+32 abcd cdef
+33 bcde efgh
+34 cdef ghij
+35 defg ijkl
+36 efgh klmn
+37 fghi mnop
+38 ghij opqr
+39 hijk qrst
+40 ijkl stuv
+41 jklm uvwx
+42 klmn wxyz
+43 lmno yzab
+44 mnop abcd
+45 nopq cdef
+46 opqr efgh
+47 pqrs ghij
+48 qrst ijkl
+49 rstu klmn
+50 stuv mnop
+51 tuvw opqr
+52 uvwx qrst
+53 vwxy stuv
+54 wxyz uvwx
+55 xyza wxyz
+56 yzab yzab
+57 zabc abcd
+58 abcd cdef
+59 bcde efgh
+60 cdef ghij
+61 defg ijkl
+62 efgh klmn
+63 fghi mnop
+64 ghij opqr
+65 hijk qrst
+66 ijkl stuv
+67 jklm uvwx
+68 klmn wxyz
+69 lmno yzab
+70 mnop abcd
+71 nopq cdef
+72 opqr efgh
+73 pqrs ghij
+74 qrst ijkl
+75 rstu klmn
+76 stuv mnop
+77 tuvw opqr
+78 uvwx qrst
+79 vwxy stuv
+80 wxyz uvwx
+81 xyza wxyz
+82 yzab yzab
+[] 0
+[a] 1
+[bc] 2
+[cde] 3
+[defg] 4
+[efghi] 5
+[fghijk] 6
+[ghijklm] 7
+[hijklmno] 8
+[ijklmnopq] 9
+[jklmnopqrs] 10
+[klmnopqrstu] 11
+[lmnopqrstuvw] 12
+[mnopqrstuvwxy] 13
+[nopqrstuvwxyza] 14
+[opqrstuvwxyzabc] 15
+[pqrstuvwxyzabcde] 16
+[qrstuvwxyzabcdefg] 17
+[rstuvwxyzabcdefghi] 18
+[stuvwxyzabcdefghijk] 19
+[tuvwxyzabcdefghijklm] 20
+[uvwxyzabcdefghijklmno] 21
+[vwxyzabcdefghijklmnopq] 22
+[wxyzabcdefghijklmnopqrs] 23
+[xyzabcdefghijklmnopqrstu] 24
+[yzabcdefghijklmnopqrstuvw] 25
+[zabcdefghijklmnopqrstuvwxy] 26
+[abcdefghijklmnopqrstuvwxyza] 27
+[bcdefghijklmnopqrstuvwxyzabc] 28
+[cdefghijklmnopqrstuvwxyzabcde] 29
+30 defg defg
+31 efgh fghi
+32 fghi hijk
+33 ghij jklm
+34 hijk lmno
+35 ijkl nopq
+36 jklm pqrs
+37 klmn rstu
+38 lmno tuvw
+39 mnop vwxy
+40 nopq xyza
+41 opqr zabc
+42 pqrs bcde
+43 qrst defg
+44 rstu fghi
+45 stuv hijk
+46 tuvw jklm
+47 uvwx lmno
+48 vwxy nopq
+49 wxyz pqrs
+50 xyza rstu
+51 yzab tuvw
+52 zabc vwxy
+53 abcd xyza
+54 bcde zabc
+55 cdef bcde
+56 defg defg
+57 efgh fghi
+58 fghi hijk
+59 ghij jklm
+60 hijk lmno
+61 ijkl nopq
+62 jklm pqrs
+63 klmn rstu
+64 lmno tuvw
+65 mnop vwxy
+66 nopq xyza
+67 opqr zabc
+68 pqrs bcde
+69 qrst defg
+70 rstu fghi
+71 stuv hijk
+72 tuvw jklm
+73 uvwx lmno
+74 vwxy nopq
+75 wxyz pqrs
+76 xyza rstu
+77 yzab tuvw
+78 zabc vwxy
+79 abcd xyza
+80 bcde zabc
+81 cdef bcde
+82 defg defg
+[] 0
+[f] 1
+[gh] 2
+[hij] 3
+[ijkl] 4
+[jklmn] 5
+[klmnop] 6
+[lmnopqr] 7
+[mnopqrst] 8
+[nopqrstuv] 9
+[opqrstuvwx] 10
+[pqrstuvwxyz] 11
+[qrstuvwxyzab] 12
+[rstuvwxyzabcd] 13
+[stuvwxyzabcdef] 14
+[tuvwxyzabcdefgh] 15
+[uvwxyzabcdefghij] 16
+[vwxyzabcdefghijkl] 17
+[wxyzabcdefghijklmn] 18
+[xyzabcdefghijklmnop] 19
+[yzabcdefghijklmnopqr] 20
+[zabcdefghijklmnopqrst] 21
+[abcdefghijklmnopqrstuv] 22
+[bcdefghijklmnopqrstuvwx] 23
+[cdefghijklmnopqrstuvwxyz] 24
+[defghijklmnopqrstuvwxyzab] 25
+[efghijklmnopqrstuvwxyzabcd] 26
+[fghijklmnopqrstuvwxyzabcdef] 27
+[ghijklmnopqrstuvwxyzabcdefgh] 28
+[hijklmnopqrstuvwxyzabcdefghij] 29
+30 ijkl ijkl
+31 jklm klmn
+32 klmn mnop
+33 lmno opqr
+34 mnop qrst
+35 nopq stuv
+36 opqr uvwx
+37 pqrs wxyz
+38 qrst yzab
+39 rstu abcd
+40 stuv cdef
+41 tuvw efgh
+42 uvwx ghij
+43 vwxy ijkl
+44 wxyz klmn
+45 xyza mnop
+46 yzab opqr
+47 zabc qrst
+48 abcd stuv
+49 bcde uvwx
+50 cdef wxyz
+51 defg yzab
+52 efgh abcd
+53 fghi cdef
+54 ghij efgh
+55 hijk ghij
+56 ijkl ijkl
+57 jklm klmn
+58 klmn mnop
+59 lmno opqr
+60 mnop qrst
+61 nopq stuv
+62 opqr uvwx
+63 pqrs wxyz
+64 qrst yzab
+65 rstu abcd
+66 stuv cdef
+67 tuvw efgh
+68 uvwx ghij
+69 vwxy ijkl
+70 wxyz klmn
+71 xyza mnop
+72 yzab opqr
+73 zabc qrst
+74 abcd stuv
+75 bcde uvwx
+76 cdef wxyz
+77 defg yzab
+78 efgh abcd
+79 fghi cdef
+80 ghij efgh
+81 hijk ghij
+82 ijkl ijkl
+[] 0
+[k] 1
+[lm] 2
+[mno] 3
+[nopq] 4
+[opqrs] 5
+[pqrstu] 6
+[qrstuvw] 7
+[rstuvwxy] 8
+[stuvwxyza] 9
+[tuvwxyzabc] 10
+[uvwxyzabcde] 11
+[vwxyzabcdefg] 12
+[wxyzabcdefghi] 13
+[xyzabcdefghijk] 14
+[yzabcdefghijklm] 15
+[zabcdefghijklmno] 16
+[abcdefghijklmnopq] 17
+[bcdefghijklmnopqrs] 18
+[cdefghijklmnopqrstu] 19
+[defghijklmnopqrstuvw] 20
+[efghijklmnopqrstuvwxy] 21
+[fghijklmnopqrstuvwxyza] 22
+[ghijklmnopqrstuvwxyzabc] 23
+[hijklmnopqrstuvwxyzabcde] 24
+[ijklmnopqrstuvwxyzabcdefg] 25
+[jklmnopqrstuvwxyzabcdefghi] 26
+[klmnopqrstuvwxyzabcdefghijk] 27
+[lmnopqrstuvwxyzabcdefghijklm] 28
+[mnopqrstuvwxyzabcdefghijklmno] 29
+30 nopq nopq
+31 opqr pqrs
+32 pqrs rstu
+33 qrst tuvw
+34 rstu vwxy
+35 stuv xyza
+36 tuvw zabc
+37 uvwx bcde
+38 vwxy defg
+39 wxyz fghi
+40 xyza hijk
+41 yzab jklm
+42 zabc lmno
+43 abcd nopq
+44 bcde pqrs
+45 cdef rstu
+46 defg tuvw
+47 efgh vwxy
+48 fghi xyza
+49 ghij zabc
+50 hijk bcde
+51 ijkl defg
+52 jklm fghi
+53 klmn hijk
+54 lmno jklm
+55 mnop lmno
+56 nopq nopq
+57 opqr pqrs
+58 pqrs rstu
+59 qrst tuvw
+60 rstu vwxy
+61 stuv xyza
+62 tuvw zabc
+63 uvwx bcde
+64 vwxy defg
+65 wxyz fghi
+66 xyza hijk
+67 yzab jklm
+68 zabc lmno
+69 abcd nopq
+70 bcde pqrs
+71 cdef rstu
+72 defg tuvw
+73 efgh vwxy
+74 fghi xyza
+75 ghij zabc
+76 hijk bcde
+77 ijkl defg
+78 jklm fghi
+79 klmn hijk
+80 lmno jklm
+81 mnop lmno
+82 nopq nopq
+[] 0
+[p] 1
+[qr] 2
+[rst] 3
+[stuv] 4
+[tuvwx] 5
+[uvwxyz] 6
+[vwxyzab] 7
+[wxyzabcd] 8
+[xyzabcdef] 9
+[yzabcdefgh] 10
+[zabcdefghij] 11
+[abcdefghijkl] 12
+[bcdefghijklmn] 13
+[cdefghijklmnop] 14
+[defghijklmnopqr] 15
+[efghijklmnopqrst] 16
+[fghijklmnopqrstuv] 17
+[ghijklmnopqrstuvwx] 18
+[hijklmnopqrstuvwxyz] 19
+[ijklmnopqrstuvwxyzab] 20
+[jklmnopqrstuvwxyzabcd] 21
+[klmnopqrstuvwxyzabcdef] 22
+[lmnopqrstuvwxyzabcdefgh] 23
+[mnopqrstuvwxyzabcdefghij] 24
+[nopqrstuvwxyzabcdefghijkl] 25
+[opqrstuvwxyzabcdefghijklmn] 26
+[pqrstuvwxyzabcdefghijklmnop] 27
+[qrstuvwxyzabcdefghijklmnopqr] 28
+[rstuvwxyzabcdefghijklmnopqrst] 29
+30 stuv stuv
+31 tuvw uvwx
+32 uvwx wxyz
+33 vwxy yzab
+34 wxyz abcd
+35 xyza cdef
+36 yzab efgh
+37 zabc ghij
+38 abcd ijkl
+39 bcde klmn
+40 cdef mnop
+41 defg opqr
+42 efgh qrst
+43 fghi stuv
+44 ghij uvwx
+45 hijk wxyz
+46 ijkl yzab
+47 jklm abcd
+48 klmn cdef
+49 lmno efgh
+50 mnop ghij
+51 nopq ijkl
+52 opqr klmn
+53 pqrs mnop
+54 qrst opqr
+55 rstu qrst
+56 stuv stuv
+57 tuvw uvwx
+58 uvwx wxyz
+59 vwxy yzab
+60 wxyz abcd
+61 xyza cdef
+62 yzab efgh
+63 zabc ghij
+64 abcd ijkl
+65 bcde klmn
+66 cdef mnop
+67 defg opqr
+68 efgh qrst
+69 fghi stuv
+70 ghij uvwx
+71 hijk wxyz
+72 ijkl yzab
+73 jklm abcd
+74 klmn cdef
+75 lmno efgh
+76 mnop ghij
+77 nopq ijkl
+78 opqr klmn
+79 pqrs mnop
+80 qrst opqr
+81 rstu qrst
+82 stuv stuv
+[] 0
+[u] 1
+[vw] 2
+[wxy] 3
+[xyza] 4
+[yzabc] 5
+[zabcde] 6
+[abcdefg] 7
+[bcdefghi] 8
+[cdefghijk] 9
+[defghijklm] 10
+[efghijklmno] 11
+[fghijklmnopq] 12
+[ghijklmnopqrs] 13
+[hijklmnopqrstu] 14
+[ijklmnopqrstuvw] 15
+[jklmnopqrstuvwxy] 16
+[klmnopqrstuvwxyza] 17
+[lmnopqrstuvwxyzabc] 18
+[mnopqrstuvwxyzabcde] 19
+[nopqrstuvwxyzabcdefg] 20
+[opqrstuvwxyzabcdefghi] 21
+[pqrstuvwxyzabcdefghijk] 22
+[qrstuvwxyzabcdefghijklm] 23
+[rstuvwxyzabcdefghijklmno] 24
+[stuvwxyzabcdefghijklmnopq] 25
+[tuvwxyzabcdefghijklmnopqrs] 26
+[uvwxyzabcdefghijklmnopqrstu] 27
+[vwxyzabcdefghijklmnopqrstuvw] 28
+[wxyzabcdefghijklmnopqrstuvwxy] 29
+30 xyza xyza
+31 yzab zabc
+32 zabc bcde
+33 abcd defg
+34 bcde fghi
+35 cdef hijk
+36 defg jklm
+37 efgh lmno
+38 fghi nopq
+39 ghij pqrs
+40 hijk rstu
+41 ijkl tuvw
+42 jklm vwxy
+43 klmn xyza
+44 lmno zabc
+45 mnop bcde
+46 nopq defg
+47 opqr fghi
+48 pqrs hijk
+49 qrst jklm
+50 rstu lmno
+51 stuv nopq
+52 tuvw pqrs
+53 uvwx rstu
+54 vwxy tuvw
+55 wxyz vwxy
+56 xyza xyza
+57 yzab zabc
+58 zabc bcde
+59 abcd defg
+60 bcde fghi
+61 cdef hijk
+62 defg jklm
+63 efgh lmno
+64 fghi nopq
+65 ghij pqrs
+66 hijk rstu
+67 ijkl tuvw
+68 jklm vwxy
+69 klmn xyza
+70 lmno zabc
+71 mnop bcde
+72 nopq defg
+73 opqr fghi
+74 pqrs hijk
+75 qrst jklm
+76 rstu lmno
+77 stuv nopq
+78 tuvw pqrs
+79 uvwx rstu
+80 vwxy tuvw
+81 wxyz vwxy
+82 xyza xyza
+[] 0
+[z] 1
+[ab] 2
+[bcd] 3
+[cdef] 4
+[defgh] 5
+[efghij] 6
+[fghijkl] 7
+[ghijklmn] 8
+[hijklmnop] 9
+[ijklmnopqr] 10
+[jklmnopqrst] 11
+[klmnopqrstuv] 12
+[lmnopqrstuvwx] 13
+[mnopqrstuvwxyz] 14
+[nopqrstuvwxyzab] 15
+[opqrstuvwxyzabcd] 16
+[pqrstuvwxyzabcdef] 17
+[qrstuvwxyzabcdefgh] 18
+[rstuvwxyzabcdefghij] 19
+[stuvwxyzabcdefghijkl] 20
+[tuvwxyzabcdefghijklmn] 21
+[uvwxyzabcdefghijklmnop] 22
+[vwxyzabcdefghijklmnopqr] 23
+[wxyzabcdefghijklmnopqrst] 24
+[xyzabcdefghijklmnopqrstuv] 25
+[yzabcdefghijklmnopqrstuvwx] 26
+[zabcdefghijklmnopqrstuvwxyz] 27
+[abcdefghijklmnopqrstuvwxyzab] 28
+[bcdefghijklmnopqrstuvwxyzabcd] 29
+30 cdef cdef
+31 defg efgh
+32 efgh ghij
+33 fghi ijkl
+34 ghij klmn
+35 hijk mnop
+36 ijkl opqr
+37 jklm qrst
+38 klmn stuv
+39 lmno uvwx
+40 mnop wxyz
+41 nopq yzab
+42 opqr abcd
+43 pqrs cdef
+44 qrst efgh
+45 rstu ghij
+46 stuv ijkl
+47 tuvw klmn
+48 uvwx mnop
+49 vwxy opqr
+50 wxyz qrst
+51 xyza stuv
+52 yzab uvwx
+53 zabc wxyz
+54 abcd yzab
+55 bcde abcd
+56 cdef cdef
+57 defg efgh
+58 efgh ghij
+59 fghi ijkl
+60 ghij klmn
+61 hijk mnop
+62 ijkl opqr
+63 jklm qrst
+64 klmn stuv
+65 lmno uvwx
+66 mnop wxyz
+67 nopq yzab
+68 opqr abcd
+69 pqrs cdef
+70 qrst efgh
+71 rstu ghij
+72 stuv ijkl
+73 tuvw klmn
+74 uvwx mnop
+75 vwxy opqr
+76 wxyz qrst
+77 xyza stuv
+78 yzab uvwx
+79 zabc wxyz
+80 abcd yzab
+81 bcde abcd
+82 cdef cdef
+[] 0
+[e] 1
+[fg] 2
+[ghi] 3
+[hijk] 4
+[ijklm] 5
+[jklmno] 6
+[klmnopq] 7
+[lmnopqrs] 8
+[mnopqrstu] 9
+[nopqrstuvw] 10
+[opqrstuvwxy] 11
+[pqrstuvwxyza] 12
+[qrstuvwxyzabc] 13
+[rstuvwxyzabcde] 14
+[stuvwxyzabcdefg] 15
+[tuvwxyzabcdefghi] 16
+[uvwxyzabcdefghijk] 17
+[vwxyzabcdefghijklm] 18
+[wxyzabcdefghijklmno] 19
+[xyzabcdefghijklmnopq] 20
+[yzabcdefghijklmnopqrs] 21
+[zabcdefghijklmnopqrstu] 22
+[abcdefghijklmnopqrstuvw] 23
+[bcdefghijklmnopqrstuvwxy] 24
+[cdefghijklmnopqrstuvwxyza] 25
+[defghijklmnopqrstuvwxyzabc] 26
+[efghijklmnopqrstuvwxyzabcde] 27
+[fghijklmnopqrstuvwxyzabcdefg] 28
+[ghijklmnopqrstuvwxyzabcdefghi] 29
+30 hijk hijk
+31 ijkl jklm
+32 jklm lmno
+33 klmn nopq
+34 lmno pqrs
+35 mnop rstu
+36 nopq tuvw
+37 opqr vwxy
+38 pqrs xyza
+39 qrst zabc
+40 rstu bcde
+41 stuv defg
+42 tuvw fghi
+43 uvwx hijk
+44 vwxy jklm
+45 wxyz lmno
+46 xyza nopq
+47 yzab pqrs
+48 zabc rstu
+49 abcd tuvw
+50 bcde vwxy
+51 cdef xyza
+52 defg zabc
+53 efgh bcde
+54 fghi defg
+55 ghij fghi
+56 hijk hijk
+57 ijkl jklm
+58 jklm lmno
+59 klmn nopq
+60 lmno pqrs
+61 mnop rstu
+62 nopq tuvw
+63 opqr vwxy
+64 pqrs xyza
+65 qrst zabc
+66 rstu bcde
+67 stuv defg
+68 tuvw fghi
+69 uvwx hijk
+70 vwxy jklm
+71 wxyz lmno
+72 xyza nopq
+73 yzab pqrs
+74 zabc rstu
+75 abcd tuvw
+76 bcde vwxy
+77 cdef xyza
+78 defg zabc
+79 efgh bcde
+80 fghi defg
+81 ghij fghi
+82 hijk hijk
+[] 0
+[j] 1
+[kl] 2
+[lmn] 3
+[mnop] 4
+[nopqr] 5
+[opqrst] 6
+[pqrstuv] 7
+[qrstuvwx] 8
+[rstuvwxyz] 9
+[stuvwxyzab] 10
+[tuvwxyzabcd] 11
+[uvwxyzabcdef] 12
+[vwxyzabcdefgh] 13
+[wxyzabcdefghij] 14
+[xyzabcdefghijkl] 15
+[yzabcdefghijklmn] 16
+[zabcdefghijklmnop] 17
+[abcdefghijklmnopqr] 18
+[bcdefghijklmnopqrst] 19
+[cdefghijklmnopqrstuv] 20
+[defghijklmnopqrstuvwx] 21
+[efghijklmnopqrstuvwxyz] 22
+[fghijklmnopqrstuvwxyzab] 23
+[ghijklmnopqrstuvwxyzabcd] 24
+[hijklmnopqrstuvwxyzabcdef] 25
+[ijklmnopqrstuvwxyzabcdefgh] 26
+[jklmnopqrstuvwxyzabcdefghij] 27
+[klmnopqrstuvwxyzabcdefghijkl] 28
+[lmnopqrstuvwxyzabcdefghijklmn] 29
+30 mnop mnop
+31 nopq opqr
+32 opqr qrst
+33 pqrs stuv
+34 qrst uvwx
+35 rstu wxyz
+36 stuv yzab
+37 tuvw abcd
+38 uvwx cdef
+39 vwxy efgh
+40 wxyz ghij
+41 xyza ijkl
+42 yzab klmn
+43 zabc mnop
+44 abcd opqr
+45 bcde qrst
+46 cdef stuv
+47 defg uvwx
+48 efgh wxyz
+49 fghi yzab
+50 ghij abcd
+51 hijk cdef
+52 ijkl efgh
+53 jklm ghij
+54 klmn ijkl
+55 lmno klmn
+56 mnop mnop
+57 nopq opqr
+58 opqr qrst
+59 pqrs stuv
+60 qrst uvwx
+61 rstu wxyz
+62 stuv yzab
+63 tuvw abcd
+64 uvwx cdef
+65 vwxy efgh
+66 wxyz ghij
+67 xyza ijkl
+68 yzab klmn
+69 zabc mnop
+70 abcd opqr
+71 bcde qrst
+72 cdef stuv
+73 defg uvwx
+74 efgh wxyz
+75 fghi yzab
+76 ghij abcd
+77 hijk cdef
+78 ijkl efgh
+79 jklm ghij
+80 klmn ijkl
+81 lmno klmn
+82 mnop mnop
+[] 0
+[o] 1
+[pq] 2
+[qrs] 3
+[rstu] 4
+[stuvw] 5
+[tuvwxy] 6
+[uvwxyza] 7
+[vwxyzabc] 8
+[wxyzabcde] 9
+[xyzabcdefg] 10
+[yzabcdefghi] 11
+[zabcdefghijk] 12
+[abcdefghijklm] 13
+[bcdefghijklmno] 14
+[cdefghijklmnopq] 15
+[defghijklmnopqrs] 16
+[efghijklmnopqrstu] 17
+[fghijklmnopqrstuvw] 18
+[ghijklmnopqrstuvwxy] 19
+[hijklmnopqrstuvwxyza] 20
+[ijklmnopqrstuvwxyzabc] 21
+[jklmnopqrstuvwxyzabcde] 22
+[klmnopqrstuvwxyzabcdefg] 23
+[lmnopqrstuvwxyzabcdefghi] 24
+[mnopqrstuvwxyzabcdefghijk] 25
+[nopqrstuvwxyzabcdefghijklm] 26
+[opqrstuvwxyzabcdefghijklmno] 27
+[pqrstuvwxyzabcdefghijklmnopq] 28
+[qrstuvwxyzabcdefghijklmnopqrs] 29
+30 rstu rstu
+31 stuv tuvw
+32 tuvw vwxy
+33 uvwx xyza
+34 vwxy zabc
+35 wxyz bcde
+36 xyza defg
+37 yzab fghi
+38 zabc hijk
+39 abcd jklm
+40 bcde lmno
+41 cdef nopq
+42 defg pqrs
+43 efgh rstu
+44 fghi tuvw
+45 ghij vwxy
+46 hijk xyza
+47 ijkl zabc
+48 jklm bcde
+49 klmn defg
+50 lmno fghi
+51 mnop hijk
+52 nopq jklm
+53 opqr lmno
+54 pqrs nopq
+55 qrst pqrs
+56 rstu rstu
+57 stuv tuvw
+58 tuvw vwxy
+59 uvwx xyza
+60 vwxy zabc
+61 wxyz bcde
+62 xyza defg
+63 yzab fghi
+64 zabc hijk
+65 abcd jklm
+66 bcde lmno
+67 cdef nopq
+68 defg pqrs
+69 efgh rstu
+70 fghi tuvw
+71 ghij vwxy
+72 hijk xyza
+73 ijkl zabc
+74 jklm bcde
+75 klmn defg
+76 lmno fghi
+77 mnop hijk
+78 nopq jklm
+79 opqr lmno
+80 pqrs nopq
+81 qrst pqrs
+82 rstu rstu
+[] 0
+[t] 1
+[uv] 2
+[vwx] 3
+[wxyz] 4
+[xyzab] 5
+[yzabcd] 6
+[zabcdef] 7
+[abcdefgh] 8
+[bcdefghij] 9
+[cdefghijkl] 10
+[defghijklmn] 11
+[efghijklmnop] 12
+[fghijklmnopqr] 13
+[ghijklmnopqrst] 14
+[hijklmnopqrstuv] 15
+[ijklmnopqrstuvwx] 16
+[jklmnopqrstuvwxyz] 17
+[klmnopqrstuvwxyzab] 18
+[lmnopqrstuvwxyzabcd] 19
+[mnopqrstuvwxyzabcdef] 20
+[nopqrstuvwxyzabcdefgh] 21
+[opqrstuvwxyzabcdefghij] 22
+[pqrstuvwxyzabcdefghijkl] 23
+[qrstuvwxyzabcdefghijklmn] 24
+[rstuvwxyzabcdefghijklmnop] 25
+[stuvwxyzabcdefghijklmnopqr] 26
+[tuvwxyzabcdefghijklmnopqrst] 27
+[uvwxyzabcdefghijklmnopqrstuv] 28
+[vwxyzabcdefghijklmnopqrstuvwx] 29
+30 wxyz wxyz
+31 xyza yzab
+32 yzab abcd
+33 zabc cdef
+34 abcd efgh
+35 bcde ghij
+36 cdef ijkl
+37 defg klmn
+38 efgh mnop
+39 fghi opqr
+40 ghij qrst
+41 hijk stuv
+42 ijkl uvwx
+43 jklm wxyz
+44 klmn yzab
+45 lmno abcd
+46 mnop cdef
+47 nopq efgh
+48 opqr ghij
+49 pqrs ijkl
+50 qrst klmn
+51 rstu mnop
+52 stuv opqr
+53 tuvw qrst
+54 uvwx stuv
+55 vwxy uvwx
+56 wxyz wxyz
+57 xyza yzab
+58 yzab abcd
+59 zabc cdef
+60 abcd efgh
+61 bcde ghij
+62 cdef ijkl
+63 defg klmn
+64 efgh mnop
+65 fghi opqr
+66 ghij qrst
+67 hijk stuv
+68 ijkl uvwx
+69 jklm wxyz
+70 klmn yzab
+71 lmno abcd
+72 mnop cdef
+73 nopq efgh
+74 opqr ghij
+75 pqrs ijkl
+76 qrst klmn
+77 rstu mnop
+78 stuv opqr
+79 tuvw qrst
+80 uvwx stuv
+81 vwxy uvwx
+82 wxyz wxyz
+[] 0
+[y] 1
+[za] 2
+[abc] 3
+[bcde] 4
+[cdefg] 5
+[defghi] 6
+[efghijk] 7
+[fghijklm] 8
+[ghijklmno] 9
+[hijklmnopq] 10
+[ijklmnopqrs] 11
+[jklmnopqrstu] 12
+[klmnopqrstuvw] 13
+[lmnopqrstuvwxy] 14
+[mnopqrstuvwxyza] 15
+[nopqrstuvwxyzabc] 16
+[opqrstuvwxyzabcde] 17
+[pqrstuvwxyzabcdefg] 18
+[qrstuvwxyzabcdefghi] 19
+[rstuvwxyzabcdefghijk] 20
+[stuvwxyzabcdefghijklm] 21
+[tuvwxyzabcdefghijklmno] 22
+[uvwxyzabcdefghijklmnopq] 23
+[vwxyzabcdefghijklmnopqrs] 24
+[wxyzabcdefghijklmnopqrstu] 25
+[xyzabcdefghijklmnopqrstuvw] 26
+[yzabcdefghijklmnopqrstuvwxy] 27
+[zabcdefghijklmnopqrstuvwxyza] 28
+[abcdefghijklmnopqrstuvwxyzabc] 29
+30 bcde bcde
+31 cdef defg
+32 defg fghi
+33 efgh hijk
+34 fghi jklm
+35 ghij lmno
+36 hijk nopq
+37 ijkl pqrs
+38 jklm rstu
+39 klmn tuvw
+40 lmno vwxy
+41 mnop xyza
+42 nopq zabc
+43 opqr bcde
+44 pqrs defg
+45 qrst fghi
+46 rstu hijk
+47 stuv jklm
+48 tuvw lmno
+49 uvwx nopq
+50 vwxy pqrs
+51 wxyz rstu
+52 xyza tuvw
+53 yzab vwxy
+54 zabc xyza
+55 abcd zabc
+56 bcde bcde
+57 cdef defg
+58 defg fghi
+59 efgh hijk
+60 fghi jklm
+61 ghij lmno
+62 hijk nopq
+63 ijkl pqrs
+64 jklm rstu
+65 klmn tuvw
+66 lmno vwxy
+67 mnop xyza
+68 nopq zabc
+69 opqr bcde
+70 pqrs defg
+71 qrst fghi
+72 rstu hijk
+73 stuv jklm
+74 tuvw lmno
+75 uvwx nopq
+76 vwxy pqrs
+77 wxyz rstu
+78 xyza tuvw
+79 yzab vwxy
+80 zabc xyza
+81 abcd zabc
+82 bcde bcde
+[] 0
+[d] 1
+[ef] 2
+[fgh] 3
+[ghij] 4
+[hijkl] 5
+[ijklmn] 6
+[jklmnop] 7
+[klmnopqr] 8
+[lmnopqrst] 9
+[mnopqrstuv] 10
+[nopqrstuvwx] 11
+[opqrstuvwxyz] 12
+[pqrstuvwxyzab] 13
+[qrstuvwxyzabcd] 14
+[rstuvwxyzabcdef] 15
+[stuvwxyzabcdefgh] 16
+[tuvwxyzabcdefghij] 17
+[uvwxyzabcdefghijkl] 18
+[vwxyzabcdefghijklmn] 19
+[wxyzabcdefghijklmnop] 20
+[xyzabcdefghijklmnopqr] 21
+[yzabcdefghijklmnopqrst] 22
+[zabcdefghijklmnopqrstuv] 23
+[abcdefghijklmnopqrstuvwx] 24
+[bcdefghijklmnopqrstuvwxyz] 25
+[cdefghijklmnopqrstuvwxyzab] 26
+[defghijklmnopqrstuvwxyzabcd] 27
+[efghijklmnopqrstuvwxyzabcdef] 28
+[fghijklmnopqrstuvwxyzabcdefgh] 29
+30 ghij ghij
+31 hijk ijkl
+32 ijkl klmn
+33 jklm mnop
+34 klmn opqr
+35 lmno qrst
+36 mnop stuv
+37 nopq uvwx
+38 opqr wxyz
+39 pqrs yzab
+40 qrst abcd
+41 rstu cdef
+42 stuv efgh
+43 tuvw ghij
+44 uvwx ijkl
+45 vwxy klmn
+46 wxyz mnop
+47 xyza opqr
+48 yzab qrst
+49 zabc stuv
+50 abcd uvwx
+51 bcde wxyz
+52 cdef yzab
+53 defg abcd
+54 efgh cdef
+55 fghi efgh
+56 ghij ghij
+57 hijk ijkl
+58 ijkl klmn
+59 jklm mnop
+60 klmn opqr
+61 lmno qrst
+62 mnop stuv
+63 nopq uvwx
+64 opqr wxyz
+65 pqrs yzab
+66 qrst abcd
+67 rstu cdef
+68 stuv efgh
+69 tuvw ghij
+70 uvwx ijkl
+71 vwxy klmn
+72 wxyz mnop
+73 xyza opqr
+74 yzab qrst
+75 zabc stuv
+76 abcd uvwx
+77 bcde wxyz
+78 cdef yzab
+79 defg abcd
+80 efgh cdef
+81 fghi efgh
+82 ghij ghij
+[] 0
+[i] 1
+[jk] 2
+[klm] 3
+[lmno] 4
+[mnopq] 5
+[nopqrs] 6
+[opqrstu] 7
+[pqrstuvw] 8
+[qrstuvwxy] 9
+[rstuvwxyza] 10
+[stuvwxyzabc] 11
+[tuvwxyzabcde] 12
+[uvwxyzabcdefg] 13
+[vwxyzabcdefghi] 14
+[wxyzabcdefghijk] 15
+[xyzabcdefghijklm] 16
+[yzabcdefghijklmno] 17
+[zabcdefghijklmnopq] 18
+[abcdefghijklmnopqrs] 19
+[bcdefghijklmnopqrstu] 20
+[cdefghijklmnopqrstuvw] 21
+[defghijklmnopqrstuvwxy] 22
+[efghijklmnopqrstuvwxyza] 23
+[fghijklmnopqrstuvwxyzabc] 24
+[ghijklmnopqrstuvwxyzabcde] 25
+[hijklmnopqrstuvwxyzabcdefg] 26
+[ijklmnopqrstuvwxyzabcdefghi] 27
+[jklmnopqrstuvwxyzabcdefghijk] 28
+[klmnopqrstuvwxyzabcdefghijklm] 29
+30 lmno lmno
+31 mnop nopq
+32 nopq pqrs
+33 opqr rstu
+34 pqrs tuvw
+35 qrst vwxy
+36 rstu xyza
+37 stuv zabc
+38 tuvw bcde
+39 uvwx defg
+40 vwxy fghi
+41 wxyz hijk
+42 xyza jklm
+43 yzab lmno
+44 zabc nopq
+45 abcd pqrs
+46 bcde rstu
+47 cdef tuvw
+48 defg vwxy
+49 efgh xyza
+50 fghi zabc
+51 ghij bcde
+52 hijk defg
+53 ijkl fghi
+54 jklm hijk
+55 klmn jklm
+56 lmno lmno
+57 mnop nopq
+58 nopq pqrs
+59 opqr rstu
+60 pqrs tuvw
+61 qrst vwxy
+62 rstu xyza
+63 stuv zabc
+64 tuvw bcde
+65 uvwx defg
+66 vwxy fghi
+67 wxyz hijk
+68 xyza jklm
+69 yzab lmno
+70 zabc nopq
+71 abcd pqrs
+72 bcde rstu
+73 cdef tuvw
+74 defg vwxy
+75 efgh xyza
+76 fghi zabc
+77 ghij bcde
+78 hijk defg
+79 ijkl fghi
+80 jklm hijk
+81 klmn jklm
+82 lmno lmno
+[] 0
+[n] 1
+[op] 2
+[pqr] 3
+[qrst] 4
+[rstuv] 5
+[stuvwx] 6
+[tuvwxyz] 7
+[uvwxyzab] 8
+[vwxyzabcd] 9
+[wxyzabcdef] 10
+[xyzabcdefgh] 11
+[yzabcdefghij] 12
+[zabcdefghijkl] 13
+[abcdefghijklmn] 14
+[bcdefghijklmnop] 15
+[cdefghijklmnopqr] 16
+[defghijklmnopqrst] 17
+[efghijklmnopqrstuv] 18
+[fghijklmnopqrstuvwx] 19
+[ghijklmnopqrstuvwxyz] 20
+[hijklmnopqrstuvwxyzab] 21
+[ijklmnopqrstuvwxyzabcd] 22
+[jklmnopqrstuvwxyzabcdef] 23
+[klmnopqrstuvwxyzabcdefgh] 24
+[lmnopqrstuvwxyzabcdefghij] 25
+[mnopqrstuvwxyzabcdefghijkl] 26
+[nopqrstuvwxyzabcdefghijklmn] 27
+[opqrstuvwxyzabcdefghijklmnop] 28
+[pqrstuvwxyzabcdefghijklmnopqr] 29
+30 qrst qrst
+31 rstu stuv
+32 stuv uvwx
+33 tuvw wxyz
+34 uvwx yzab
+35 vwxy abcd
+36 wxyz cdef
+37 xyza efgh
+38 yzab ghij
+39 zabc ijkl
+40 abcd klmn
+41 bcde mnop
+42 cdef opqr
+43 defg qrst
+44 efgh stuv
+45 fghi uvwx
+46 ghij wxyz
+47 hijk yzab
+48 ijkl abcd
+49 jklm cdef
+50 klmn efgh
+51 lmno ghij
+52 mnop ijkl
+53 nopq klmn
+54 opqr mnop
+55 pqrs opqr
+56 qrst qrst
+57 rstu stuv
+58 stuv uvwx
+59 tuvw wxyz
+60 uvwx yzab
+61 vwxy abcd
+62 wxyz cdef
+63 xyza efgh
+64 yzab ghij
+65 zabc ijkl
+66 abcd klmn
+67 bcde mnop
+68 cdef opqr
+69 defg qrst
+70 efgh stuv
+71 fghi uvwx
+72 ghij wxyz
+73 hijk yzab
+74 ijkl abcd
+75 jklm cdef
+76 klmn efgh
+77 lmno ghij
+78 mnop ijkl
+79 nopq klmn
+80 opqr mnop
+81 pqrs opqr
+82 qrst qrst
+[] 0
+[s] 1
+[tu] 2
+[uvw] 3
+[vwxy] 4
+[wxyza] 5
+[xyzabc] 6
+[yzabcde] 7
+[zabcdefg] 8
+[abcdefghi] 9
+[bcdefghijk] 10
+[cdefghijklm] 11
+[defghijklmno] 12
+[efghijklmnopq] 13
+[fghijklmnopqrs] 14
+[ghijklmnopqrstu] 15
+[hijklmnopqrstuvw] 16
+[ijklmnopqrstuvwxy] 17
+[jklmnopqrstuvwxyza] 18
+[klmnopqrstuvwxyzabc] 19
+[lmnopqrstuvwxyzabcde] 20
+[mnopqrstuvwxyzabcdefg] 21
+[nopqrstuvwxyzabcdefghi] 22
+[opqrstuvwxyzabcdefghijk] 23
+[pqrstuvwxyzabcdefghijklm] 24
+[qrstuvwxyzabcdefghijklmno] 25
+[rstuvwxyzabcdefghijklmnopq] 26
+[stuvwxyzabcdefghijklmnopqrs] 27
+[tuvwxyzabcdefghijklmnopqrstu] 28
+[uvwxyzabcdefghijklmnopqrstuvw] 29
+30 vwxy vwxy
+31 wxyz xyza
+32 xyza zabc
+33 yzab bcde
+34 zabc defg
+35 abcd fghi
+36 bcde hijk
+37 cdef jklm
+38 defg lmno
+39 efgh nopq
+40 fghi pqrs
+41 ghij rstu
+42 hijk tuvw
+43 ijkl vwxy
+44 jklm xyza
+45 klmn zabc
+46 lmno bcde
+47 mnop defg
+48 nopq fghi
+49 opqr hijk
+50 pqrs jklm
+51 qrst lmno
+52 rstu nopq
+53 stuv pqrs
+54 tuvw rstu
+55 uvwx tuvw
+56 vwxy vwxy
+57 wxyz xyza
+58 xyza zabc
+59 yzab bcde
+60 zabc defg
+61 abcd fghi
+62 bcde hijk
+63 cdef jklm
+64 defg lmno
+65 efgh nopq
+66 fghi pqrs
+67 ghij rstu
+68 hijk tuvw
+69 ijkl vwxy
+70 jklm xyza
+71 klmn zabc
+72 lmno bcde
+73 mnop defg
+74 nopq fghi
+75 opqr hijk
+76 pqrs jklm
+77 qrst lmno
+78 rstu nopq
+79 stuv pqrs
+80 tuvw rstu
+81 uvwx tuvw
+82 vwxy vwxy
+[] 0
+[x] 1
+[yz] 2
+[zab] 3
+[abcd] 4
+[bcdef] 5
+[cdefgh] 6
+[defghij] 7
+[efghijkl] 8
+[fghijklmn] 9
+[ghijklmnop] 10
+[hijklmnopqr] 11
+[ijklmnopqrst] 12
+[jklmnopqrstuv] 13
+[klmnopqrstuvwx] 14
+[lmnopqrstuvwxyz] 15
+[mnopqrstuvwxyzab] 16
+[nopqrstuvwxyzabcd] 17
+[opqrstuvwxyzabcdef] 18
+[pqrstuvwxyzabcdefgh] 19
+[qrstuvwxyzabcdefghij] 20
+[rstuvwxyzabcdefghijkl] 21
+[stuvwxyzabcdefghijklmn] 22
+[tuvwxyzabcdefghijklmnop] 23
+[uvwxyzabcdefghijklmnopqr] 24
+[vwxyzabcdefghijklmnopqrst] 25
+[wxyzabcdefghijklmnopqrstuv] 26
+[xyzabcdefghijklmnopqrstuvwx] 27
+[yzabcdefghijklmnopqrstuvwxyz] 28
+[zabcdefghijklmnopqrstuvwxyzab] 29
+30 abcd abcd
+31 bcde cdef
+32 cdef efgh
+33 defg ghij
+34 efgh ijkl
+35 fghi klmn
+36 ghij mnop
+37 hijk opqr
+38 ijkl qrst
+39 jklm stuv
+40 klmn uvwx
+41 lmno wxyz
+42 mnop yzab
+43 nopq abcd
+44 opqr cdef
+45 pqrs efgh
+46 qrst ghij
+47 rstu ijkl
+48 stuv klmn
+49 tuvw mnop
+50 uvwx opqr
+51 vwxy qrst
+52 wxyz stuv
+53 xyza uvwx
+54 yzab wxyz
+55 zabc yzab
+56 abcd abcd
+57 bcde cdef
+58 cdef efgh
+59 defg ghij
+60 efgh ijkl
+61 fghi klmn
+62 ghij mnop
+63 hijk opqr
+64 ijkl qrst
+65 jklm stuv
+66 klmn uvwx
+67 lmno wxyz
+68 mnop yzab
+69 nopq abcd
+70 opqr cdef
+71 pqrs efgh
+72 qrst ghij
+73 rstu ijkl
+74 stuv klmn
+75 tuvw mnop
+76 uvwx opqr
+77 vwxy qrst
+78 wxyz stuv
+79 xyza uvwx
+80 yzab wxyz
+81 zabc yzab
+82 abcd abcd
+[] 0
+[c] 1
+[de] 2
+[efg] 3
+[fghi] 4
+[ghijk] 5
+[hijklm] 6
+[ijklmno] 7
+[jklmnopq] 8
+[klmnopqrs] 9
+[lmnopqrstu] 10
+[mnopqrstuvw] 11
+[nopqrstuvwxy] 12
+[opqrstuvwxyza] 13
+[pqrstuvwxyzabc] 14
+[qrstuvwxyzabcde] 15
+[rstuvwxyzabcdefg] 16
+[stuvwxyzabcdefghi] 17
+[tuvwxyzabcdefghijk] 18
+[uvwxyzabcdefghijklm] 19
+[vwxyzabcdefghijklmno] 20
+[wxyzabcdefghijklmnopq] 21
+[xyzabcdefghijklmnopqrs] 22
+[yzabcdefghijklmnopqrstu] 23
+[zabcdefghijklmnopqrstuvw] 24
+[abcdefghijklmnopqrstuvwxy] 25
+[bcdefghijklmnopqrstuvwxyza] 26
+[cdefghijklmnopqrstuvwxyzabc] 27
+[defghijklmnopqrstuvwxyzabcde] 28
+[efghijklmnopqrstuvwxyzabcdefg] 29
+30 fghi fghi
+31 ghij hijk
+32 hijk jklm
+33 ijkl lmno
+34 jklm nopq
+35 klmn pqrs
+36 lmno rstu
+37 mnop tuvw
+38 nopq vwxy
+39 opqr xyza
+40 pqrs zabc
+41 qrst bcde
+42 rstu defg
+43 stuv fghi
+44 tuvw hijk
+45 uvwx jklm
+46 vwxy lmno
+47 wxyz nopq
+48 xyza pqrs
+49 yzab rstu
+50 zabc tuvw
+51 abcd vwxy
+52 bcde xyza
+53 cdef zabc
+54 defg bcde
+55 efgh defg
+56 fghi fghi
+70000 ABCD EFGH
+[after long] 10
+[] 0
+[last] 4
+1809 143085

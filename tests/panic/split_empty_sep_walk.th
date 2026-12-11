@@ -1,0 +1,2 @@
+# panic: split separator is empty
+print("a,b".split("").map{_+"x"})

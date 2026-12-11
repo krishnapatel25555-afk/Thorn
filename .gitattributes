@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.th linguist-language=Python
+# Inputs whose carriage returns are what the test is about: keep their bytes exactly.
+tests/run/stream_*.in -text

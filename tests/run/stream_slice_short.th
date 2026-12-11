@@ -1,0 +1,4 @@
+# stdin.split[k:] streams too; here the input has fewer pieces than the slice skips.
+w="-"
+for w in stdin.split[9:]:print(w)
+print(w)

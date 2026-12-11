@@ -1,0 +1,4 @@
+# panic: integer overflow in +
+t=[9223372036854775807]*2
+t[0]+=1
+print(t[0])

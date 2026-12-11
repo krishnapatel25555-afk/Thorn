@@ -1,0 +1,36 @@
+s="a b  c\n\nd\r\ne\n  f g \n"
+for l in s.lines:print("[{l}]")
+for w in s.split:print("<{w}>")
+for p in ",a,,b,".split(","):print("({p})")
+for p in "".split(","):print("empty({p})")
+for w in "it's 2 big-words, x".words:print(w)
+for c in "héllo→".chars:print(c)
+n=0
+for l in "x\ny\nz\nw".lines:
+ n+=1
+ if l=="y":continue
+ if l=="w":break
+ print("line",l)
+print(n)
+t="q r s"
+for w in t.split:
+ t+=" "+w
+ print(w,t)
+for a in "1 2".split:
+ for b in "3 4".split:print(a+b)
+print("a,b,,c".split(",").map{_+"!"})
+print("x y z".split.filter{_!="y"})
+print("abcabc".chars.freq)
+print("to be or not to be".split.freq)
+print("aa bb aa cc".split.group{_.len})
+print("b a b c a".split.uniq)
+print("x-y-z".split("-").join("+"))
+print("p q r".split.fold("",{a,x->x+a}))
+print("1 22 333".split.sum{_.len})
+print("a1b2c3".chars.count{_.isdigit})
+print("ab cd ef".split.any{_=="cd"},"ab cd".split.all{_.len==2},"ab cd ef".split.find{_=="cd"})
+print("ab cd".split.any{_=="zz"},"ab c".split.all{_.len==2},"ab".split.find{_=="zz"})
+print("Hello World".lower.words.freq)
+print(set("a b a".split))
+print("".lines,"".split,"".chars,"".words)
+print("lone".lines,"\n\n".lines,"a\n".lines)

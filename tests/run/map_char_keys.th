@@ -1,0 +1,53 @@
+# Text-keyed maps and sets looked up often with one-byte keys keep a direct table for them:
+# it must follow every insertion, removal, rebuild and copy.
+p={")":"(","]":"[","}":"{"}
+n=0
+for r in range(40):
+ for c in "a)b]x}é(":
+  if c in p:n+=1
+print(n,p.get("a","-"),p[")"],"" in p,"ab" in p)
+m={}
+for r in range(50):
+ for c in "hello world, ok":m[c]=m.get(c,0)+1
+print(m)
+q=m
+m["l"]+=1000
+m.pop("o")
+print(q["l"],m["l"],"o" in m,"o" in q,m.get("o",-1),q.get("o",-1))
+for c in "abcdefghijklmnopqrstuvwxyz0123456789":m[c]=ord(c)
+for c in "abcdefghij":m.pop(c)
+print(m.len,"a" in m,m["z"],m.get("e",0),m.get("h",-5),m["k"])
+m[""]=7;m["é"]=8;m["ab"]=9
+print(m[""],m["é"],m["ab"],"" in m)
+s=set()
+for r in range(40):
+ for c in "xyzzy":s.add(c)
+print(s,"y" in s,"w" in s)
+s.remove("y")
+print(s,"y" in s)
+k={}
+for i in range(100):
+ w="abcdefghij"[i%10]
+ k[w]=i
+ if i%7==0:k.pop(w)
+print(k)
+# The table is dropped when a longer key is added, kept through removals and growth.
+p={")":"(","]":"[","}":"{"}
+n=0
+for r in range(40):
+ for c in "a)b]x}é(":
+  if c in p:n+=1
+print(n,p.get("é","-"),p.get("","-"),p.get("ab","-"))
+p["ab"]="long"
+for r in range(40):
+ for c in "a)b]x}é(":
+  if c in p:n+=1
+print(n,p,p["ab"],p[")"])
+q={}
+for i in range(200):q[str(i%10)]=i
+for r in range(40):q["3"]+=1
+q.pop("3");q.pop("7")
+for i in range(40):n+=q.get("5",0)
+print(q,n,"3" in q,"7" in q,"9" in q)
+for i in range(300):q[str(i)]=i
+print(q.len,q["5"],q["150"],q.get("x",-1))

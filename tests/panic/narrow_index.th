@@ -1,0 +1,4 @@
+# panic: index 3 out of range (length 3)
+t=[0]*3
+t[1]=4
+print(t[3])

@@ -21,3 +21,12 @@ New benchmark runs compile native programs in private temporary directories, wit
    Protocol, tools and every answer: [eval/phase3](../../eval/phase3/README.md).
 3. Spec size and the token cost of each syntax choice: [docs/research/syntax-probe.md](../../docs/research/syntax-probe.md)
    (sections headed "Phase 3").
+
+# Phase 4 evidence
+
+1. [At or below C++ on 12 of 22 tasks](phase4-cpp-parity.md): run time and peak memory of every task
+   built by main and by the `phase-4/cpp-parity` branch, against C++ and Rust, on one machine, with
+   what each change did and what holds back the other 10 tasks. Raw rounds:
+   [phase4-scorecard.json](phase4-scorecard.json).
+2. [Guarded loops](../../docs/research/phase-4-guarded-loops.md): what the proof accepts and its
+   effect on N-body.

@@ -1,0 +1,4 @@
+# panic: index 2 out of range (length 2)
+s="é1"
+print(s[1].isdigit,s[0]=="é",s[0] in "aé")
+print(s[2].isdigit)

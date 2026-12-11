@@ -1,0 +1,23 @@
+# s=s+t and s=t+s on a local string append or prepend in place when nothing else holds s;
+# a copy that shares the old value must not see the change. int(s,base) checks overflow per digit.
+d="0123456789abcdef"
+tb(v,b)=
+ o=d[v%b]
+ v//=b
+ while v:o=d[v%b]+o;v//=b
+ o
+for x in [0,1,9,10,255,65535,1234567]:print(tb(x,2),tb(x,10),tb(x,16))
+s="";t="ab"
+s=t+s;s=s+t;s="é"+s;s=s+"ü";print(s,s.len,s[1],s[-2])
+u=t;u=u+"c";print(t,u)
+w=t;w="z"+w;print(t,w)
+e="";e=""+e;e=e+"";print("[{e}]",e.len)
+k=""
+for i in range(5):k=str(i)+k
+print(k)
+q="x";r=q;q=q+q;print(q,r)
+print(int("ff",16),int("-80",16),int("777",8),int("zz",36),int("1_000",10),int(" 42 ",10))
+print(int("9223372036854775807",10),int("-9223372036854775808",10),int("7fffffffffffffff",16))
+print(int("-8000000000000000",16),int("1y2p0ij32e8e7",36),int("-1y2p0ij32e8e8",36),int("111",2))
+for b in [2,7,10,29,36]:print(b,int("1_0",b),int(" -11 ",b),int("1"*12,b),int("+10",b))
+print(int("111111111111111111111111111111111111111111111111111111111111111",2),int("1y2p0ij32e8e7",36),int("999999999999999999",10))

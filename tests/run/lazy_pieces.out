@@ -1,0 +1,55 @@
+[a b  c]
+[]
+[d]
+[e]
+[  f g ]
+<a>
+<b>
+<c>
+<d>
+<e>
+<f>
+<g>
+()
+(a)
+()
+(b)
+()
+empty()
+it
+s
+big
+words
+x
+h
+é
+l
+l
+o
+→
+line x
+line z
+4
+q q r s q
+r q r s q r
+s q r s q r s
+13
+14
+23
+24
+['a!', 'b!', '!', 'c!']
+['x', 'z']
+{'a': 2, 'b': 2, 'c': 2}
+{'to': 2, 'be': 2, 'or': 1, 'not': 1}
+{2: ['aa', 'bb', 'aa', 'cc']}
+['b', 'a', 'c']
+x+y+z
+rqp
+6
+3
+true true 1
+false false -1
+{'hello': 1, 'world': 1}
+{'a', 'b'}
+[] [] [] []
+['lone'] ['', ''] ['a']

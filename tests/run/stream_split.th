@@ -1,0 +1,8 @@
+# Streamed words: pieces cross block boundaries, whitespace of every kind separates them, and
+# one word is longer than the first block.
+n=0;t=0;b="";s=0
+for w in stdin.split:
+ n+=1;t+=w.len
+ if w.len>b.len:b=w
+ if w.len==1:s+=1
+print(n,t,b.len,b[:3],b[-3:],s)

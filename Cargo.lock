@@ -5,3 +5,7 @@ version = 4
 [[package]]
 name = "thorn"
 version = "0.1.0"
+
+[[package]]
+name = "thorn-scorecard"
+version = "0.1.0"

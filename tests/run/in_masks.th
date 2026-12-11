@@ -1,0 +1,5 @@
+# `in` an ASCII literal tests one byte against bit masks; other needles and literals search.
+lits=["a","b","é"," ","\t","~","@","`","?","\x7f","\n",""]
+for c in lits:print(c in "+-*/()",c in "([{",c in "abc",c in " \t\n",c in "~@`?",c in "é",c in "aé",c !in "xyz","" in "abc",c in "\x7f\x01")
+s="a(b]é~ \t"
+for i in range(s.len):print(s[i] in "+-*/()",s[i] in "([{",s[i] in "abc",s[i] in " \t\n",s[i] in "~@`?",s[i] in "é",s[i] !in "xyz",s[i] in "\x7f\x01")

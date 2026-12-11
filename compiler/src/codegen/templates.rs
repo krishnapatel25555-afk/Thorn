@@ -323,7 +323,7 @@ static void sortperm_$EK(const $E *keys, int64_t *perm, int64_t *tmp, int64_t n)
 
 pub const MAP_STRUCT: &str = "\
 typedef struct { uint64_t h; $KT k; $VT v; bool live; } $M_e;
-struct $M_ { int64_t rc, len, n, cap; uint64_t mask; $M_e *e; int32_t *idx; };
+struct $M_ { int64_t rc, len, n, cap; uint64_t mask; $M_e *e; int32_t *idx;$CTF };
 ";
 
 pub const MAP_PROTOS: &str = "\
@@ -353,7 +353,7 @@ static $M alloc_$K(int64_t cap) {
     while (isz < (uint64_t)cap * 2) isz <<= 1;
     m->mask = isz - 1;
     m->e = ($M_e *)rt_alloc(sizeof($M_e) * (size_t)cap);
-    m->idx = (int32_t *)rt_calloc((size_t)isz, sizeof(int32_t));
+    m->idx = (int32_t *)rt_calloc((size_t)isz, sizeof(int32_t));$CTINIT
     return m;
 }
 static inline $M retain_$K($M m) { if (m) { RT_CHECK_LIVE(m->rc); m->rc++; } return m; }
@@ -363,10 +363,11 @@ static void release_$K($M m) {
     if (--m->rc == 0) {
         for (int64_t i = 0; i < m->n; i++)
             if (m->e[i].live) { release_$KK(m->e[i].k); release_$VK(m->e[i].v); }
-        rt_free(m->e); rt_free(m->idx); rt_free(m);
+        rt_free(m->e); rt_free(m->idx);$CTFREE rt_free(m);
     }
 }
 static inline int64_t len_$K($M m) { return m ? m->len : 0; }
+$CTFN
 static int64_t find_$K($M m, $KT k, uint64_t h) {
     if (!m) return -1;
     for (uint64_t i = h & m->mask;; i = (i + 1) & m->mask) {
@@ -392,7 +393,7 @@ static void rebuild_$K($M m, int64_t cap) {
     rt_free(m->idx);
     m->idx = (int32_t *)rt_calloc((size_t)isz, sizeof(int32_t));
     m->mask = isz - 1;
-    for (int64_t i = 0; i < m->n; i++) place_$K(m, i);
+    for (int64_t i = 0; i < m->n; i++) place_$K(m, i);$CTREB
 }
 static $M unique_$K($M *p) {
     $M m = *p;
@@ -420,7 +421,7 @@ static $VT *slot_$K($M *p, $KT k) {
     m->e[j].h = h; m->e[j].k = retain_$KK(k); m->e[j].live = true;
     memset(&m->e[j].v, 0, sizeof m->e[j].v);
     m->len++;
-    place_$K(m, j);
+    place_$K(m, j);$CTSET
     return &m->e[j].v;
 }
 static void set_$K($M *p, $KT k, $VT v) {
@@ -453,7 +454,7 @@ static $VT pop_$K($M *p, $KT k, int line) {
     while (m->idx[i] != f + 1) i = (i + 1) & m->mask;
     m->idx[i] = -1;
     m->e[f].live = false;
-    m->len--;
+    m->len--;$CTDEL
     release_$KK(m->e[f].k);
     $VT v = m->e[f].v;
     if (m->n > 16 && m->len * 4 < m->n) rebuild_$K(m, m->cap);
@@ -504,6 +505,66 @@ static bool eq_$K($M a, $M b) {
             if (f < 0 || !eq_$VK(a->e[i].v, b->e[f].v)) return false;
         }
     return true;
+}
+";
+
+/// The parts of a map or set with text keys that keep a table from one-byte ASCII keys to their
+/// entries (see `rt_key_byte`), in the order of `map_ctab_pairs`; empty for other keys.
+pub const MAP_CTAB: [(&str, &str); 6] = [
+    ("$CTF", " uint32_t *ctab; int64_t ctn;"),
+    ("$CTINIT", " m->ctab = NULL; m->ctn = 0;"),
+    ("$CTFREE", " if (m->ctab) rt_free(m->ctab);"),
+    (
+        "$CTFN",
+        "/* A small map whose keys are all one-byte ASCII strings answers lookups by a character from
+   a table of entry + 1 per byte, built at its 32nd such lookup: no hashing or probing. A longer
+   key added later drops the table for good. Other lookups never look at it. */
+RT_COLD static bool ctab_$K($M m) {
+    for (int64_t i = 0; i < m->n; i++)
+        if (m->e[i].live && rt_key_byte(m->e[i].k) < 0) return false;
+    if (!m->ctab) m->ctab = (uint32_t *)rt_alloc(128 * sizeof(uint32_t));
+    memset(m->ctab, 0, 128 * sizeof(uint32_t));
+    for (int64_t i = 0; i < m->n; i++)
+        if (m->e[i].live) m->ctab[rt_key_byte(m->e[i].k)] = (uint32_t)(i + 1);
+    return true;
+}",
+    ),
+    (
+        "$CTSET",
+        "
+    if (m->ctab) {
+        if (rt_key_byte(k) >= 0) m->ctab[rt_key_byte(k)] = (uint32_t)(j + 1);
+        else { rt_free(m->ctab); m->ctab = NULL; }
+    }",
+    ),
+    (
+        "$CTDEL",
+        "
+    if (m->ctab) m->ctab[rt_key_byte(m->e[f].k)] = 0;",
+    ),
+];
+
+/// Lookups by a key the compiler sees is one character (`for c in s`, `s[i]`), for maps and sets
+/// with text keys: they use the table of `$CTFN` when the map has one.
+pub const MAP_CHAR: &str = "\
+static int64_t find1_$K($M m, Str k) {
+    if (!m) return -1;
+    if (m->ctab) {
+        int b = rt_key_byte(k);
+        return b < 0 ? -1 : (int64_t)m->ctab[b] - 1;
+    }
+    if (m->len <= 128 && m->ctn < 32 && ++m->ctn == 32 && ctab_$K(m)) return find1_$K(m, k);
+    return find_$K(m, k, hash_str(k));
+}
+static inline bool has1_$K($M m, Str k) { return find1_$K(m, k) >= 0; }
+static inline $VT get1_$K($M m, Str k, int line) {
+    int64_t f = find1_$K(m, k);
+    if (f < 0) missing_$K(k, line);
+    return m->e[f].v;
+}
+static inline $VT getor1_$K($M m, Str k, $VT d) {
+    int64_t f = find1_$K(m, k);
+    return f >= 0 ? m->e[f].v : d;
 }
 ";
 

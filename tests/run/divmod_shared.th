@@ -1,0 +1,12 @@
+# // and % on the same operands may share one division: every sign, 1 and -1, and the int64 limits.
+xs=[0,1,-1,2,-2,7,-7,9223372036854775807,-9223372036854775807,-9223372036854775808]
+for a in xs:
+ for b in xs:
+  if b!=0:
+   q=a%b
+   r=b==-1&&a==-9223372036854775808?0:a//b
+   print(a,b,q,r)
+for n in [1994,3999,4,9,40,90,400,900,1]:
+ o=""
+ for a in [1000,900,500,400,100,90,50,40,10,9,5,4,1]:o+="{n//a}";n%=a
+ print(o)

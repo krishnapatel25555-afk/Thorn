@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["compiler"]
+members = ["compiler", "bench/scorecard"]
+default-members = ["compiler"]
 
 [profile.release]
 opt-level = 3

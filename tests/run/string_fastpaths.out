@@ -1,0 +1,38 @@
+true false false false false
+false true false false false
+true false true true true
+true false false false false
+false true false false true
+false true false true false
+false true false true false
+false true false true false
+[] false false false false false false
+[a] false true true false false true
+[Z] false true true false true false
+[7] true false true false false false
+[ ] false false false true false false
+[ab] false true true false false true
+[a1] false false true false false true
+[A b] false false false false false false
+[é] false false false false false false
+[	
+] false false false true false false
+[ABC] false true true false true false
+[abc] false true true false false true
+[aBc] false true true false false false
+[12] true false true false false false
+[1a] false false true false false true
+  0 true
+abc ABC 3 true
+abc ABC 3 true
+mixed 123 é Ü MIXED 123 é Ü 13 true
+already lower ALREADY LOWER 13 true
+ÀÉ ÀÉ 2 true
+p n a é o h
+ababab---ab-
+[]
+yyyy
+7:2.50|  14|yy|2!
+65 233 126
+abcabcabc
+ababab
