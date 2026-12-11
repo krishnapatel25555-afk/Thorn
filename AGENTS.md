@@ -96,6 +96,7 @@ Give the reviewer the code, data and reproduction commands, **not your conclusio
 
   Programs with expected output also run under the debug allocator, which fails with exit code 102 on leaks, double frees and use of freed memory.
 - Generated C has no undefined behavior: arithmetic is checked, indexes are bounds-checked and evaluation order is defined. Runtime errors exit with code 101. Phase 3 found a use-after-free that broke this rule (fixed in `8e0ff6c`), so after changing how the backend moves or releases values, also run the golden suite under the sanitizers ([commands](#commands)).
+- Ordinary generated list getters compute the checked index before accessing the list data.
 - The compiler has no Cargo dependencies. Adding one needs a decision record.
 - The spec is the price of teaching Thorn to a model: 3,857 tokens for v1 (mean of the pinned tokenizers), up from 2,835 for v0. The version the Phase 3 pilot read was 3,766, and 5,151 with Claude's tokenizer. A feature must earn its spec tokens; [docs/decisions/phase-3.md](docs/decisions/phase-3.md) lists what each v1 feature costs.
 - Compiler errors are part of the language for AI users. Each says what is wrong, where and how to fix it. A Python name gets the Thorn spelling, so `append` points to `push`.
