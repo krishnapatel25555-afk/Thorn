@@ -11,6 +11,7 @@ mod guarded;
 mod narrow;
 mod packed_heap;
 mod split_prefix;
+mod stencil;
 mod templates;
 
 use crate::ast::{BinOp, UnOp};
@@ -62,6 +63,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         lit_ids: HashMap::new(),
         specs: String::new(),
         spec_count: 0,
+        stencil_done: HashSet::new(),
         fnvals: String::new(),
         stream: streamed_stdin(&p.fns, p.main),
         stdin_once: stdin_once(&p.fns, p.main),
@@ -290,6 +292,7 @@ struct Gen<'a> {
     lit_ids: HashMap<String, usize>,
     specs: String,
     spec_count: usize,
+    stencil_done: HashSet<FnId>,
     /// Function values' wrappers and makers (v1): they call instances, so they follow the
     /// instances' prototypes.
     fnvals: String,
@@ -552,6 +555,7 @@ struct Fx<'f> {
     /// Keys of the place being walked that are plain locals may be read where they are, without
     /// a held copy: nothing evaluated before the place is used can change a variable.
     borrow_keys: bool,
+    stencil_fallback: bool,
     /// Open `switch` statements of integer matches: the loop depth each was opened at, the label
     /// a `break` of that loop jumps to (a C `break` would only leave the switch), and whether one
     /// did.
@@ -1533,6 +1537,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             print_join: None,
             split_vars: HashMap::new(),
             borrow_keys: false,
+            stencil_fallback: false,
             switches: Vec::new(),
             labels: 0,
         };
@@ -5144,6 +5149,49 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    fn emit_stencil(
+        &mut self,
+        fx: &mut Fx<'a>,
+        fid: FnId,
+        args: &'a [TExpr],
+        ty: Ty,
+        line: usize,
+        plan: &stencil::Plan,
+    ) -> Val {
+        if self.stencil_done.insert(fid) {
+            let TyKind::List(row) = self.kind(ty) else {
+                unreachable!()
+            };
+            let (gt, rt, gk, rk) = (self.cty(ty), self.cty(row), self.key(ty), self.key(row));
+            self.helpers += &stencil::helpers(plan, &fid.to_string(), &gt, &rt, &gk, &rk);
+        }
+        let out = self.new_owned(fx, ty, "NULL");
+        let (h, w) = (
+            fx.tmp_plain("int64_t".into()),
+            fx.tmp_plain("int64_t".into()),
+        );
+        let g = match plan.matrix {
+            stencil::Matrix::Global(g) => format!("g{g}"),
+            stencil::Matrix::Local(g) => fx.lv(g),
+        };
+        fx.line(&format!("if (stencil_ok_{fid}({g}, &{h}, &{w})) {{"));
+        fx.indent += 1;
+        fx.line(&format!("{} = stencil_run_{fid}({g}, {h}, {w});", out.c));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        fx.frames.push(vec![]);
+        fx.stencil_fallback = true;
+        let stock = self.builtin(fx, Builtin::MapF(fid), args, ty, line);
+        fx.stencil_fallback = false;
+        let val = self.take(fx, stock, ty);
+        fx.line(&format!("{} = {val};", out.c));
+        self.pop_frame(fx);
+        fx.indent -= 1;
+        fx.line("}");
+        out
+    }
+
     fn builtin(
         &mut self,
         fx: &mut Fx<'a>,
@@ -5153,6 +5201,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let B::MapF(fid) = b {
+            if !fx.stencil_fallback {
+                if let Some(plan) = stencil::prove(&self.t, self.fns, fid, args, ty) {
+                    return self.emit_stencil(fx, fid, args, ty, line, &plan);
+                }
+            }
+        }
         if let Some(v) = self.char_builtin(fx, b, args, line) {
             return v;
         }

@@ -1,0 +1,8 @@
+around(g,r,c)=
+ n=0
+ for i in range(r-2,r+3):
+  for j in range(c-1,c+2):
+   if i>=0&&j>=0&&i<g.len&&j<g[0].len:n+=g[i][j]
+ n>=2&&n<7?1:0
+step(g)=range(g.len).map{r->range(g[0].len).map{c->around(g,r,c)}}
+print(step([[-4,2,1,-3,6],[0,-5,4,2,-1],[3,1,-2,0,-6],[-1,7,0,-4,1],[5,-3,-1,3,2],[-2,0,6,-2,4]]))
