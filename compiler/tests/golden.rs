@@ -7,8 +7,10 @@
 //! - `tests/fail/X.th`: a first line `# error: msg` means compiling fails with `msg`.
 //! - `bench/tasks/*/sol.th` and `bench/tasks-phase4/*/sol.th`: every `tests/N.in` must produce
 //!   `tests/N.out`, compared the way `bench/run.py` compares them (ignoring trailing whitespace on
-//!   lines and at the end). The large inputs exist only after `bench/prepare_large.py` and, for
-//!   `bench/tasks-phase4`, `cargo run --release -p thorn-scorecard --bin gen-inputs`.
+//!   lines and at the end). Phase 1's large inputs exist only after `bench/prepare_large.py`.
+//!   Phase 4's come from fixed seeds: before running, this test checks the committed medium
+//!   inputs (`2.in`) against their generator and writes any large input (`3.in`) that is missing
+//!   or stale, the same as `cargo run --release -p thorn-scorecard --bin gen-inputs`.
 //!
 //! Programs with expected output also run a second time, built with the runtime's debug allocator
 //! (`THORN_DEBUG_ALLOC`), which fails on any leak, double free or use of a freed object. (Large
@@ -23,6 +25,10 @@ use std::sync::Mutex;
 use thorn::diag::Source;
 use thorn::driver::{build_cached, CCompiler};
 use thorn::Options;
+
+/// The Phase 4 input generators, shared with `gen-inputs` without a Cargo dependency.
+#[path = "../../bench/scorecard/src/inputs.rs"]
+mod phase4_inputs;
 
 enum Expect {
     /// Expected standard output, with the standard input to give; whether to ignore trailing
@@ -305,9 +311,36 @@ fn run_case(case: &Case, cc: &CCompiler) -> Result<(), String> {
     }
 }
 
+/// Checks each Phase 4 task's committed medium input against its generator, and writes its large
+/// input when the file is missing or differs (through a temporary file, so no reader sees part of
+/// it).
+fn phase4_inputs(root: &Path) -> Result<(), String> {
+    use phase4_inputs::{Size, TASKS};
+    for (task, gen) in TASKS {
+        let tests = root.join("bench/tasks-phase4").join(task).join("tests");
+        let medium = tests.join("2.in");
+        if std::fs::read(&medium).ok() != Some(gen(Size::Medium).into_bytes()) {
+            return Err(format!(
+                "{} differs from its generator, bench/scorecard/src/inputs.rs",
+                medium.display()
+            ));
+        }
+        let large = tests.join("3.in");
+        let text = gen(Size::Large);
+        if std::fs::read(&large).ok().as_deref() != Some(text.as_bytes()) {
+            let tmp = tests.join(format!("3.in.{}.tmp", std::process::id()));
+            std::fs::write(&tmp, &text)
+                .and_then(|()| std::fs::rename(&tmp, &large))
+                .map_err(|e| format!("{}: {e}", large.display()))?;
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn golden() {
     let cc = CCompiler::find().unwrap_or_else(|e| panic!("{e}"));
+    phase4_inputs(&root()).unwrap_or_else(|e| panic!("{e}"));
     let cases = cases();
     assert!(cases.len() > 20, "found only {} test programs", cases.len());
     let queue = Mutex::new(cases.iter().collect::<Vec<_>>());

@@ -18,9 +18,11 @@ Each task has `task.md`, solutions in Python, Rust, C++ and Thorn, and three tes
 example in `task.md`, `2` a medium input and `3` the large input used for timing.
 
 - **Inputs.** `cargo run --release -p thorn-scorecard --bin gen-inputs` writes every `tests/3.in`
-  from fixed seeds ([gen_inputs.rs](../scorecard/src/gen_inputs.rs)); they are too large to
+  from fixed seeds ([inputs.rs](../scorecard/src/inputs.rs)); they are too large to
   commit. `--medium` rewrites the committed `tests/2.in`, and `--check` fails if a file on disk
-  differs from what the generator writes.
+  differs from what the generator writes. The golden tests (`cargo test`) include the same
+  generators: they fail if a `2.in` differs, and write any `3.in` that is missing or stale before
+  checking every solution against it, so CI covers the large inputs too.
 - **Expected outputs** come from agreement of the Python, Rust and C++ solutions
   (`python bench/run.py consensus`); all 18 fixtures agreed 3 of 3. The outputs are small, so all
   of them are committed, the large ones included, and they pin the generated inputs.

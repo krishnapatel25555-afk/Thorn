@@ -138,7 +138,8 @@ bench/                 benchmark corpus and tools
   run.py               build, check and time solutions; derive outputs by consensus
   measure.py           paired, randomized timing; summarize_timings.py renders it
   scorecard/           Rust tool: run time, peak memory and build time of every task against C++ and
-                       Rust; its gen-inputs binary writes the Phase 4 tasks' large inputs
+                       Rust; its gen-inputs binary writes the Phase 4 tasks' large inputs from
+                       inputs.rs, which the golden test also includes
   tokens/              tokenizer registry, counter, report generator, syntax probe
   report/              published evidence: tokens, timings, Jelly outcomes
   gen_inputs.py        deterministic test inputs
@@ -309,7 +310,7 @@ Hold the **review checkpoint** before spec v1 is merged.
 - [ ] **Measure more.**
   - Add peak memory and compile time to `bench/measure.py`. Both are measured by [bench/scorecard](bench/scorecard/src/main.rs) instead: `measure.py` starts its children with vfork, so their peak would include Python's pages. Build time is the median wall time of fresh builds of each benchmark program.
   - [x] Larger, more varied tasks: six in [bench/tasks-phase4](bench/tasks-phase4/README.md), with inputs generated from fixed seeds.
-  - [ ] Generate those large inputs in CI (`cargo run --release -p thorn-scorecard --bin gen-inputs` before the tests). Changing the workflow needs a push with GitHub's `workflow` permission; until then CI checks the six tasks on their examples and medium inputs only.
+  - [x] Check those large inputs in CI: the golden test generates them from the same code as `gen-inputs` ([#35](https://github.com/skylarryan212-maker/Thorn/pull/35)), so the workflow did not change.
   - Add matched-algorithm variants where solutions differ, such as 11-spiral.
   - Profile every slow task before optimizing it.
 - [ ] **Optimize, guided by the profiles.** A first pass inside the C backend is [done](bench/report/phase4-cpp-parity.md#what-changed): size classes for small blocks, string pieces without lists, streamed stdin, narrow int tables, guarded loops (bounds checks removed from proven loops) and fast paths for characters. A [second pass](bench/report/phase4-rust-parity.md#what-changed) added short-string comparison and hashing, first-k sorts, split unpacking, slices walked in place, integer `match` as a `switch`, folded lists and exact fast float parsing. Candidates:

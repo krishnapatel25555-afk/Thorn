@@ -204,10 +204,11 @@ Other commits:
 - Every timed run's output matched `tests/3.out`.
 - **Only the author has reviewed this work.** An independent deep review of it and of #30 is
   recommended in [#34](https://github.com/skylarryan212-maker/Thorn/issues/34).
-- **CI checks the six new tasks only on their examples and medium inputs.** Their large inputs are
-  generated, not committed, and the workflow step that would generate them needs a push with
-  GitHub's `workflow` permission, which this work did not have. They are checked by every
-  scorecard run and by `python bench/run.py check -l th --large` after `gen-inputs`.
+- **CI checks the six new tasks on their large inputs too, since #35.** Those inputs are generated,
+  not committed. At first only the scorecard and `python bench/run.py check -l th --large` checked
+  them, because a CI step to generate them needed a workflow change. Now the golden test
+  generates them itself (`compiler/tests/golden.rs`, from `bench/scorecard/src/inputs.rs`), so
+  no workflow change is needed.
 
 ## Costs and limits
 
