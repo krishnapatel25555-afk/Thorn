@@ -72,6 +72,9 @@ The working model does the building. Hard decisions that are expensive to undo a
 | Phase 4 optimizations in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30), [#33](https://github.com/skylarryan212-maker/Thorn/pull/33), [#36](https://github.com/skylarryan212-maker/Thorn/pull/36) and [#37](https://github.com/skylarryan212-maker/Thorn/pull/37), whose guarded loops remove safety checks | Before more Phase 4 work builds on them | Recommended, by Fable 5.2 or GPT-6.3 Astra: [#34](https://github.com/skylarryan212-maker/Thorn/issues/34), which replaces #31 |
 | Any result that looks too good | Any time | As needed |
 
+For #34, see the [compiler behavior review and raw scorecard checks](docs/decisions/phase-4-optimization-review.md).
+Four regressions have tests and fixes. The remaining independent review is open.
+
 Give the reviewer the code, data and reproduction commands, **not your conclusions**, so your reasoning does not anchor its judgment. Ask it to attack fairness, evidence and design. Record its verdict and the fixes in `docs/decisions/`, and fix what it finds before the next phase starts. Routine work needs no review: tests, benchmark programs, the standard library, tooling and bug fixes.
 
 ### Rules for evidence

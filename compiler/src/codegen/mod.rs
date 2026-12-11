@@ -1689,8 +1689,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         {
             return None;
         }
+        // A handwritten length check can look like the start of an unpack.
+        // Only an actual sequence of one or more assignments can replace it.
+        if n == 0 {
+            return None;
+        }
+        let assignments = ss.get(2..)?.get(..n)?;
         let mut targets: Vec<LocalId> = Vec::with_capacity(n);
-        for (k, st) in ss.get(2..2 + n)?.iter().enumerate() {
+        for (k, st) in assignments.iter().enumerate() {
             let TStmt::Assign(
                 TPlace {
                     kind: TPlaceKind::Local(t),
@@ -1728,12 +1734,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
         let line = self.line(value.span);
         fx.frames.push(vec![]);
-        // Held, so that writing a piece into a target cannot change the string being split. A
-        // local that is no target needs no hold: a piece is written into a target's buffer only
-        // when nothing else holds it, so never into the string the local holds.
+        // The source is evaluated before the separator. Keep its old value if
+        // evaluating the separator or writing a piece can change the local.
         let sv = self.expr(fx, src);
         let sv = match src.kind {
-            TExprKind::Local(l) if !targets.contains(&l) => sv,
+            TExprKind::Local(l) if !targets.contains(&l) && !sep.is_some_and(contains_mutation) => {
+                sv
+            }
             _ => self.hold(fx, sv, Ty::STR),
         };
         let byte = sep.and_then(byte_literal);
@@ -3347,9 +3354,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         .as_deref()
                         .is_none_or(|l| matches!(l.kind, TExprKind::Int(0)))
                     {
-                        fx.top_k = Some((args.as_ptr() as usize, k));
+                        // Evaluating the input can itself lower a sorted slice.
+                        let outer = fx.top_k.replace((args.as_ptr() as usize, k));
                         let v = self.expr(fx, base);
-                        fx.top_k = None;
+                        fx.top_k = outer;
                         return v;
                     }
                 }
@@ -5630,7 +5638,8 @@ fn c_float(f: f64) -> String {
         };
     }
     let s = format!("{f:?}");
-    if f < 0.0 {
+    // Keep an enclosing unary minus separate even for -0.0.
+    if f.is_sign_negative() {
         format!("({s})")
     } else {
         s
