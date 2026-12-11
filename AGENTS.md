@@ -188,6 +188,7 @@ A v0 program either means the same under `--v1` or fails to compile with the fix
 `source → lexer → parser (AST) → modules (v1) → checker → typed IR → C → C compiler → native executable`
 
 - The checker runs soft passes, which defer anything not yet known, then a hard pass that reports errors.
+- [`thorn check --v1 --library FILE.th`](README.md#checking-library-exports) also checks uncalled public functions with declared parameter types in the entry file and its imports. Generic exports still require real calls. The [CLI tests](compiler/tests/diagnostic_cli.rs) cover #25.
 - The C backend specializes every operation for its concrete types. Values are reference counted; temporaries belong to scope frames and are released when their scope ends.
 - Release builds take blocks of up to 512 bytes from free lists per 16-byte size class (`runtime/thorn_rt.h`). ASan and MSan builds, `-DTHORN_PLAIN_MALLOC` and the debug allocator use malloc for every block, so a golden run under UBSan alone is the sanitizer run that covers the free lists.
 - `thorn run` caches builds by a hash of the generated C, the options and the C compiler.

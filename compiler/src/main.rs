@@ -15,11 +15,13 @@ thorn — compiler for the Thorn language
 usage:
   thorn run [--v1] FILE.th [ARGS...]     compile (cached) and run
   thorn build [--v1] FILE.th [-o OUT]    compile to an executable
-  thorn check [--v1] [--diagnostic-format text|json] FILE.th
+  thorn check [--v1 [--library]] [--diagnostic-format text|json] FILE.th
                                           type-check only
   thorn emit-c [--v1] FILE.th [-o OUT]   write the generated C
   thorn version
 
+--library also checks public functions with declared parameter types in the
+entry file and its imports. Generic functions still need callers.
 --v1 enables Thorn v1 (spec/thorn.md): errors as values (`T!E`, `?`, `??`),
 `&` parameters, fixed-width numbers, wrapping operators, modules and function
 values. Without it the compiler accepts v0.
@@ -58,13 +60,20 @@ enum DiagnosticFormat {
 fn check_args<'a>(
     args: &'a [String],
     opts: &mut Options,
-) -> Result<(&'a str, DiagnosticFormat), String> {
+) -> Result<(&'a str, DiagnosticFormat, bool), String> {
     let mut parts = args.iter().map(String::as_str);
     let mut file = None;
     let mut format = None;
+    let mut library = false;
     while let Some(arg) = parts.next() {
         let value = if arg == "--v1" {
             opts.v1 = true;
+            continue;
+        } else if arg == "--library" {
+            if library {
+                return Err(format!("error: repeated --library\n{USAGE}"));
+            }
+            library = true;
             continue;
         } else if arg == "--" {
             file = match (file, parts.next(), parts.next()) {
@@ -96,7 +105,10 @@ fn check_args<'a>(
             return Err(format!("error: repeated --diagnostic-format\n{USAGE}"));
         }
     }
-    file.map(|path| (path, format.unwrap_or_default()))
+    if library && !opts.v1 {
+        return Err(format!("error: --library requires --v1\n{USAGE}"));
+    }
+    file.map(|path| (path, format.unwrap_or_default(), library))
         .ok_or_else(|| format!("error: missing FILE.th\n{USAGE}"))
 }
 
@@ -105,24 +117,48 @@ fn run_check(args: &[String], mut opts: Options) -> Result<ExitCode, String> {
         print!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     }
-    let (path, format) = check_args(args, &mut opts)?;
-    if matches!(format, DiagnosticFormat::Text) {
-        thorn::check_source(&mut load(path)?, opts)?;
-        return Ok(ExitCode::SUCCESS);
-    }
+    let (path, format, library) = check_args(args, &mut opts)?;
     let mut src = match read_source(path) {
         Ok(src) => src,
+        Err(err) if matches!(format, DiagnosticFormat::Text) => {
+            return Err(format!("error: cannot read {path}: {err}"));
+        }
         Err(err) => {
             let message = format!("cannot read source: {err}");
             println!("{}", render_check_read_error_json(path, &message));
             return Ok(ExitCode::FAILURE);
         }
     };
-    match thorn::check_source_diagnostic(&mut src, opts) {
-        Ok(_) => {
-            println!("{CHECK_JSON_SUCCESS}");
+    let result = if library {
+        thorn::check_library_diagnostic(&mut src).map(Some)
+    } else {
+        thorn::check_source_diagnostic(&mut src, opts).map(|_| None)
+    };
+    match result {
+        Ok(report) => {
+            match (format, report) {
+                (DiagnosticFormat::Json, Some(r)) => {
+                    println!("{}", thorn::diag::render_library_json(&r))
+                }
+                (DiagnosticFormat::Json, None) => println!("{CHECK_JSON_SUCCESS}"),
+                (DiagnosticFormat::Text, Some(r)) => {
+                    if r.checked.is_empty() {
+                        println!("checked: (none)");
+                    } else {
+                        println!("checked: {}", r.checked.join(", "));
+                    }
+                    if !r.generic.is_empty() {
+                        println!(
+                            "generic: {} (checked only at call sites)",
+                            r.generic.join(", ")
+                        );
+                    }
+                }
+                (DiagnosticFormat::Text, None) => {}
+            }
             Ok(ExitCode::SUCCESS)
         }
+        Err((_, d)) if matches!(format, DiagnosticFormat::Text) => Err(src.render(&d)),
         Err((code, d)) => {
             println!("{}", src.render_check_json(&d, code));
             Ok(ExitCode::FAILURE)
