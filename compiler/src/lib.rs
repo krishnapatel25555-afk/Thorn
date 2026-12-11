@@ -47,6 +47,14 @@ pub fn check_source_diagnostic(
     }
 }
 
+/// Check a v1 source graph including public functions with declared argument types.
+pub fn check_library_diagnostic(
+    src: &mut Source,
+) -> Result<check::LibraryReport, (DiagnosticCode, Diag)> {
+    let prog = modules::load(src, true)?;
+    check::check_library(&prog).map_err(|d| (DiagnosticCode::Type, d))
+}
+
 /// Whether a program that v0 rejects is a valid v1 program (checked on a copy of its main file).
 fn is_v1_program(src: &Source) -> bool {
     let main = src.main();

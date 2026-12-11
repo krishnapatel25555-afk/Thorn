@@ -1,0 +1,28 @@
+packed(z)=
+ q=[(0,0)]
+ q.heappush((1,-2147483648))
+ q.heappush((-1,2147483647))
+ a,b=q.heappop
+ print(a,b)
+ q.heappush((0,z))
+ while q:
+  a,b=q.heappop
+  print(a,b)
+ q.heappush((2147483648,0))
+ a,b=q.heappop
+ print(a,b)
+ q=[]
+ q.heappush((-2147483648,2147483647))
+ print(len(q))
+ a,b=q.heappop
+ print(a,b)
+shared()=
+ q=[(0,0)]
+ old=q
+ q.heappush((-1,0))
+ a,b=old.heappop
+ print(a,b)
+ a,b=q.heappop
+ print(a,b)
+packed(-2147483649)
+shared()

@@ -72,6 +72,9 @@ The working model does the building. Hard decisions that are expensive to undo a
 | Phase 4 optimizations in [#30](https://github.com/skylarryan212-maker/Thorn/pull/30), [#33](https://github.com/skylarryan212-maker/Thorn/pull/33), [#36](https://github.com/skylarryan212-maker/Thorn/pull/36) and [#37](https://github.com/skylarryan212-maker/Thorn/pull/37), whose guarded loops remove safety checks | Before more Phase 4 work builds on them | Recommended, by Fable 5.2 or GPT-6.3 Astra: [#34](https://github.com/skylarryan212-maker/Thorn/issues/34), which replaces #31 |
 | Any result that looks too good | Any time | As needed |
 
+For #34, see the [compiler behavior review and raw scorecard checks](docs/decisions/phase-4-optimization-review.md).
+Four regressions have tests and fixes. The remaining independent review is open.
+
 Give the reviewer the code, data and reproduction commands, **not your conclusions**, so your reasoning does not anchor its judgment. Ask it to attack fairness, evidence and design. Record its verdict and the fixes in `docs/decisions/`, and fix what it finds before the next phase starts. Routine work needs no review: tests, benchmark programs, the standard library, tooling and bug fixes.
 
 ### Rules for evidence
@@ -185,6 +188,7 @@ A v0 program either means the same under `--v1` or fails to compile with the fix
 `source → lexer → parser (AST) → modules (v1) → checker → typed IR → C → C compiler → native executable`
 
 - The checker runs soft passes, which defer anything not yet known, then a hard pass that reports errors.
+- [`thorn check --v1 --library FILE.th`](README.md#checking-library-exports) also checks uncalled public functions with declared parameter types in the entry file and its imports. Generic exports still require real calls. The [CLI tests](compiler/tests/diagnostic_cli.rs) cover #25.
 - The C backend specializes every operation for its concrete types. Values are reference counted; temporaries belong to scope frames and are released when their scope ends.
 - Release builds take blocks of up to 512 bytes from free lists per 16-byte size class (`runtime/thorn_rt.h`). ASan and MSan builds, `-DTHORN_PLAIN_MALLOC` and the debug allocator use malloc for every block, so a golden run under UBSan alone is the sanitizer run that covers the free lists.
 - `thorn run` caches builds by a hash of the generated C, the options and the C compiler.
@@ -317,6 +321,7 @@ Hold the **review checkpoint** before spec v1 is merged.
 **Goal.** Match the speed of C++ and Rust on the benchmark set when the algorithms are the same, with competitive memory use and no loss of safety. The proposed target is a geometric mean of at least 0.9× the faster of the two. The owner's working milestone, at or below C++ in both time and peak memory on 12 of the 22 tasks, is [reached](bench/report/phase4-cpp-parity.md). The next, the same against Rust, stands at 11 of 22 ([report](bench/report/phase4-rust-parity.md)). Against the target above, the Phase 1 tasks run at 0.75× (main before that work 0.64×), and all 28 tasks at 0.70×.
 
 - [ ] **Architecture review first** (review checkpoint), covering:
+  - [Design review, alternatives and matched workload controls](docs/decisions/phase-4-architecture.md) for #24. Independent sign-off is pending.
   - an optimizing middle-level IR between the typed IR and the backends (control-flow graph, SSA)
   - which backends: C stays for portability; evaluate LLVM and Cranelift, which would add dependencies
   - fast debug builds, incremental and parallel compilation, and programs of several files
@@ -328,6 +333,7 @@ Hold the **review checkpoint** before spec v1 is merged.
   - Add matched-algorithm variants where solutions differ, such as 11-spiral.
   - Profile every slow task before optimizing it.
 - [ ] **Optimize, guided by the profiles.** A first pass inside the C backend is [done](bench/report/phase4-cpp-parity.md#what-changed): size classes for small blocks, string pieces without lists, streamed stdin, narrow int tables, guarded loops (bounds checks removed from proven loops) and fast paths for characters. A [second pass](bench/report/phase4-rust-parity.md#what-changed) added short-string comparison and hashing, first-k sorts, split unpacking, slices walked in place, integer `match` as a `switch`, folded lists and exact fast float parsing. A [third](bench/report/phase4-build-time.md#what-changed) compiles programs against the runtime compiled once, splits large programs in two files compiled in parallel, unrolls small constant loops, hands a once-read input over and loops over number literals without a list. A [fourth](bench/report/phase4-run-time.md#what-changed) versions loops over several lists with affine indexes and steps of either sign, reads compared ASCII characters as bytes, carries recurrences in a variable, reads `s.split.map{int(_)}` in one pass and reads once-assigned top-level numbers as constants. Candidates:
+  - **Packed private integer-pair heaps:** locals observed only by heap operations, length, and truthiness can store one ordered word per entry, widening to the ordinary heap on the first out-of-range key. Escaping lists retain the ordinary representation.
   - **Closed fixed-prefix splits:** a one-byte literal split with private fixed-field reads and a same-delimiter suffix join can avoid constructing a list. The compiler retains the input snapshot and checks a missing field where the original read occurs.
   - reference-count elision and in-place reuse, as in Koka's Perceus
   - uniqueness inference to drop copy-on-write checks

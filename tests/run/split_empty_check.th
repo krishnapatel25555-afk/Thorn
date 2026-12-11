@@ -1,0 +1,6 @@
+empty(s)=
+ xs=s.split
+ if xs.len!=0:panic("expected empty")
+ print("empty")
+empty("")
+empty("   ")
