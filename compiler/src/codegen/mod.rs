@@ -8,6 +8,7 @@
 
 mod contraction;
 mod filtered_mirror;
+mod finite_map;
 mod folds;
 mod guarded;
 mod narrow;
@@ -67,6 +68,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         lit_ids: HashMap::new(),
         specs: String::new(),
         spec_count: 0,
+        finite_map_count: 0,
         stencil_done: HashSet::new(),
         fnvals: String::new(),
         tasks: false,
@@ -297,6 +299,7 @@ struct Gen<'a> {
     lit_ids: HashMap<String, usize>,
     specs: String,
     spec_count: usize,
+    finite_map_count: usize,
     stencil_done: HashSet<FnId>,
     /// Function values' wrappers and makers (v1): they call instances, so they follow the
     /// instances' prototypes.
@@ -525,6 +528,13 @@ struct Contraction<'f> {
     source: LocalId,
 }
 
+struct FiniteMapSite {
+    args: usize,
+    row: LocalId,
+    cache: String,
+    build_call: String,
+}
+
 struct Fx<'f> {
     contraction: Option<Contraction<'f>>,
     versioned: bool,
@@ -567,6 +577,7 @@ struct Fx<'f> {
     /// `print(xs.join(sep))`: the arguments of that `join` call, which prints its pieces instead
     /// of building the string.
     print_join: Option<usize>,
+    finite_map: Option<FiniteMapSite>,
     split_vars: HashMap<LocalId, SplitVars>,
     /// Keys of the place being walked that are plain locals may be read where they are, without
     /// a held copy: nothing evaluated before the place is used can change a variable.
@@ -1579,6 +1590,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             char_locals: char_locals(f),
             top_k: None,
             print_join: None,
+            finite_map: None,
             split_vars: HashMap::new(),
             borrow_keys: false,
             stencil_fallback: false,
@@ -1789,6 +1801,12 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             if let Some(n) = self.emit_split_prefix(fx, &ss[i..]) {
                 i += n;
                 continue;
+            }
+            if fx.is_main && self.stdin_once {
+                if let Some(n) = self.emit_finite_lines(fx, &ss[i..]) {
+                    i += n;
+                    continue;
+                }
             }
             if self.emit_filtered_mirror(fx, &ss[i..]).is_some() {
                 i += 2;
@@ -3027,7 +3045,130 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         all.join(" && ")
     }
 
+    fn finite_builder(
+        &mut self,
+        fx: &mut Fx<'a>,
+        plan: &finite_map::Plan<'_>,
+        table: &str,
+    ) -> String {
+        let helper = format!("finite_ascii_map_build_{}", self.finite_map_count);
+        if self.finite_map_count == 0 {
+            self.helpers += finite_map::WRITE;
+        }
+        self.finite_map_count += 1;
+        self.helpers += &plan.emit_builder(&helper);
+        let globals = plan
+            .globals
+            .iter()
+            .map(|g| {
+                let value = match self.consts.get(g).copied() {
+                    Some(e) => self.expr(fx, e).c,
+                    None => format!("g{g}"),
+                };
+                format!(", {value}")
+            })
+            .collect::<String>();
+
+        format!("{helper}({table}{globals})")
+    }
+
+    /// Keep an eager input snapshot and the ordinary checked prefix. On a
+    /// successful byte-domain proof, suffix rows are never Thorn heap values.
+    /// Unsuited input takes the ordinary line-list lowering before the prefix
+    /// statements. A later preflight rejection completes that same list from
+    /// the saved offset. Both use the original checked slice and loop.
+    fn emit_finite_lines(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) -> Option<usize> {
+        let plan = finite_map::lines(&self.t, self.fns, fx.f, ss)?;
+        if fx.char_locals.contains(&plan.map.row)
+            || fx.inout.contains(&plan.local)
+            || fx.inout.contains(&plan.map.row)
+        {
+            return None;
+        }
+        fx.frames.push(vec![]);
+        let src = self.held_expr(fx, plan.input).c;
+        let pos = fx.tmp_plain("int64_t".into());
+        let span = fx.tmp_plain("bool".into());
+        let list = fx.lv(plan.local);
+        let list_ty = fx.f.locals[plan.local as usize].1;
+        let k = self.key(list_ty);
+        let skip = plan.skip;
+        fx.line("/* closed input prefix and finite-map line suffix */");
+        fx.line(&format!("{span} = {src} && {src}->ascii == 1 && {src}->len <= PTRDIFF_MAX && {src}->len >= INT64_C(128);"));
+        fx.line(&format!("if ({span}) {{"));
+        fx.indent += 1;
+        fx.line(&format!("release_{k}({list}); {list} = NULL;"));
+        fx.line(&format!("{pos} = 0;"));
+        fx.line(&format!("{{ Str piece; while (len_{k}({list}) < INT64_C({skip}) && str_next_line({src}, &{pos}, &piece)) push_{k}(&{list}, piece); }}"));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        fx.frames.push(vec![]);
+        fx.line("/* ordinary lines: release input before prefix statements */");
+        let lines = self.emit_owned_lines(fx, list_ty, &src);
+        self.store_at(fx, &format!("&{list}"), lines, list_ty);
+        self.pop_frame(fx);
+        fx.line(&format!("release_str({src}); {src} = NULL;"));
+        fx.indent -= 1;
+        fx.line("}");
+        for st in plan.head_stmts {
+            self.stmt(fx, st);
+        }
+        fx.line(&format!("if ({span}) {{"));
+        fx.indent += 1;
+        fx.line("unsigned char table[128];");
+        let build = self.finite_builder(fx, &plan.map, "table");
+        if self.lazy_done.insert("finite_ascii_lines".into()) {
+            self.helpers += finite_map::WRITE_LINES;
+        }
+        fx.line(&format!(
+            "if ({pos} < {src}->len && {src}->len - {pos} >= (int64_t)sizeof table && {build}) {{"
+        ));
+        fx.indent += 1;
+        fx.line(&format!("release_{k}({list}); {list} = NULL;"));
+        fx.line(&format!("finite_ascii_lines({src}, {pos}, table);"));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        fx.line("/* checked suffix: release input before callbacks */");
+        fx.line(&format!("{{ Str piece; while (str_next_line({src}, &{pos}, &piece)) push_{k}(&{list}, piece); }}"));
+        fx.line(&format!("{list} = pieces_fit_{k}({list});"));
+        fx.line(&format!("release_str({src}); {src} = NULL;"));
+        fx.line(&format!("{span} = false;"));
+        fx.indent -= 1;
+        fx.line("}");
+        fx.indent -= 1;
+        fx.line("}");
+        fx.line(&format!("if (!{span}) {{"));
+        fx.indent += 1;
+        fx.frames.push(vec![]);
+        self.for_stmt_stock(fx, plan.for_head, plan.body);
+        self.pop_frame(fx);
+        fx.indent -= 1;
+        fx.line("}");
+        self.pop_frame(fx);
+        Some(2 + plan.head_stmts.len())
+    }
+
+    fn emit_owned_lines(&mut self, fx: &mut Fx<'a>, ty: Ty, source: &str) -> Val {
+        self.new_owned(fx, ty, &format!("pieces_line_{}({source})", self.key(ty)))
+    }
+
     fn for_stmt(&mut self, fx: &mut Fx<'a>, header: &'a TFor, body: &'a TBlock) {
+        if let Some(plan) = finite_map::prove(&self.t, self.fns, header, body) {
+            let cache = fx.tmp_plain("struct { unsigned char table[128]; unsigned state; }".into());
+            let build_call = self.finite_builder(fx, &plan, &format!("{cache}.table"));
+            fx.line(&format!("{cache}.state = 0;"));
+            let old = fx.finite_map.replace(FiniteMapSite {
+                args: plan.print_args.as_ptr() as usize,
+                row: plan.row,
+                cache,
+                build_call,
+            });
+            self.for_stmt_stock(fx, header, body);
+            fx.finite_map = old;
+            return;
+        }
         if let Some(run) = &fx.contraction {
             if std::ptr::eq(run.header, header) {
                 let TFor::Range { end, .. } = header else {
@@ -5602,6 +5743,45 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 });
             }
         }
+        if b == B::Print
+            && fx
+                .finite_map
+                .as_ref()
+                .is_some_and(|p| p.args == args.as_ptr() as usize)
+        {
+            let plan = fx.finite_map.take().expect("matched the print site");
+            let row = fx.lv(plan.row);
+            let cache = &plan.cache;
+            let builds = &plan.build_call;
+            // The loop variable owns the unchanged row for the duration of this statement.
+            // No callback or other user code runs on the byte path after its table is proved.
+            fx.line(&format!(
+                "if ({row} && {row}->len != 0 && {row}->ascii == 1 && {cache}.state != 2) {{"
+            ));
+            fx.indent += 1;
+            fx.line(&format!(
+                "if ({cache}.state == 0) {cache}.state = {builds} ? 1 : 2;"
+            ));
+            fx.indent -= 1;
+            fx.line("}");
+            fx.line(&format!(
+                "if ({row} && {row}->len != 0 && {row}->ascii == 1 && {cache}.state == 1) {{"
+            ));
+            fx.indent += 1;
+            fx.line(&format!(
+                "finite_ascii_map_write({row}->data, {row}->len, {cache}.table);"
+            ));
+            fx.line("rt_putc('\\n');");
+            fx.indent -= 1;
+            fx.line("} else {");
+            fx.indent += 1;
+            let stock = self.builtin(fx, b, args, ty, line);
+            debug_assert!(stock.c.is_empty());
+            fx.indent -= 1;
+            fx.line("}");
+            fx.finite_map = Some(plan);
+            return Val::b("");
+        }
         // `print(xs.join(sep))` of strings or ints: the pieces go straight to the output. Only
         // as the sole argument: with others, nothing may be printed before all are evaluated.
         if let (B::Print, [arg]) = (b, args) {
@@ -6215,7 +6395,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 Some(c) => owned!(format!("pieces_byte_{rk}({}, {c})", a[0])),
                 None => owned!(format!("pieces_sep_{rk}({}, {}, {line})", a[0], a[1])),
             },
-            B::Lines => owned!(format!("pieces_line_{rk}({})", a[0])),
+            B::Lines => self.emit_owned_lines(fx, ty, &a[0]),
             B::Words => owned!(format!("pieces_word_{rk}({})", a[0])),
             B::Chars => owned!(format!("pieces_char_{rk}({})", a[0])),
             B::Trim => owned!(format!("str_trim({})", a[0])),
