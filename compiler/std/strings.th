@@ -1,0 +1,10 @@
+# String utilities operate on Unicode scalar values rather than encoded bytes.
+cut(s:str,sep:str)=
+ if sep=="":return ("",s,true)
+ i=s.find(sep)
+ i<0?(s,"",false):(s[:i],s[i+sep.len:],true)
+without_prefix(s:str,p:str)=s.starts(p)?s[p.len:]:s
+without_suffix(s:str,p:str)=s.ends(p)?s[:s.len-p.len]:s
+pad_left(s:str,width:int)=width<=s.len?s:" "*(width-s.len)+s
+pad_right(s:str,width:int)=width<=s.len?s:s+" "*(width-s.len)
+collapse(s:str)=s.split.join(" ")

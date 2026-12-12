@@ -1,0 +1,30 @@
+use std.json
+type Row(car:str,lap:int,ms:int)
+type Summary(car:str,laps:int,best:int,total:int)
+_row(text:str,line:int):Row!str=
+ parts=text.split(",")
+ if parts.len!=3:return Err("line {line}: expected car,lap,ms")
+ name,lap,time=parts
+ if !name||name.trim!=name||"\"" in name:return Err("line {line}: bad car identifier")
+ n=int(lap)??return Err("line {line}: bad lap")
+ t=int(time)??return Err("line {line}: bad time")
+ if n<1||t<1||t>86400000:return Err("line {line}: lap or time out of range")
+ Row(name,n,t)
+standings(text:str):[Summary]!str=
+ rows=text.lines
+ if rows.len<2||rows[0]!="car,lap,ms":return Err("expected car,lap,ms and data")
+ m:{str:Summary}={}
+ last:{str:int}={}
+ for i in range(1,rows.len):
+  r=_row(rows[i],i+1)?
+  if r.lap<=last.get(r.car,0):return Err("line {i+1}: lap out of order")
+  last[r.car]=r.lap
+  old=m.get(r.car,Summary(r.car,0,r.ms,0))
+  m[r.car]=Summary(r.car,old.laps+1,min(old.best,r.ms),old.total+r.ms)
+ m.values.sort{(_.best,_.car)}
+report(text:str,file:str):str!str=
+ cars=standings(text)?
+ parts:[str]=[]
+ for c in cars:
+  parts.push("{\"car\":"+json.quote(c.car)+",\"laps\":{c.laps},\"best_ms\":{c.best},\"mean_ms\":{c.total//c.laps}}")
+ "{\"file\":"+json.quote(file)+",\"results\":["+parts.join(",")+"]}"

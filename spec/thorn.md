@@ -171,6 +171,19 @@ Names starting with `_` are private, and a module's values are constants. Functi
 that defines a type are methods of that type everywhere (`c.area`). Modules cannot use each other in a
 cycle.
 
+### Project imports
+
+A [`thorn.toml` project](../docs/projects.md) selects v1. Its import root
+is `src/`, independent of the directory from which the tool was invoked.
+The reserved project names `std` and `pkg` select bundled modules and
+declared source dependencies: `use std.json` and `use pkg.units` bind
+`json` and `units` unless aliased. A dependency exports its `src/lib.th`;
+ordinary imports in a package resolve within that package. The same
+visibility, initialization, generic specialization and whole-program
+checking rules apply. A project can opt into `use native` to call typed
+[bridge functions](../docs/projects.md#native-c-bridge). These are project
+resolutions, not new keywords, and do not alter standalone v0 or v1 files.
+
 ## Built-in functions
 
 All are called as functions or methods. `xs` list, `s` string, `m` map, `st` set, `f` lambda.

@@ -1,0 +1,12 @@
+use std._host as h
+unix_ms():int!str=
+ t=h.unix_ms()
+ if t<0:return Err("cannot read system clock")
+ t
+monotonic_ms():int!str=
+ t=h.steady_ms()
+ if t<0:return Err("cannot read monotonic clock")
+ t
+sleep_ms(ms:int):()!str=
+ if ms<0||ms>86400000:return Err("sleep duration outside 0..86400000 ms")
+ if h.pause_ms(ms)!=0:return Err("sleep interrupted")

@@ -215,6 +215,7 @@ pub enum TExprKind {
 /// Builtin operations. Variants carrying a `FnId` call that lambda instance per element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
+    Native(u32),
     Print,
     Len,
     // mutating

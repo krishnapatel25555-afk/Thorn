@@ -1,0 +1,3 @@
+use pkg.units
+use native
+print(native.label(args[0]??"Vega")?,units.seconds(71425))

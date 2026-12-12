@@ -1,0 +1,51 @@
+# Strict UTF-8 round trips, with byte offsets in decode errors.
+scalar(n:int)=n>=0&&n<=1114111&&(n<55296||n>57343)
+points(s:str)=s.chars.map{ord(_)}
+from_points(ns:[int]):str!str=
+ s=""
+ for n in ns:
+  if !scalar(n):return Err("not a Unicode scalar: {n}")
+  s+=chr(n)
+ s
+width(n:int):int!str=
+ if !scalar(n):return Err("not a Unicode scalar: {n}")
+ n<128?1:n<2048?2:n<65536?3:4
+bytes(s:str)=
+ n=0
+ for c in s:
+  x=ord(c)
+  n+=x<128?1:x<2048?2:x<65536?3:4
+ n
+encode(s:str):[u8]=
+ out:[u8]=[]
+ for c in s:
+  n=ord(c)
+  if n<128:out.push(u8(n))
+  else:
+   if n<2048:out.push(u8(192+n//64))
+   elif n<65536:
+    out.push(u8(224+n//4096))
+    out.push(u8(128+n//64%64))
+   else:
+    out.push(u8(240+n//262144))
+    out.push(u8(128+n//4096%64))
+    out.push(u8(128+n//64%64))
+   out.push(u8(128+n%64))
+ out
+decode(raw:[u8]):str!str=
+ out=""
+ i=0
+ while i<raw.len:
+  b=int(raw[i])
+  if b>=128&&(b<194||b>244):return Err("invalid leading byte at {i}")
+  k=b<128?1:b<224?2:b<240?3:4
+  n=b%(k==1?128:k==2?32:k==3?16:8)
+  for j in range(1,k):
+   if i+j>=raw.len:return Err("truncated UTF-8 at {i}")
+   c=int(raw[i+j])
+   if c<128||c>=192:return Err("invalid continuation at {i+j}")
+   n=n*64+c-128
+  if !scalar(n)||width(n)?!=k:return Err("invalid UTF-8 at {i}")
+  out+=chr(n)
+  i+=k
+ out

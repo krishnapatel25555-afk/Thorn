@@ -62,7 +62,7 @@ pub enum DiagnosticCode {
 }
 
 impl DiagnosticCode {
-    fn as_str(self) -> &'static str {
+    pub fn as_str(self) -> &'static str {
         match self {
             Self::Parse => "THORN_PARSE",
             Self::Type => "THORN_TYPE",
@@ -73,7 +73,7 @@ impl DiagnosticCode {
 
 pub const CHECK_JSON_SUCCESS: &str = r#"{"version":1,"diagnostics":[]}"#;
 
-fn json_string(out: &mut String, value: &str) {
+pub fn json_string(out: &mut String, value: &str) {
     out.push('"');
     for ch in value.chars() {
         match ch {
@@ -147,12 +147,29 @@ pub fn render_check_read_error_json(path: &str, message: &str) -> String {
     check_json(path, DiagnosticCode::Read, message, None, None)
 }
 
-/// A source file with a precomputed line index.
+/// A project snapshot. Neither a check nor an editor request can observe a
+/// mix of disk and editor versions while following a diamond of imports.
+#[derive(Clone, Default)]
+pub struct ProjectSources {
+    /// Empty owner = application; dependency names are globally unique.
+    pub package_deps: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
+    pub bindings: Vec<crate::native::Binding>,
+    pub modules: std::collections::BTreeMap<String, ModuleFile>,
+}
+#[derive(Clone)]
+pub struct ModuleFile {
+    pub text: String,
+    pub path: std::path::PathBuf,
+}
+
 /// The files of one program: the main file, then the modules it uses (v1).
 ///
 /// Each file owns a range of byte offsets, so a `Span` needs no file field: the file of a span is
 /// the one whose range holds it.
 pub struct Source {
+    pub project: Option<std::sync::Arc<ProjectSources>>,
+    /// (importing module, imported module); the entry module has an empty name.
+    pub imports: Vec<(String, String)>,
     files: Vec<SourceFile>,
     /// Where `use` finds modules: the main file's folder.
     pub dir: std::path::PathBuf,
@@ -206,6 +223,8 @@ impl Source {
             .unwrap_or_default();
         let mut src = Source {
             files: Vec::new(),
+            project: None,
+            imports: Vec::new(),
             dir,
         };
         src.add(path, text.into());

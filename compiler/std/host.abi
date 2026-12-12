@@ -1,0 +1,9 @@
+unix_ms():int
+steady_ms():int
+pause_ms(int):int
+execute(str):int
+listen(int):int
+accept():str!str
+respond(str):int
+stop():int
+exchange(str,int,str):str!str

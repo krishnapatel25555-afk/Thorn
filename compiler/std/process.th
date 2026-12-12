@@ -1,0 +1,13 @@
+use std._host as h
+# No shell. Arguments, including empty ones, remain separate.
+status(program:str,argv:[str]):int!str=
+ if !program||"\0" in program:return Err("invalid executable name")
+ if argv.len>1023:return Err("too many process arguments")
+ for arg in argv:
+  if "\0" in arg:return Err("a process argument contains NUL")
+ code=h.execute(([program]+argv).join("\0"))
+ if code<0:return Err("could not run {program}")
+ code
+check(program:str,argv:[str]):()!str=
+ code=status(program,argv)?
+ if code!=0:return Err("{program} exited with {code}")

@@ -1,0 +1,2 @@
+use lib
+if lib.seconds(250)!=0.25:panic("seconds")

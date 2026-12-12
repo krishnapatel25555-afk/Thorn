@@ -1,0 +1,14 @@
+use timing
+use std.json
+use std.files
+use std.path
+s=files.text(path.join("fixtures","laps.csv"))?
+data=json.fields(json.parse(timing.report(s,"laps.csv")?)?)?
+cars=json.elements(data["results"])?
+if cars.len!=2:panic("expected two cars")
+first=json.fields(cars[0])?
+if json.text(first["car"])?!="Vega"||first["mean_ms"].raw!="72248"||first["best_ms"].raw!="71425":panic("wrong winner")
+for input in ["","car,lap,ms\nx,2,1\nx,2,1","car,lap,ms\nx,bad,9","car,lap,ms\nx,1,0"]:
+ match timing.standings(input):
+  Ok(_):panic("invalid input accepted")
+  Err(_):print("rejected")

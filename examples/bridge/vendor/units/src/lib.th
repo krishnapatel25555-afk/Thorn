@@ -1,0 +1,1 @@
+seconds(ms:int)=ms/1000.0

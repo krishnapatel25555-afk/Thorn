@@ -1,6 +1,9 @@
 //! `thorn` command-line interface.
 
+mod formatter;
+mod lsp;
 mod output;
+mod project;
 
 use std::io;
 use std::path::PathBuf;
@@ -13,6 +16,13 @@ const USAGE: &str = "\
 thorn — compiler for the Thorn language
 
 usage:
+  thorn new [--lib] NAME                   create a new v1 application or library
+  thorn lsp [--v1]                         editor server on stdin/stdout
+  thorn fmt [--v1] [--check] [FILE.th ...] compact sources or report pending edits
+  thorn add vendor/NAME                    add a local source dependency
+  thorn deps | lock                        list pins or explicitly update them
+  thorn build | run [-- ARGS...] | test   use the nearest thorn.toml
+  thorn check [--diagnostic-format json]  check the project without building
   thorn run [--v1] FILE.th [ARGS...]     compile (cached) and run
   thorn build [--v1] FILE.th [-o OUT]    compile to an executable
   thorn check [--v1 [--library]] [--diagnostic-format text|json] FILE.th
@@ -60,7 +70,7 @@ enum DiagnosticFormat {
 fn check_args<'a>(
     args: &'a [String],
     opts: &mut Options,
-) -> Result<(&'a str, DiagnosticFormat, bool), String> {
+) -> Result<(Option<&'a str>, DiagnosticFormat, bool), String> {
     let mut parts = args.iter().map(String::as_str);
     let mut file = None;
     let mut format = None;
@@ -105,11 +115,10 @@ fn check_args<'a>(
             return Err(format!("error: repeated --diagnostic-format\n{USAGE}"));
         }
     }
-    if library && !opts.v1 {
+    if library && !opts.v1 && file.is_some() {
         return Err(format!("error: --library requires --v1\n{USAGE}"));
     }
-    file.map(|path| (path, format.unwrap_or_default(), library))
-        .ok_or_else(|| format!("error: missing FILE.th\n{USAGE}"))
+    Ok((file, format.unwrap_or_default(), library))
 }
 
 fn run_check(args: &[String], mut opts: Options) -> Result<ExitCode, String> {
@@ -117,16 +126,26 @@ fn run_check(args: &[String], mut opts: Options) -> Result<ExitCode, String> {
         print!("{USAGE}");
         return Ok(ExitCode::SUCCESS);
     }
-    let (path, format, library) = check_args(args, &mut opts)?;
-    let mut src = match read_source(path) {
-        Ok(src) => src,
-        Err(err) if matches!(format, DiagnosticFormat::Text) => {
-            return Err(format!("error: cannot read {path}: {err}"));
+    let (path, format, mut library) = check_args(args, &mut opts)?;
+    let src = match path {
+        Some(path) => read_source(path).map_err(|e| format!("cannot read source: {e}")),
+        None => {
+            opts.v1 = true;
+            project::Project::here().map(|p| {
+                library |= p.library;
+                p.main()
+            })
         }
-        Err(err) => {
-            let message = format!("cannot read source: {err}");
-            println!("{}", render_check_read_error_json(path, &message));
-            return Ok(ExitCode::FAILURE);
+    };
+    let mut src = match src {
+        Ok(src) => src,
+        Err(message) => {
+            let name = path.unwrap_or(project::MANIFEST);
+            if matches!(format, DiagnosticFormat::Json) {
+                println!("{}", render_check_read_error_json(name, &message));
+                return Ok(ExitCode::FAILURE);
+            }
+            return Err(format!("error: {name}: {message}"));
         }
     };
     let result = if library {
@@ -202,6 +221,41 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
         }
         "help" | "--help" | "-h" => {
             print!("{USAGE}");
+            Ok(ExitCode::SUCCESS)
+        }
+        "new" if args.len() == 2 => {
+            project::new(std::path::Path::new(&args[1]), false)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "new" if args.len() == 3 && args[1] == "--lib" => {
+            project::new(std::path::Path::new(&args[2]), true)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "add" if args.len() == 2 => {
+            project::packages::manage(Some(&args[1]), false)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "lock" | "deps" if args.len() == 1 => {
+            project::packages::manage(None, cmd == "deps")?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "build" if args.len() == 1 => {
+            project::Project::here()?.build()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "run" if args.len() == 1 || args[1] == "--" => {
+            project::Project::here()?.run(args.get(2..).unwrap_or_default())
+        }
+        "test" if args.len() == 1 => {
+            project::Project::here()?.test()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "fmt" => {
+            formatter::run(&args[1..], opts.v1)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        "lsp" if args.len() == 1 => {
+            lsp::run(opts.v1)?;
             Ok(ExitCode::SUCCESS)
         }
         "check" => run_check(&args[1..], opts),

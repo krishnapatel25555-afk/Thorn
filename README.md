@@ -34,6 +34,28 @@ Source and read errors return exit code 1. Paths and messages are JSON strings;
 available source spans use one-based Unicode code-point positions. Without
 the flag, check retains the human-readable stderr diagnostics.
 
+### Build a project
+
+With Rust and a C compiler installed, try the project tool in this checkout:
+
+```sh
+cargo install --locked --path compiler
+cd examples/laps
+thorn check --library --diagnostic-format=json
+thorn test
+thorn run -- fixtures/laps.csv
+thorn build
+```
+
+The result is a JSON summary for two synthetic cars, then a standalone
+executable in `target/`. Use `thorn new my-app` in an empty parent directory
+to start your own. Projects use v1; passing a file path keeps the standalone
+behavior described above.
+
+[Project guide](docs/projects.md) · [Local HTTP example](examples/pitwall) ·
+[Native bridge and dependencies](examples/bridge) ·
+[Measured comparisons](examples/compare) · [Design and limits](docs/decisions/phase-5.md)
+
 ### Checking library exports
 
 Use `thorn check --v1 --library lib.th` to check a file without a caller. You can

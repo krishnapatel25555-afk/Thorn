@@ -1,0 +1,5 @@
+use app
+use std.http
+if app.route(http.Request("GET","/health",{},"")).status!=200:panic("health")
+if app.route(http.Request("GET","/laps",{},"")).status!=404:panic("wrong method")
+if app.route(http.Request("POST","/laps",{},"{}")).status!=400:panic("bad data")

@@ -1,0 +1,5 @@
+use pkg.units
+use native
+if units.seconds(500)!=0.5:panic("units")
+if native.label("🏁")?!="car: 🏁":panic("label")
+if (native.label("")??"failed")!="failed":panic("empty")
