@@ -153,6 +153,9 @@ pub fn load(src: &mut Source, v1: bool) -> std::result::Result<Program, (Diagnos
     });
     let mut prog = merge(l.files).map_err(|d| (DiagnosticCode::Type, d))?;
     // the main file starts at offset 0, and each module one byte after the file before it
+    if let Some(project) = &src.project {
+        prog.bindings = project.bindings.clone();
+    }
     prog.main_end = text.len() as u32 + 1;
     Ok(prog)
 }
@@ -164,6 +167,41 @@ impl Loader<'_> {
         at: Span,
     ) -> std::result::Result<(), (DiagnosticCode, Diag)> {
         let ty = |d: Diag| (DiagnosticCode::Type, d);
+        if let Some(project) = &self.src.project {
+            let from = self.stack.last().unwrap();
+            let owner = from
+                .strip_prefix("pkg.")
+                .and_then(|p| p.split('.').next())
+                .unwrap_or("");
+            if !owner.is_empty() && path == "native" {
+                return Err(ty(Diag::new(at, "only the application can import native")));
+            }
+            if let Some(tail) = path.strip_prefix("pkg.") {
+                let name = tail.split('.').next().unwrap();
+                let own = !owner.is_empty() && name == owner;
+                if !own
+                    && (tail.contains('.')
+                        || !project
+                            .package_deps
+                            .get(owner)
+                            .is_some_and(|deps| deps.contains(name)))
+                {
+                    return Err(ty(Diag::new(
+                        at,
+                        format!("use only declared package roots; cannot import {path}"),
+                    )));
+                }
+            }
+            if path == "std._host" && !self.stack.last().unwrap().starts_with("std.") {
+                return Err(ty(Diag::new(
+                    at,
+                    "std._host is private; import a standard library module",
+                )));
+            }
+            self.src
+                .imports
+                .push((self.stack.last().unwrap().clone(), path.to_owned()));
+        }
         if self.loaded.contains(path) {
             return Ok(());
         }
@@ -179,34 +217,75 @@ impl Loader<'_> {
             )
             .help("move what they share into a module that both use")));
         }
-        let rel = format!("{}.th", path.replace('.', "/"));
-        let shown = {
-            let main = std::path::Path::new(&self.src.main().path);
-            let p = main
-                .parent()
-                .map(|d| d.join(&rel))
-                .unwrap_or(rel.clone().into());
-            p.display().to_string().replace('\\', "/")
-        };
-        let disk_path = self.src.dir.join(&rel);
-        let text = std::fs::read_to_string(&disk_path).map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                ty(Diag::new(
+        let (shown, disk_path, text) = if let Some(project) = &self.src.project {
+            let input = project.modules.get(path).ok_or_else(|| {
+                ty(Diag::new(at, format!("cannot find project module {path}"))
+                    .help("project imports start in src/; check the module name and dependencies"))
+            })?;
+            if input.path == self.src.main().disk_path {
+                return Err(ty(Diag::new(
                     at,
-                    format!("cannot find module `{path}`: there is no file {shown}"),
-                )
-                .help("`use a.b` loads the file a/b.th in the main file's folder"))
-            } else {
-                ty(Diag::new(
-                    at,
-                    format!("cannot read module `{path}` from {shown}: {error}"),
-                ))
+                    "a project cannot import its own entry file",
+                )));
             }
-        })?;
-        let text = text.replace("\r\n", "\n");
+            (
+                input.path.display().to_string().replace('\\', "/"),
+                input.path.clone(),
+                input.text.clone(),
+            )
+        } else {
+            let rel = format!("{}.th", path.replace('.', "/"));
+            let shown = {
+                let main = std::path::Path::new(&self.src.main().path);
+                let p = main
+                    .parent()
+                    .map(|d| d.join(&rel))
+                    .unwrap_or(rel.clone().into());
+                p.display().to_string().replace('\\', "/")
+            };
+            let disk_path = self.src.dir.join(&rel);
+            let text = std::fs::read_to_string(&disk_path).map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    ty(Diag::new(
+                        at,
+                        format!("cannot find module `{path}`: there is no file {shown}"),
+                    )
+                    .help("`use a.b` loads the file a/b.th in the main file's folder"))
+                } else {
+                    ty(Diag::new(
+                        at,
+                        format!("cannot read module `{path}` from {shown}: {error}"),
+                    ))
+                }
+            })?;
+            let text = text.replace("\r\n", "\n");
+            (shown, disk_path, text)
+        };
         let base = self.src.add_at(shown, disk_path, text.clone());
-        let prog = parser::parse_file(&text, base, &mut self.next_id, self.v1)
+        let mut prog = parser::parse_file(&text, base, &mut self.next_id, self.v1)
             .map_err(|d| (DiagnosticCode::Parse, d))?;
+        // Resolve a package's ordinary imports within its own src directory.
+        // Keep the alias written in the source, and do this before recursion
+        // so that both the cycle detector and the rewriter see canonical IDs.
+        if self.src.project.is_some() {
+            if let Some(owner) = path
+                .strip_prefix("pkg.")
+                .and_then(|rest| rest.split('.').next())
+            {
+                for u in &mut prog.uses {
+                    if !u.path.starts_with("std.")
+                        && !u.path.starts_with("pkg.")
+                        && u.path != "native"
+                    {
+                        u.path = if u.path == "lib" {
+                            format!("pkg.{owner}")
+                        } else {
+                            format!("pkg.{owner}.{}", u.path)
+                        };
+                    }
+                }
+            }
+        }
         self.stack.push(path.to_string());
         for u in &prog.uses {
             self.load_module(&u.path, u.span)?;

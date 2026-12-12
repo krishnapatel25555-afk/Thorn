@@ -111,6 +111,8 @@ fn works(argv: &[&str]) -> bool {
 /// Keep a checked absolute executable path (and, on platforms without cache
 /// validation, the private build directory) alive for the caller's whole use.
 pub struct BuildArtifact {
+    #[cfg(unix)]
+    _native: Option<NativeWorkspace>,
     path: PathBuf,
     #[cfg(windows)]
     _workspace: windows_workspace::Workspace,
@@ -271,7 +273,10 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     let dir = cache_dir()?;
     let exe = dir.join(format!("t{key}"));
     if unix_cache::valid_executable(&exe)? {
-        return Ok(BuildArtifact { path: exe });
+        return Ok(BuildArtifact {
+            path: exe,
+            _native: None,
+        });
     }
     // Build under names unique to this attempt; never publish a partial file.
     static ATTEMPT: AtomicU64 = AtomicU64::new(0);
@@ -391,7 +396,10 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     if !unix_cache::valid_executable(&exe)? {
         return Err(format!("cannot move the build into {}", exe.display()));
     }
-    Ok(BuildArtifact { path: exe })
+    Ok(BuildArtifact {
+        path: exe,
+        _native: None,
+    })
 }
 
 #[cfg(unix)]
@@ -566,6 +574,7 @@ mod windows_workspace {
     use std::ffi::c_void;
     use std::io;
     use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Prefix};
     use std::ptr;
 
     #[repr(C)]
@@ -698,7 +707,6 @@ mod windows_workspace {
                 .map_err(|e| format!("cannot resolve Windows per-user build folder: {e}"))?;
             let profile = std::fs::canonicalize(known_folder(&PROFILE)?)
                 .map_err(|e| format!("cannot resolve Windows user profile: {e}"))?;
-            use std::path::{Component, Prefix};
             // Don't build on shared or redirected folders outside the local profile.
             if !matches!(profile.components().next(), Some(Component::Prefix(p))
                 if matches!(p.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
@@ -724,6 +732,40 @@ mod windows_workspace {
         }
     }
 
+    // Zig/Clang can open a verbatim filename but cannot resolve quoted
+    // includes through a verbatim -I directory. Only change that argument;
+    // keep the workspace, forced header and executable paths canonical.
+    pub(super) fn include_dir(dir: &Path) -> Result<PathBuf, String> {
+        let mut parts = dir.components();
+        if let Some(Component::Prefix(prefix)) = parts.next() {
+            if let Prefix::VerbatimDisk(drive) = prefix.kind() {
+                let plain = PathBuf::from(format!("{}:", char::from(drive))).join(parts.as_path());
+                if std::fs::canonicalize(&plain).ok().as_deref() != Some(dir) {
+                    return Err(
+                        "cannot represent native include directory as a Windows path".into(),
+                    );
+                }
+                return Ok(plain);
+            }
+        }
+        Ok(dir.to_owned())
+    }
+
+    #[test]
+    fn native_include_path_with_spaces_round_trips() {
+        let workspace = Workspace::new().unwrap();
+        let subdir = workspace.0.join("include files");
+        std::fs::create_dir(&subdir).unwrap();
+        let verbatim = std::fs::canonicalize(subdir).unwrap();
+        let plain = include_dir(&verbatim).unwrap();
+        assert!(
+            matches!(plain.components().next(), Some(Component::Prefix(p))
+            if matches!(p.kind(), Prefix::Disk(_)))
+        );
+        assert_eq!(std::fs::canonicalize(&plain).unwrap(), verbatim);
+        assert_eq!(include_dir(&plain).unwrap(), plain);
+    }
+
     impl Drop for Workspace {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -734,4 +776,114 @@ mod windows_workspace {
 #[cfg(not(any(unix, windows)))]
 pub fn build_cached(_: &str, _: &CCompiler, _: &str) -> Result<BuildArtifact, String> {
     Err("secure native build workspace is not supported on this platform".into())
+}
+
+// Native includes can change independently of generated C. Always link a
+// fresh program and let the artifact own the workspace until the child exits.
+#[cfg(unix)]
+struct NativeWorkspace(PathBuf);
+#[cfg(unix)]
+impl Drop for NativeWorkspace {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+#[cfg(any(unix, windows))]
+pub fn build_native(
+    c_source: &str,
+    cc: &CCompiler,
+    header: &str,
+    bridge: Option<&Path>,
+    host: Option<&str>,
+) -> Result<BuildArtifact, String> {
+    #[cfg(windows)]
+    let workspace = windows_workspace::Workspace::new()?;
+    #[cfg(unix)]
+    let workspace = {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let base = cache_dir()?;
+        let mut dir = None;
+        for _ in 0..128 {
+            let p = base.join(format!(
+                "native-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            if p.try_exists().map_err(|e| e.to_string())? {
+                continue;
+            }
+            unix_cache::new_private_dir(&p)?;
+            dir = Some(NativeWorkspace(p));
+            break;
+        }
+        dir.ok_or("cannot create native workspace")?
+    };
+    let dir = &workspace.0;
+    let c = dir.join("program.c");
+    let h = dir.join("thorn.h");
+    let exe = dir.join("program.exe");
+    std::fs::write(&c, c_source).map_err(|e| e.to_string())?;
+    std::fs::write(&h, header).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let include_dir = windows_workspace::include_dir(dir)?;
+    #[cfg(unix)]
+    let include_dir = dir;
+    let mut command = cc.command("-O2");
+    // Force identical declarations on both sides. A conflicting implementation
+    // must be a C compile error, not a link that happens to have a matching name.
+    command
+        .arg("-include")
+        .arg(&h)
+        .arg("-I")
+        .arg(include_dir)
+        .arg("-o")
+        .arg(&exe)
+        .arg(&c);
+    if let Some(file) = bridge {
+        command.arg(file);
+    }
+    if let Some(source) = host {
+        let file = dir.join("host.c");
+        std::fs::write(&file, source).map_err(|e| e.to_string())?;
+        command.arg(file);
+        if cfg!(windows) {
+            command.arg("-lws2_32");
+        }
+    }
+    if !cfg!(windows) {
+        command.arg("-lm");
+    }
+    let out = command
+        .output()
+        .map_err(|e| format!("cannot launch native compiler: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "native bridge compilation failed:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+                .chars()
+                .take(4000)
+                .collect::<String>()
+        ));
+    }
+    if !exe.is_file() {
+        return Err("native compiler did not produce an executable".into());
+    }
+    Ok(BuildArtifact {
+        path: checked_absolute(exe)?,
+        #[cfg(windows)]
+        _workspace: workspace,
+        #[cfg(unix)]
+        _native: Some(workspace),
+    })
+}
+
+#[cfg(not(any(windows, unix)))]
+pub fn build_native(
+    _: &str,
+    _: &CCompiler,
+    _: &str,
+    _: Option<&Path>,
+    _: Option<&str>,
+) -> Result<BuildArtifact, String> {
+    Err("native bridge requires a supported build workspace".into())
 }

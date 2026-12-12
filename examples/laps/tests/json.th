@@ -1,0 +1,12 @@
+use std.json
+v=json.parse("[\"\\ud83c\\udfc1\",\"café\",-1.25E+2,true,false,null]")?
+a=json.elements(v)?
+if a.len!=6||json.text(a[0])?!="🏁"||json.text(a[1])?!="café"||a[2].raw!="-1.25E+2":panic("JSON lost information")
+s="☀\n\0\"\\\x07"
+if json.text(json.parse(json.quote(s))?)?!=s:panic("escape")
+if json.array(a)?.kind!="array":panic("not an array")
+if json.object({"key":v})?.kind!="object":panic("not an object")
+for bad in ["","0x1","1.","1e","--1","[1,]","[","null true","\"\\ud800\"","\"\\udc00\"","{\"a\":1,\"a\":2}","{\"a\":}","["*65+"]"*65]:
+ match json.parse(bad):
+  Ok(_):panic("accepted {bad}")
+  Err(_):print("rejected")

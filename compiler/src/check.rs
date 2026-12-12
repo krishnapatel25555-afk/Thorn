@@ -86,6 +86,7 @@ impl Cx {
 }
 
 pub(crate) struct Checker<'p> {
+    bindings: &'p [crate::native::Binding],
     pub(crate) t: TypeTable,
     fns: HashMap<&'p str, &'p FnDef>,
     type_by_name: HashMap<String, Ty>,
@@ -173,6 +174,7 @@ pub(crate) fn check_library(prog: &ast::Program) -> Result<LibraryReport> {
 
 fn start(prog: &ast::Program, opts: crate::Options) -> Result<(Checker<'_>, FnId)> {
     let mut c = Checker {
+        bindings: &prog.bindings,
         t: TypeTable::new(),
         fns: HashMap::new(),
         type_by_name: HashMap::new(),
@@ -3582,6 +3584,36 @@ impl<'p> Checker<'p> {
         if self.fns.contains_key(name) {
             let targs = self.fn_args(cx, args)?;
             return self.call_fn(cx, name, targs, span);
+        }
+        if let Some((index, b)) = self
+            .bindings
+            .iter()
+            .enumerate()
+            .find(|(_, b)| b.primitive == name)
+        {
+            if b.args.len() != args.len() {
+                return Err(Diag::new(span, "wrong native argument count"));
+            }
+            let mut typed = Vec::new();
+            for (a, abi) in args.iter().zip(&b.args) {
+                let v = self.expr(cx, a)?;
+                typed.push(self.coerce_to(cx, abi.scalar(), v, "native argument")?);
+            }
+            let ret = if b.output == crate::native::Abi::TextResult {
+                self.t.result(Ty::STR, Ty::STR)
+            } else {
+                b.output.scalar()
+            };
+            return Ok(self.mk(
+                ret,
+                span,
+                TExprKind::Builtin(
+                    Builtin::Native(
+                        u32::try_from(index).map_err(|_| Diag::new(span, "too many C bindings"))?,
+                    ),
+                    typed,
+                ),
+            ));
         }
         // inside a module, `geo.len` is the module's own `len` or else the builtin `len`
         let full = name;

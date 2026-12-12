@@ -1,0 +1,33 @@
+# Type-generic, persistent collection operations.
+chunks(xs,n:int)=
+ if n<1:panic("chunk width must be positive")
+ out=[]
+ for i in range(0,xs.len,n):out.push(xs[i:i+min(n,xs.len-i)])
+ out
+distinct(xs)=
+ seen=set()
+ out=[]
+ for x in xs:
+  if x !in seen:
+   seen.add(x)
+   out.push(x)
+ out
+intersection(a,b)=
+ seen=set(b)
+ distinct(a).filter{_ in seen}
+indexed(xs)=xs.enumerate.map{(_[0],_[1])}
+partition(xs,p)=
+ yes=[]
+ no=[]
+ for x in xs:
+  if p(x):yes.push(x)
+  else:no.push(x)
+ (yes,no)
+binary_search(xs,x)=
+ lo=0
+ hi=xs.len
+ while lo<hi:
+  mid=lo+(hi-lo)//2
+  if xs[mid]<x:lo=mid+1
+  else:hi=mid
+ lo<xs.len&&xs[lo]==x?lo:-1

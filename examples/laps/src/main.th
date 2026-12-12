@@ -1,0 +1,8 @@
+use std.files
+use std.path
+use timing
+if args.len!=1:
+ print("usage: laps FILE.csv")
+ exit(2)
+p=args[0]
+print(timing.report(files.text(p)?,path.name(p))?)

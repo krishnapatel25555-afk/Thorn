@@ -1,0 +1,8 @@
+[package]
+name = "bridge"
+version = "0.1.0"
+edition = "v1"
+native = "bridge-v1"
+
+[dependencies]
+units = "vendor/units"

@@ -9,6 +9,7 @@ pub type NodeId = u32;
 
 #[derive(Debug, Default)]
 pub struct Program {
+    pub bindings: Vec<crate::native::Binding>,
     pub fns: Vec<FnDef>,
     pub types: Vec<TypeDef>,
     /// Top-level statements, in order: the body of the program.

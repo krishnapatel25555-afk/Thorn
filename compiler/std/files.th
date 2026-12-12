@@ -1,0 +1,10 @@
+# UTF-8 text and errors as values. Never truncate a name at a NUL.
+use std.unicode as u
+_path(p:str):str!str=
+ if p==""||"\0" in p:return Err("invalid file name")
+ # The runtime uses a 4096-byte buffer, including the terminator.
+ if u.bytes(p)>=4096:return Err("file name exceeds 4095 UTF-8 bytes")
+ p
+text(p:str):str!str=read(_path(p)?)?
+lines(p:str):[str]!str=text(p)?.lines
+save(p:str,s:str):()!str=write(_path(p)?,s)?

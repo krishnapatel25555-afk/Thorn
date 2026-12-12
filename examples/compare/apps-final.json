@@ -1,0 +1,525 @@
+{
+  "meta": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "python": "3.12.16",
+    "node": "v24.24.0",
+    "compiler": "thorn 0.1.0",
+    "cc": "gcc",
+    "count": 9,
+    "seed": 545,
+    "input_sha256": "b6718ff2d6acecf9a03661d4cffb471f214769f7bc207282e5c10d08734890e2",
+    "output_sha256": "9c3cc5be83e982c75cb5462b6992caa957e4e20434f3b8c46c9672edd2cbe822",
+    "rss_control_kib": [
+      384,
+      71936
+    ],
+    "rustc": "rustc 1.92.0 (ded5c06cf 2025-12-08)"
+  },
+  "medians": {
+    "laps": {
+      "Thorn": {
+        "ms": 10.79355,
+        "rss_kib": 6784
+      },
+      "Python": {
+        "ms": 62.328774,
+        "rss_kib": 14100
+      },
+      "Node": {
+        "ms": 94.141898,
+        "rss_kib": 55076
+      },
+      "Rust": {
+        "ms": 7.466285,
+        "rss_kib": 1960
+      }
+    },
+    "pitwall": {
+      "Thorn": {
+        "ms": 27.489685,
+        "startup_ms": 1.691206,
+        "rss_kib": 640
+      },
+      "Python": {
+        "ms": 40.14412,
+        "startup_ms": 42.416992,
+        "rss_kib": 14208
+      },
+      "Node": {
+        "ms": 55.748049,
+        "startup_ms": 53.306191,
+        "rss_kib": 44996
+      }
+    }
+  },
+  "runs": [
+    {
+      "app": "laps",
+      "trial": 1,
+      "lang": "Rust",
+      "ms": 6.823888,
+      "rss_kib": 1960
+    },
+    {
+      "app": "laps",
+      "trial": 1,
+      "lang": "Thorn",
+      "ms": 11.473748,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 1,
+      "lang": "Python",
+      "ms": 57.676188,
+      "rss_kib": 14128
+    },
+    {
+      "app": "laps",
+      "trial": 1,
+      "lang": "Node",
+      "ms": 99.730075,
+      "rss_kib": 55076
+    },
+    {
+      "app": "laps",
+      "trial": 2,
+      "lang": "Node",
+      "ms": 92.445218,
+      "rss_kib": 55124
+    },
+    {
+      "app": "laps",
+      "trial": 2,
+      "lang": "Rust",
+      "ms": 7.897014,
+      "rss_kib": 1952
+    },
+    {
+      "app": "laps",
+      "trial": 2,
+      "lang": "Thorn",
+      "ms": 11.616213,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 2,
+      "lang": "Python",
+      "ms": 66.247592,
+      "rss_kib": 14100
+    },
+    {
+      "app": "laps",
+      "trial": 3,
+      "lang": "Python",
+      "ms": 63.524194,
+      "rss_kib": 14100
+    },
+    {
+      "app": "laps",
+      "trial": 3,
+      "lang": "Rust",
+      "ms": 7.238177,
+      "rss_kib": 1960
+    },
+    {
+      "app": "laps",
+      "trial": 3,
+      "lang": "Thorn",
+      "ms": 10.14509,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 3,
+      "lang": "Node",
+      "ms": 93.740387,
+      "rss_kib": 54776
+    },
+    {
+      "app": "laps",
+      "trial": 4,
+      "lang": "Rust",
+      "ms": 8.231705,
+      "rss_kib": 1960
+    },
+    {
+      "app": "laps",
+      "trial": 4,
+      "lang": "Node",
+      "ms": 151.696904,
+      "rss_kib": 54240
+    },
+    {
+      "app": "laps",
+      "trial": 4,
+      "lang": "Thorn",
+      "ms": 10.567593,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 4,
+      "lang": "Python",
+      "ms": 62.365649,
+      "rss_kib": 14100
+    },
+    {
+      "app": "laps",
+      "trial": 5,
+      "lang": "Node",
+      "ms": 84.876775,
+      "rss_kib": 54872
+    },
+    {
+      "app": "laps",
+      "trial": 5,
+      "lang": "Thorn",
+      "ms": 10.670276,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 5,
+      "lang": "Python",
+      "ms": 57.398102,
+      "rss_kib": 14092
+    },
+    {
+      "app": "laps",
+      "trial": 5,
+      "lang": "Rust",
+      "ms": 7.406139,
+      "rss_kib": 1960
+    },
+    {
+      "app": "laps",
+      "trial": 6,
+      "lang": "Thorn",
+      "ms": 10.974563,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 6,
+      "lang": "Python",
+      "ms": 62.328774,
+      "rss_kib": 14180
+    },
+    {
+      "app": "laps",
+      "trial": 6,
+      "lang": "Rust",
+      "ms": 11.52799,
+      "rss_kib": 1952
+    },
+    {
+      "app": "laps",
+      "trial": 6,
+      "lang": "Node",
+      "ms": 94.332574,
+      "rss_kib": 55632
+    },
+    {
+      "app": "laps",
+      "trial": 7,
+      "lang": "Python",
+      "ms": 59.418025,
+      "rss_kib": 14100
+    },
+    {
+      "app": "laps",
+      "trial": 7,
+      "lang": "Thorn",
+      "ms": 10.545449,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 7,
+      "lang": "Node",
+      "ms": 93.726797,
+      "rss_kib": 55096
+    },
+    {
+      "app": "laps",
+      "trial": 7,
+      "lang": "Rust",
+      "ms": 10.253015,
+      "rss_kib": 1952
+    },
+    {
+      "app": "laps",
+      "trial": 8,
+      "lang": "Rust",
+      "ms": 7.466285,
+      "rss_kib": 1960
+    },
+    {
+      "app": "laps",
+      "trial": 8,
+      "lang": "Thorn",
+      "ms": 11.237435,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 8,
+      "lang": "Node",
+      "ms": 102.855895,
+      "rss_kib": 55244
+    },
+    {
+      "app": "laps",
+      "trial": 8,
+      "lang": "Python",
+      "ms": 63.351306,
+      "rss_kib": 14188
+    },
+    {
+      "app": "laps",
+      "trial": 9,
+      "lang": "Node",
+      "ms": 94.141898,
+      "rss_kib": 54872
+    },
+    {
+      "app": "laps",
+      "trial": 9,
+      "lang": "Thorn",
+      "ms": 10.79355,
+      "rss_kib": 6784
+    },
+    {
+      "app": "laps",
+      "trial": 9,
+      "lang": "Rust",
+      "ms": 6.864208,
+      "rss_kib": 1960
+    },
+    {
+      "app": "laps",
+      "trial": 9,
+      "lang": "Python",
+      "ms": 57.607164,
+      "rss_kib": 14100
+    },
+    {
+      "app": "pitwall",
+      "trial": 1,
+      "lang": "Node",
+      "ms": 54.646171,
+      "startup_ms": 57.266873,
+      "rss_kib": 44744
+    },
+    {
+      "app": "pitwall",
+      "trial": 1,
+      "lang": "Thorn",
+      "ms": 27.667596,
+      "startup_ms": 1.705218,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 1,
+      "lang": "Python",
+      "ms": 39.63904,
+      "startup_ms": 55.637071,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 2,
+      "lang": "Thorn",
+      "ms": 27.489685,
+      "startup_ms": 1.678737,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 2,
+      "lang": "Python",
+      "ms": 40.806629,
+      "startup_ms": 43.547744,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 2,
+      "lang": "Node",
+      "ms": 55.587224,
+      "startup_ms": 57.701846,
+      "rss_kib": 44996
+    },
+    {
+      "app": "pitwall",
+      "trial": 3,
+      "lang": "Node",
+      "ms": 58.397059,
+      "startup_ms": 53.306191,
+      "rss_kib": 45256
+    },
+    {
+      "app": "pitwall",
+      "trial": 3,
+      "lang": "Thorn",
+      "ms": 29.586398,
+      "startup_ms": 1.729405,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 3,
+      "lang": "Python",
+      "ms": 40.951921,
+      "startup_ms": 45.197989,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 4,
+      "lang": "Python",
+      "ms": 38.114679,
+      "startup_ms": 40.972368,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 4,
+      "lang": "Node",
+      "ms": 81.876471,
+      "startup_ms": 54.65836,
+      "rss_kib": 44588
+    },
+    {
+      "app": "pitwall",
+      "trial": 4,
+      "lang": "Thorn",
+      "ms": 27.997788,
+      "startup_ms": 1.691206,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 5,
+      "lang": "Thorn",
+      "ms": 27.068132,
+      "startup_ms": 1.565545,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 5,
+      "lang": "Node",
+      "ms": 53.764007,
+      "startup_ms": 51.952954,
+      "rss_kib": 45128
+    },
+    {
+      "app": "pitwall",
+      "trial": 5,
+      "lang": "Python",
+      "ms": 39.519138,
+      "startup_ms": 39.703584,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 6,
+      "lang": "Thorn",
+      "ms": 29.751474,
+      "startup_ms": 1.590833,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 6,
+      "lang": "Node",
+      "ms": 56.364088,
+      "startup_ms": 49.403475,
+      "rss_kib": 45508
+    },
+    {
+      "app": "pitwall",
+      "trial": 6,
+      "lang": "Python",
+      "ms": 39.246383,
+      "startup_ms": 42.416992,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 7,
+      "lang": "Thorn",
+      "ms": 25.6748,
+      "startup_ms": 1.5952,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 7,
+      "lang": "Node",
+      "ms": 54.870473,
+      "startup_ms": 52.561966,
+      "rss_kib": 44872
+    },
+    {
+      "app": "pitwall",
+      "trial": 7,
+      "lang": "Python",
+      "ms": 40.164682,
+      "startup_ms": 40.655599,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 8,
+      "lang": "Node",
+      "ms": 55.748049,
+      "startup_ms": 55.922435,
+      "rss_kib": 45384
+    },
+    {
+      "app": "pitwall",
+      "trial": 8,
+      "lang": "Thorn",
+      "ms": 27.44687,
+      "startup_ms": 1.79858,
+      "rss_kib": 640
+    },
+    {
+      "app": "pitwall",
+      "trial": 8,
+      "lang": "Python",
+      "ms": 40.14412,
+      "startup_ms": 41.086546,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 9,
+      "lang": "Node",
+      "ms": 78.301234,
+      "startup_ms": 52.179023,
+      "rss_kib": 44984
+    },
+    {
+      "app": "pitwall",
+      "trial": 9,
+      "lang": "Python",
+      "ms": 44.478191,
+      "startup_ms": 42.458275,
+      "rss_kib": 14208
+    },
+    {
+      "app": "pitwall",
+      "trial": 9,
+      "lang": "Thorn",
+      "ms": 26.467231,
+      "startup_ms": 2.579683,
+      "rss_kib": 640
+    }
+  ]
+}

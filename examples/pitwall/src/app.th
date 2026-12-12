@@ -1,0 +1,15 @@
+use std.http
+use std.json
+_body(text:str):str!str=
+ data=json.fields(json.parse(text)?)?
+ car=json.text(data["car"]?)?
+ ms=int(data["ms"]?.raw)?
+ if ms<=0||!car:return Err("invalid lap")
+ "{\"car\":"+json.quote(car)+",\"ms\":{ms}}"
+route(r:http.Request):http.Response=
+ if r.method=="GET"&&r.target=="/health":return http.Response(200,"text/plain","ready")
+ if r.method=="POST"&&r.target=="/laps":
+  match _body(r.body):
+   Ok(body):return http.Response(201,"application/json",body)
+   Err(_):return http.Response(400,"text/plain","invalid lap")
+ http.Response(404,"text/plain","not found")

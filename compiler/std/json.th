@@ -1,0 +1,150 @@
+# A validated slice preserves number spellings, Unicode and insertion order.
+# Split composites on demand instead of asking Thorn for a recursive union.
+type Value(kind:str,raw:str)
+type Decoded(text:str,next:int)
+
+quote(s:str):str=
+ out="\""
+ for c in s:
+  if c=="\""||c=="\\":out+="\\"+c
+  elif ord(c)<32:out+="\\u{ord(c):04x}"
+  else:out+=c
+ out+"\""
+
+_skip(s,i)=
+ while i<s.len&&s[i] in " \r\t\n":i+=1
+ i
+_hex(s,i):int!str=
+ n=0
+ for j in range(4):
+  if i+j>=s.len:return Err("short Unicode escape")
+  k="0123456789abcdef".find(s[i+j].lower)
+  if k<0:return Err("invalid Unicode escape")
+  n=n*16+k
+ n
+_string(s,i):Decoded!str=
+ if i>=s.len||s[i]!="\"":return Err("expected a JSON string at {i}")
+ i+=1
+ out=""
+ while i<s.len:
+  c=s[i]
+  i+=1
+  if c=="\"":return Decoded(out,i)
+  if ord(c)<32:return Err("unescaped control character")
+  if c!="\\":
+   out+=c
+   continue
+  if i>=s.len:return Err("unfinished escape")
+  e=s[i]
+  i+=1
+  if e in "\"\\/":out+=e
+  elif e=="n":out+="\n"
+  elif e=="r":out+="\r"
+  elif e=="t":out+="\t"
+  elif e=="b":out+="\x08"
+  elif e=="f":out+="\x0c"
+  elif e=="u":
+   n=_hex(s,i)?
+   i+=4
+   if n>=55296&&n<=56319:
+    if i+2>s.len||s[i]!="\\"||s[i+1]!="u":return Err("missing low surrogate")
+    low=_hex(s,i+2)?
+    if low<56320||low>57343:return Err("invalid low surrogate")
+    i+=6
+    n=65536+(n-55296)*1024+low-56320
+   elif n>=56320&&n<=57343:return Err("unpaired low surrogate")
+   out+=chr(n)
+  else:return Err("unknown JSON escape")
+ Err("unclosed string")
+
+_digits(s,i):int!str=
+ start=i
+ while i<s.len&&s[i] in "0123456789":i+=1
+ if start==i:return Err("expected digits at {i}")
+ i
+_number(s,i):int!str=
+ if s[i]=="-":i+=1
+ if i<s.len&&s[i]=="0":i+=1
+ else:i=_digits(s,i)?
+ if i<s.len&&s[i]==".":
+  i=_digits(s,i+1)?
+ if i<s.len&&s[i] in "eE":
+  i+=1
+  if i<s.len&&s[i] in "+-":i+=1
+  i=_digits(s,i)?
+ i
+_end(s:[str],i:int,d:int):int!str=
+ if i>=s.len:return Err("expected JSON value")
+ c=s[i]
+ if c=="\"":return _string(s,i)?.next
+ if c=="["||c=="{":
+  if d>=64:return Err("JSON nesting exceeds 64")
+  close=c=="["?"]":"}"
+  i=_skip(s,i+1)
+  if i<s.len&&s[i]==close:return i+1
+  keys:{str}=set()
+  while i<s.len:
+   if c=="{":
+    key=_string(s,i)?
+    if key.text in keys:return Err("duplicate JSON key")
+    keys.add(key.text)
+    i=_skip(s,key.next)
+    if i>=s.len||s[i]!=":":return Err("expected colon")
+    i=_skip(s,i+1)
+   i=_skip(s,_end(s,i,d+1)?)
+   if i<s.len&&s[i]==close:return i+1
+   if i>=s.len||s[i]!=",":return Err("expected comma or {close}")
+   i=_skip(s,i+1)
+  return Err("missing {close}")
+ if c in "-0123456789":return _number(s,i)?
+ for word in ["true","false","null"]:
+  if i+word.len<=s.len&&s[i:i+word.len].join("")==word:return i+word.len
+ Err("expected JSON value at {i}")
+
+_value(s,i,j)=
+ t=s[i]
+ k=t=="{"?"object":t=="["?"array":t=="\""?"string":t=="n"?"null":t in "tf"?"bool":"number"
+ Value(k,s[i:j].join(""))
+parse(input:str):Value!str=
+ s=input.chars
+ i=_skip(s,0)
+ j=_end(s,i,0)?
+ if _skip(s,j)!=s.len:return Err("trailing data after JSON value")
+ _value(s,i,j)
+text(v:Value):str!str=
+ if v.kind!="string":return Err("expected JSON string")
+ _string(v.raw.chars,0)?.text
+fields(v:Value):{str:Value}!str=
+ if v.kind!="object":return Err("expected JSON object")
+ v=parse(v.raw)?
+ if v.kind!="object":return Err("expected JSON object")
+ s=v.raw.chars
+ out:{str:Value}={}
+ i=_skip(s,1)
+ while i<s.len-1:
+  key=_string(s,i)?
+  i=_skip(s,_skip(s,key.next)+1)
+  j=_end(s,i,1)?
+  out[key.text]=_value(s,i,j)
+  i=_skip(s,_skip(s,j)+1)
+ out
+elements(v:Value):[Value]!str=
+ if v.kind!="array":return Err("expected JSON array")
+ v=parse(v.raw)?
+ if v.kind!="array":return Err("expected JSON array")
+ s=v.raw.chars
+ out:[Value]=[]
+ i=_skip(s,1)
+ while i<s.len-1:
+  j=_end(s,i,1)?
+  out.push(_value(s,i,j))
+  i=_skip(s,_skip(s,j)+1)
+ out
+array(vs:[Value]):Value!str=
+ parts:[str]=[]
+ for v in vs:parts.push(parse(v.raw)?.raw)
+ parse("["+parts.join(",")+"]")?
+object(vs:{str:Value}):Value!str=
+ parts:[str]=[]
+ for k,v in vs.items:parts.push(quote(k)+":"+parse(v.raw)?.raw)
+ parse("{"+parts.join(",")+"}")?

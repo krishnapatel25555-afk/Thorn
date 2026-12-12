@@ -1,0 +1,23 @@
+clamp(x,lo,hi)=
+ if lo>hi:panic("invalid clamp bounds")
+ max(lo,min(x,hi))
+lerp(a:float,b:float,t:float)=(1.0-t)*a+t*b
+radians(deg:float)=deg*(pi/180.0)
+degrees(rad:float)=rad*(180.0/pi)
+hypot(x:float,y:float)=
+ a=max(abs(x),abs(y))
+ b=min(abs(x),abs(y))
+ if a==0.0:return 0.0
+ q=b/a
+ a*sqrt(1.0+q*q)
+gcd(x:int,y:int)=
+ # Euclid on nonpositives also handles INT_MIN when the GCD fits.
+ a=x>0?-x:x
+ b=y>0?-y:y
+ while b!=0:
+  if b==-1:return 1
+  a,b=b,a%b
+ -a
+mean(xs:[float]):float!str=
+ if !xs:return Err("mean of empty list")
+ xs.sum/xs.len

@@ -1,0 +1,70 @@
+# Synchronous UTF-8 HTTP. One connection per request, no implicit retries.
+use std._host as h
+use std.unicode as u
+use std.strings as s
+type Request(method:str,target:str,headers:{str:str},body:str)
+type Response(status:int,content_type:str,body:str)
+_token(x:str)=x!=""&&x.chars.all{ord(_)>32&&ord(_)<127}
+_path(p:str)=p.starts("/")&&_token(p)&&!("#" in p)
+_message(wire:str):(str,{str:str},str)!str=
+ head,body,found=s.cut(wire,"\r\n\r\n")
+ if !found:return Err("missing HTTP head")
+ lines=head.split("\r\n")
+ headers:{str:str}={}
+ for line in lines[1:]:
+  key,value,colon=s.cut(line,":")
+  if !colon||!_token(key)||"\r" in value||"\n" in value:return Err("bad header")
+  headers[key.lower]=value.trim
+ (lines[0],headers,body)
+_decode(wire:str):Request!str=
+ first,headers,body=_message(wire)?
+ parts=first.split(" ")
+ if parts.len!=3:return Err("bad HTTP request")
+ verb,target,version=parts
+ if !_token(verb)||!_path(target)||!(version in ["HTTP/1.0","HTTP/1.1"]):return Err("bad HTTP request")
+ Request(verb,target,headers,body)
+_send(r:Response,head_only:bool):()!str=
+ n=u.bytes(r.body)
+ t=r.content_type
+ if r.status<200||r.status>599||n>1048576||t.len>1024||!t||t.chars.any{ord(_)<32||ord(_)>126}:
+  h.respond("HTTP/1.0 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+  return Err("invalid HTTP response")
+ names={200:"OK",201:"Created",204:"No Content",400:"Bad Request",404:"Not Found",405:"Method Not Allowed",500:"Internal Server Error"}
+ status=names.get(r.status,"Response")
+ # Do not guess a GET representation length for HEAD or 304. A 204
+ # cannot carry a Content-Length header, even when its value is zero.
+ no_length=head_only||r.status==204||r.status==304
+ body=no_length||r.status==205?"":r.body
+ length=no_length?"":"Content-Length: {r.status==205?0:n}\r\n"
+ head="HTTP/1.0 {r.status} {status}\r\nContent-Type: {t}\r\n{length}Connection: close\r\n\r\n"
+ if h.respond(head+body)!=0:return Err("HTTP write failed")
+listen(port:int):int!str=
+ p=h.listen(port)
+ if p<0:return Err("cannot listen on loopback port {port}")
+ p
+serve_one(handler:Request->Response):()!str=
+ match h.accept():
+  Err(e):
+   h.respond("HTTP/1.0 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+   return Err(e)
+  Ok(raw):
+   match _decode(raw):
+    Err(e):
+     _send(Response(400,"text/plain","bad request"),false)?
+     return Err(e)
+    Ok(req):_send(handler(req),req.method=="HEAD")?
+stop()=h.stop()
+_call(host:str,port:int,verb:str,target:str,kind:str,data:str):Response!str=
+ if !_token(host)||host.len>253||!_path(target)||target.len>8192:return Err("invalid host or target")
+ if !kind||kind.len>1024||kind.chars.any{ord(_)<32||ord(_)>126}:return Err("invalid content type")
+ n=u.bytes(data)
+ if n>1048576:return Err("HTTP body too large")
+ prefix="{verb} {target} HTTP/1.0\r\nHost: {host}:{port}\r\nContent-Type: {kind}\r\nContent-Length: {n}\r\nConnection: close\r\n\r\n"
+ first,headers,body=_message(h.exchange(host,port,prefix+data)?)?
+ parts=first.split(" ")
+ if parts.len<2||!(parts[0] in ["HTTP/1.0","HTTP/1.1"]):return Err("bad HTTP response")
+ code=int(parts[1])?
+ if code<200||code>599:return Err("bad HTTP status")
+ Response(code,headers.get("content-type",""),body)
+get(host:str,port:int,target:str):Response!str=_call(host,port,"GET",target,"text/plain","")
+post(host:str,port:int,target:str,kind:str,body:str):Response!str=_call(host,port,"POST",target,kind,body)
