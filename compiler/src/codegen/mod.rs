@@ -1641,12 +1641,59 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             self.signature(f)
         };
         let mut s = format!("{sig} {{\n");
+        if let Some(arg) = self.ascii_sort_join_tail(&fx, is_main) {
+            s += &templates::ASCII_SORT_JOIN_RETURN.replace("$S", &arg);
+        }
         for d in &fx.decls {
             writeln!(s, "    {d}").unwrap();
         }
         s += &fx.out;
         s += "}\n\n";
         s
+    }
+
+    /// An early return is safe only before any effects or owned values need cleanup.
+    /// The borrowed input and the optional empty literal are the chain's only operands.
+    fn ascii_sort_join_tail(&self, fx: &Fx<'a>, is_main: bool) -> Option<String> {
+        let f = fx.f;
+        if is_main || !f.body.stmts.is_empty() || !fx.owned_locals.is_empty() {
+            return None;
+        }
+        let value = f.body.value.as_deref()?;
+        if self.kind(f.ret) != TyKind::Str || self.kind(value.ty) != TyKind::Str {
+            return None;
+        }
+        let TExprKind::Builtin(Builtin::Join, args) = &value.kind else {
+            return None;
+        };
+        let sorted = match args.as_slice() {
+            [sorted] => sorted,
+            [sorted, sep] if matches!(&sep.kind, TExprKind::Str(s) if s.is_empty()) => sorted,
+            _ => return None,
+        };
+        let TExprKind::Builtin(Builtin::Sort, args) = &sorted.kind else {
+            return None;
+        };
+        let [chars] = args.as_slice() else {
+            return None;
+        };
+        let TExprKind::Builtin(Builtin::Chars, args) = &chars.kind else {
+            return None;
+        };
+        let [source] = args.as_slice() else {
+            return None;
+        };
+        let TExprKind::Local(l) = source.kind else {
+            return None;
+        };
+        let strings = |ty| matches!(self.kind(ty), TyKind::List(e) if self.kind(e) == TyKind::Str);
+        (self.kind(source.ty) == TyKind::Str
+            && strings(chars.ty)
+            && strings(sorted.ty)
+            && f.params.contains(&l)
+            && !fx.inout.contains(&l)
+            && !fx.char_locals.contains(&l))
+        .then(|| fx.lv(l))
     }
 
     /// Emit a block's statements; returns its trailing value expression (not yet taken).

@@ -836,3 +836,28 @@ static uint64_t $F($L matrix, int64_t rows, int64_t cols) {
     return max;
 }
 ";
+
+/// Guarded early return for a borrowed string whose default sort-and-join is the entire body.
+pub const ASCII_SORT_JOIN_RETURN: &str = r#"#if !defined(THORN_NO_ASCII_SORT_JOIN)
+    /* .chars produces one unsigned byte per position on known ASCII.
+       For at most 16 characters the original sort also uses insertion sort.
+       The argument is borrowed; sort only the fresh result. */
+    if ($S && $S->ascii == 1 && $S->len > 0 && $S->len <= 16) {
+        int64_t count = $S->len;
+        Str result = str_alloc(count);
+        unsigned char *dst = (unsigned char *)result->data;
+        memcpy(dst, $S->data, (size_t)count);
+        for (int64_t i = 1; i < count; ++i) {
+            unsigned char x = dst[i];
+            int64_t j = i;
+            while (j > 0 && dst[j - 1] > x) {
+                dst[j] = dst[j - 1]; --j;
+            }
+            dst[j] = x;
+        }
+        result->len = count;
+        result->data[count] = 0;
+        return result;
+    }
+#endif
+"#;

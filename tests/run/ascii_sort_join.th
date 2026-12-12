@@ -1,0 +1,7 @@
+# Sort borrowed characters without changing the owner. Include both sides of the cutoff.
+key(s)=s.chars.sort.join
+explicit(s)=s.chars.sort.join("")
+for token in stdin.split:
+ print(key(token),explicit(token),token)
+print(key("éa中"),key("z"+"a"),key("").len)
+print("cba".chars.sort.join(":"))
