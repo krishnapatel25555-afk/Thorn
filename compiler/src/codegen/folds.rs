@@ -15,7 +15,7 @@
 //! the `sum`, as it would have when the list was summed there.
 
 use crate::tir::*;
-use crate::types::{Ty, TyKind, TypeTable};
+use crate::types::{ClosureOrigin, Ty, TyKind, TypeTable};
 use std::collections::{HashMap, HashSet};
 
 /// The measures a folded list needs: its length, and its sum with the type of `l.sum` (which adds
@@ -181,3 +181,106 @@ fn for_bound(h: &TFor) -> Vec<LocalId> {
         TFor::Items { key, value, .. } => vec![*key, *value],
     }
 }
+
+/// A folded filter over contiguous int indices whose predicate is exactly a checked read of
+/// the same Boolean list captured by value. The call's already-evaluated closure owns the list;
+/// no other call, effect, or conversion runs in the predicate.
+pub(super) fn bool_mask_range(t: &TypeTable, f: &TFn, args: &[TExpr], use_: Uses) -> bool {
+    let [range, callback] = args else {
+        return false;
+    };
+    let TExprKind::Builtin(Builtin::Range, bounds) = &range.kind else {
+        return false;
+    };
+    let literal =
+        |e: &TExpr, n| t.shallow(e.ty) == Ty::INT && matches!(e.kind, TExprKind::Int(k) if k == n);
+    let unit = match bounds.as_slice() {
+        [_] => true,
+        [lo, _] => literal(lo, 0),
+        [lo, _, step] => literal(lo, 0) && literal(step, 1),
+        _ => false,
+    };
+    let ([param], Some(env), Some(value)) = (f.params.as_slice(), f.env, f.body.value.as_deref())
+    else {
+        return false;
+    };
+    let TyKind::Closure(cid) = t.kind(t.shallow(callback.ty)) else {
+        return false;
+    };
+    let closure = &t.closures[*cid as usize];
+    let TExprKind::MakeClosure(captures) = &callback.kind else {
+        return false;
+    };
+    let ([actual], [(_, declared)]) = (captures.as_slice(), closure.captures.as_slice()) else {
+        return false;
+    };
+    let (TExprKind::Index(base, i), TyKind::List(elem)) =
+        (&value.kind, t.kind(t.shallow(actual.ty)))
+    else {
+        return false;
+    };
+    use_.len
+        && use_.sum.is_some_and(|s| t.shallow(s) == Ty::INT)
+        && unit
+        && matches!(closure.origin, ClosureOrigin::Lambda(_))
+        && t.shallow(env) == t.shallow(callback.ty)
+        && f.inout.as_slice() == [false]
+        && f.body.stmts.is_empty()
+        && t.shallow(f.ret) == Ty::BOOL
+        && t.shallow(value.ty) == Ty::BOOL
+        && t.shallow(*elem) == Ty::BOOL
+        && t.shallow(base.ty) == t.shallow(actual.ty)
+        && t.shallow(*declared) == t.shallow(actual.ty)
+        && t.shallow(f.locals[*param as usize].1) == Ty::INT
+        && t.shallow(i.ty) == Ty::INT
+        && matches!(base.kind, TExprKind::Capture(0))
+        && matches!(i.kind, TExprKind::Local(l) if l == *param)
+}
+
+/// Only emitted for the proved pair. The fast path is restricted to large contiguous walks
+/// so very short folds and unsupported targets continue to pay for just their ordinary work.
+/// $MASK is the held closure's stable list field and $HI the already evaluated end of [0,$HI).
+pub(super) const WORD_MASK: &str = r#"bool mask_fold_done = false;
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && defined(__ORDER_BIG_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ || __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+if ($HI >= INT64_C(16384) && (uint64_t)$HI <= UINT64_C(4294967296) && (uint64_t)$HI <= PTRDIFF_MAX
+     && $MASK && $HI <= $MASK->len && sizeof(bool) == 1 && sizeof(uint64_t) == 8) {
+    const bool mask_false = false, mask_true = true;
+    const bool *mask_data = $MASK->data;
+    unsigned char false_byte, true_byte;
+    memcpy(&false_byte, &mask_false, 1);
+    memcpy(&true_byte, &mask_true, 1);
+    if (false_byte == 0 && true_byte == 1) {
+        const uint64_t ones = UINT64_C(0x0101010101010101), weights = UINT64_C(0x0001020304050607);
+        const uint64_t stop = (uint64_t)$HI;
+        uint64_t at = 0, count = 0, sum = 0;
+        bool canonical = true;
+        for (; stop - at >= 8; at += 8) {
+            uint64_t word;
+            memcpy(&word, mask_data + at, sizeof word);
+#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+            word = __builtin_bswap64(word);
+#endif
+            if (word & ~ones) { canonical = false; break; }
+            uint64_t hits = (word * ones) >> 56;
+            uint64_t relative = (word * weights) >> 56;
+            count += hits;
+            sum += at * hits + relative;
+        }
+        if (canonical) {
+            for (; at < stop; ++at) {
+                unsigned char bit;
+                memcpy(&bit, mask_data + at, 1);
+                if (bit > 1) { canonical = false; break; }
+                count += bit;
+                sum += at * bit;
+            }
+        }
+        if (canonical) {
+            $COUNT = (int64_t)count;
+            $SUM = (int64_t)sum;
+            mask_fold_done = true;
+        }
+    }
+}
+#endif
+"#;

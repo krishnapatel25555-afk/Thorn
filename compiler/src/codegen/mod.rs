@@ -5886,6 +5886,31 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.fold_sink = None;
                 self.fold_start(fx, l);
                 let clo = self.addressable(fx, vals[1].clone(), at(1));
+                let versioned =
+                    folds::bool_mask_range(&self.t, &self.fns[f as usize], args, fx.folds[&l]);
+                if versioned {
+                    let Seq::Range { hi, .. } = &seq else {
+                        unreachable!("proved range")
+                    };
+                    let vars = &fx.fold_vars[&l];
+                    let mask = format!("{}.c0", clo.c);
+                    let text = fill(
+                        folds::WORD_MASK,
+                        &[
+                            ("$HI", hi),
+                            ("$MASK", &mask),
+                            ("$COUNT", &vars.len),
+                            ("$SUM", &vars.sum),
+                        ],
+                    );
+                    fx.line("{ /* folded bool mask word count and index sum */");
+                    fx.indent += 1;
+                    for line in text.lines() {
+                        fx.line(line);
+                    }
+                    fx.line("if (!mask_fold_done) {");
+                    fx.indent += 1;
+                }
                 let (_, el) = self.open_seq(fx, &seq);
                 let rt = self.fns[f as usize].ret;
                 let r = self.lambda_call(fx, f, &clo, std::slice::from_ref(&el));
@@ -5896,6 +5921,12 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.indent -= 1;
                 fx.line("}");
                 self.close_loop(fx);
+                if versioned {
+                    fx.indent -= 1;
+                    fx.line("}");
+                    fx.indent -= 1;
+                    fx.line("}");
+                }
                 self.new_owned(fx, ty, &format!("(({})NULL)", self.cty(ty)))
             }
             B::MapF(f) if self.parses_int(f).is_some() && is_ws_pieces(&seq) => {

@@ -1,0 +1,7 @@
+# The two folds read the same closed list at different sizes around the word minimum.
+s=[true]*16391
+s[5]=false
+p=range(0,16384,1).filter{s[_]}
+print(p.len,p.sum)
+q=range(16383).filter{s[_]}
+print(q.len,q.sum)
