@@ -1,0 +1,58 @@
+{
+  "42": {
+    "merge_commit_sha": "42a97a5cd2561913e74c8f7402b6578aa1c6dc96",
+    "merged": true,
+    "title": "Keep rectangular backing during row rotations",
+    "user": "krishnapatel25555-afk",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/42"
+  },
+  "43": {
+    "merge_commit_sha": "1cb1f886e64f215ed265874fa51f7b2effcf2008",
+    "merged": true,
+    "title": "Pack keys in private integer pair heaps",
+    "user": "krishnapatel25555-afk",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/43"
+  },
+  "45": {
+    "merge_commit_sha": "17f3ee854e2bcf988efe55c56e174639df88d0e3",
+    "merged": true,
+    "title": "Review compiler architecture and compare three Phase 4 algorithms",
+    "user": "skylarryan212-maker",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/45"
+  },
+  "46": {
+    "merge_commit_sha": "9867b30d38901310fd5b5eef1cd0eb49a1643b5f",
+    "merged": true,
+    "title": "Check uncalled public functions with thorn check --v1 --library",
+    "user": "skylarryan212-maker",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/46"
+  },
+  "47": {
+    "merge_commit_sha": "c877fd2163e883f94b596e9b989edf98102d7b45",
+    "merged": true,
+    "title": "Avoid materializing closed fixed-prefix splits",
+    "user": "krishnapatel25555-afk",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/47"
+  },
+  "49": {
+    "merge_commit_sha": "6c2c0cd916800a454e62eb64b3cd644de33ad422",
+    "merged": true,
+    "title": "Borrow split spans for eligible map updates",
+    "user": "krishnapatel25555-afk",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/49"
+  },
+  "54": {
+    "merge_commit_sha": "dfc2f971730909e328d49f8abc02ede2e093429a",
+    "merged": true,
+    "title": "Phase 5: build, test and edit source projects with Thorn",
+    "user": "skylarryan212-maker",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/54"
+  },
+  "64": {
+    "merge_commit_sha": "5b7c26c3a006044eb728f9a1cd16f23eb1cc3f8b",
+    "merged": true,
+    "title": "Fix regressions from the independent Phase 4 optimization review",
+    "user": "skylarryan212-maker",
+    "url": "https://github.com/skylarryan212-maker/Thorn/pull/64"
+  }
+}

@@ -5,7 +5,8 @@
 check for library exports now. Give the build tool an explicit module graph, then measure
 which work can be reused after an edit. Defer a new backend and an independently linkable
 module format until a prototype shows what they buy. This is a Codex design review for
-maintainer discussion. The independent architecture checkpoint remains open.
+maintainer discussion. A later [independent review](phase-4-architecture-review.md) assessed
+the Phase 5 implementation and retained C and whole-program checking.
 
 ## Which costs would a backend change address?
 
@@ -37,8 +38,8 @@ python docs/decisions/data/phase4/verify.py target/release/thorn
 ```
 
 The control programs live outside the corpus. Keep their results separate from the 22-
-and 38-task milestone counts. Native profiles and paired timings on one idle machine
-are still needed to apportion the remaining time between generated code and the runtime.
+and 38-task milestone counts. See the [follow-up profiles and paired timings](phase-4-architecture-review.md#what-the-three-workloads-actually-measure)
+for the effects of later compiler work and the remaining source-level differences.
 
 ## The boundary to build first
 
