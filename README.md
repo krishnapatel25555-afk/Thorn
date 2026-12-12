@@ -24,6 +24,8 @@ The last command creates a standalone executable beside the source (`squares.exe
 
 The specification describes Thorn v1, which adds errors as values, `&` parameters, fixed-width numbers, function types and modules. Until v1 is the default, compile with `--v1` (`cargo run --release -- run --v1 prog.th`). [Moving a program from v0](docs/migration-v1.md) lists the few v0 programs it rejects and how to fix them. No Python or tokenizer downloads are needed for the language when a compatible C compiler is on PATH. If none is installed, the compiler also recognizes `python -m ziglang cc` from an active Python environment. Set `THORN_CC` to select a compiler. On Unix, `THORN_CACHE` selects the parent of a private per-user build cache (an empty value uses the default). On Windows, each native build uses a private temporary workspace instead of reusing executables from disk.
 
+On Unix, Thorn keeps up to **512 MiB** of cached executables and compiled runtimes (including precompiled headers) by default. Set `THORN_CACHE_MAX_BYTES` to a decimal byte count to change the limit; `0` removes completed entries after use. Empty or invalid values use the default. When over budget, Thorn removes entries too large to fit on their own first, then the least recently used. In-use or read-only entries and runtime directories containing unrelated files can keep the cache above its budget. The limit counts artifact bytes, not filesystem overhead, failed-build diagnostics, temporary files or unrelated files. Use a local filesystem with file locking and avoid sharing a cache with older Thorn versions that do not take locks.
+
 For editor or build-tool integration, use:
 
     cargo run --release -- check --diagnostic-format json examples/squares.th
