@@ -355,6 +355,7 @@ Hold the **review checkpoint** before spec v1 is merged.
 
   - guarded rolling sums for checked rectangular integer neighborhoods; the original walk remains for unproved shapes or ranges. On the Windows Phase 1 suite, only Life emitted different C: its large fixture took about half the time, and the all-22 elapsed-time geometric mean fell about 3%. This does not replace the published cross-language report.
 
+  - **Repeated binary stencils:** a closed unit-range loop with a proven binary radius-one update reuses two padded byte grids. The existing checked path still handles nonbinary, shared or irregular grids, and small sizes. Range evaluation and the final loop variable keep their ordinary behavior.
   - **Rectangular row views:** closed row-draining loops keep one rectangular backing and rotate it with signed axes. Ragged inputs keep ordinary lowering; appended values stay owned. Build emitted C with `-DTHORN_NO_RECT_VIEW` for the paired diagnostic control.
 
   - **Closed filtered character mirror checks:** for a private character list used only by equality with its reverse, an ASCII-only runtime guard can compare matching bytes from both ends without constructing the filtered list. Non-ASCII and other uses keep ordinary lowering.

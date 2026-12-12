@@ -68,6 +68,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         specs: String::new(),
         spec_count: 0,
         stencil_done: HashSet::new(),
+        byte_stencils: Vec::new(),
         fnvals: String::new(),
         tasks: false,
         stream: streamed_stdin(&p.fns, p.main),
@@ -298,6 +299,7 @@ struct Gen<'a> {
     specs: String,
     spec_count: usize,
     stencil_done: HashSet<FnId>,
+    byte_stencils: Vec<(String, bool, String)>,
     /// Function values' wrappers and makers (v1): they call instances, so they follow the
     /// instances' prototypes.
     fnvals: String,
@@ -525,6 +527,21 @@ struct Contraction<'f> {
     source: LocalId,
 }
 
+struct RepeatedStencil<'f> {
+    grid: LocalId,
+    function: FnId,
+    args: &'f [TExpr],
+    ty: Ty,
+    rule: stencil::Plan,
+}
+
+struct StencilVerdict<'f> {
+    repeat: RepeatedStencil<'f>,
+    verdict: String,
+    h: String,
+    w: String,
+}
+
 struct Fx<'f> {
     contraction: Option<Contraction<'f>>,
     versioned: bool,
@@ -572,6 +589,9 @@ struct Fx<'f> {
     /// a held copy: nothing evaluated before the place is used can change a variable.
     borrow_keys: bool,
     stencil_fallback: bool,
+    direct_range: Option<&'f TFor>,
+    stencil_attempts: u8,
+    first_stencil: Option<StencilVerdict<'f>>,
     /// Precomputed filtered equality results remain visible across nested statement emission.
     filtered_equality: Vec<(&'f TExpr, String)>,
     /// Open `switch` statements of integer matches: the loop depth each was opened at, the label
@@ -1582,6 +1602,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             split_vars: HashMap::new(),
             borrow_keys: false,
             stencil_fallback: false,
+            direct_range: None,
+            stencil_attempts: 8,
+            first_stencil: None,
             filtered_equality: vec![],
             switches: Vec::new(),
             labels: 0,
@@ -1780,6 +1803,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
     // ============================================================ statements
 
     fn stmts(&mut self, fx: &mut Fx<'a>, ss: &'a [TStmt]) {
+        let main_scope = fx.is_main && std::ptr::eq(ss, fx.f.body.stmts.as_slice());
         let mut i = 0;
         while i < ss.len() {
             if let Some(n) = self.split_unpack(fx, &ss[i..]) {
@@ -1794,7 +1818,16 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 i += 2;
                 continue;
             }
+            if main_scope {
+                fx.direct_range = match &ss[i] {
+                    TStmt::For(header, _) => Some(header),
+                    _ => None,
+                };
+            }
             self.stmt(fx, &ss[i]);
+            if main_scope {
+                fx.direct_range = None;
+            }
             i += 1;
         }
     }
@@ -3221,6 +3254,41 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                     fx.indent += 1;
                     emit_loop(self, fx);
                     fx.versioned = false;
+                    fx.indent -= 1;
+                    fx.line("}");
+                } else if let Some((repeat, helper)) = self.prepare_byte_stencil(fx, header, body) {
+                    let verdict = fx.tmp_plain("int".into());
+                    let (h, w) = (
+                        fx.tmp_plain("int64_t".into()),
+                        fx.tmp_plain("int64_t".into()),
+                    );
+                    let grid = fx.lv(repeat.grid);
+                    let gk = self.key(repeat.ty);
+                    let TyKind::List(row) = self.kind(repeat.ty) else {
+                        unreachable!("proved nested list");
+                    };
+                    let rk = self.key(row);
+                    // Both paths share the already-evaluated header. Reject small
+                    // grids in the caller without entering the full classifier.
+                    fx.line(&format!("{verdict} = -1;"));
+                    fx.line("/* closed repeated binary stencil */");
+                    fx.line(&format!(
+                        "if ({hi} > 1 && len_{gk}({grid}) > 0 && len_{rk}({grid}->data[0]) >= 64 && \
+                         {helper}(&{grid}, {hi}, &{verdict}, &{h}, &{w})) {{"
+                    ));
+                    fx.indent += 1;
+                    fx.line(&format!("{v} = {hi} - 1;"));
+                    fx.indent -= 1;
+                    fx.line("} else {");
+                    fx.indent += 1;
+                    fx.first_stencil = Some(StencilVerdict {
+                        repeat,
+                        verdict,
+                        h,
+                        w,
+                    });
+                    emit_loop(self, fx);
+                    fx.first_stencil = None;
                     fx.indent -= 1;
                     fx.line("}");
                 } else {
@@ -5518,6 +5586,107 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    fn prepare_byte_stencil(
+        &mut self,
+        fx: &mut Fx<'a>,
+        header: &'a TFor,
+        body: &'a TBlock,
+    ) -> Option<(RepeatedStencil<'a>, String)> {
+        if !fx
+            .direct_range
+            .is_some_and(|direct| std::ptr::eq(direct, header))
+            || fx.versioned
+            || !fx.inout.is_empty()
+            || !fx.carried.is_empty()
+            || fx.contraction.is_some()
+            || fx.first_stencil.is_some()
+            || self.src.project.is_some()
+            || self.src.files().len() != 1
+            || !self.src.imports.is_empty()
+            || fx.stencil_attempts == 0
+            || body.value.is_some()
+        {
+            return None;
+        }
+        let TFor::Range {
+            var,
+            start,
+            step: None,
+            ..
+        } = header
+        else {
+            return None;
+        };
+        if !matches!(start.kind, TExprKind::Int(0)) || self.kind(start.ty) != TyKind::Int {
+            return None;
+        }
+        let [TStmt::Assign(place, rhs)] = body.stmts.as_slice() else {
+            return None;
+        };
+        let TPlaceKind::Local(grid) = place.kind else {
+            return None;
+        };
+        let TExprKind::Builtin(Builtin::MapF(function), args) = &rhs.kind else {
+            return None;
+        };
+        let ty = self.t.shallow(place.ty);
+        if self.t.shallow(rhs.ty) != ty
+            || grid == *var
+            || fx.narrow.contains(&grid)
+            || fx.packed_heaps.contains(&grid)
+            || fx.folds.contains_key(&grid)
+        {
+            return None;
+        }
+        let TyKind::List(row) = self.kind(ty) else {
+            return None;
+        };
+        let TyKind::List(cell) = self.kind(row) else {
+            return None;
+        };
+        // Only ordinary managed locals of the standalone main frame reach here.
+        if self.kind(cell) != TyKind::Int {
+            return None;
+        }
+        fx.stencil_attempts -= 1;
+        let rule = stencil::prove_binary(&self.t, self.fns, *function, args, ty)?;
+        if !matches!(rule.matrix, stencil::Matrix::Local(l) if l == grid) {
+            return None;
+        }
+        let gk = self.key(ty);
+        let index = self.byte_stencils.iter().position(|(k, excludes, post)| {
+            *k == gk && *excludes == rule.excludes_center && *post == rule.scalar
+        });
+        let idx = if let Some(idx) = index {
+            idx
+        } else {
+            let idx = self.byte_stencils.len();
+            if idx == 4 {
+                return None;
+            }
+            let rk = self.key(row);
+            self.helpers += &stencil::byte_helper(
+                &rule,
+                &idx.to_string(),
+                &self.cty(ty),
+                &self.cty(row),
+                &gk,
+                &rk,
+            );
+            self.byte_stencils
+                .push((gk, rule.excludes_center, rule.scalar.clone()));
+            idx
+        };
+        let repeat = RepeatedStencil {
+            grid,
+            function: *function,
+            args,
+            ty,
+            rule,
+        };
+        Some((repeat, format!("byte_stencil_{idx}")))
+    }
+
     fn emit_stencil(
         &mut self,
         fx: &mut Fx<'a>,
@@ -5543,7 +5712,25 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             stencil::Matrix::Global(g) => format!("g{g}"),
             stencil::Matrix::Local(g) => fx.lv(g),
         };
-        fx.line(&format!("if (stencil_ok_{fid}({g}, &{h}, &{w})) {{"));
+        let cached = fx.first_stencil.as_ref().and_then(|probe| {
+            (probe.repeat.function == fid && std::ptr::eq(probe.repeat.args, args))
+                .then(|| (probe.verdict.clone(), probe.h.clone(), probe.w.clone()))
+        });
+        if let Some((verdict, checked_h, checked_w)) = cached {
+            let ready = fx.tmp_plain("bool".into());
+            fx.line(&format!("if ({verdict} >= 0) {{"));
+            fx.indent += 1;
+            fx.line(&format!(
+                "{h} = {checked_h}; {w} = {checked_w}; {ready} = {verdict} != 0; {verdict} = -1;"
+            ));
+            fx.indent -= 1;
+            fx.line(&format!(
+                "}} else {ready} = stencil_ok_{fid}({g}, &{h}, &{w});"
+            ));
+            fx.line(&format!("if ({ready}) {{"));
+        } else {
+            fx.line(&format!("if (stencil_ok_{fid}({g}, &{h}, &{w})) {{"));
+        }
         fx.indent += 1;
         fx.line(&format!("{} = stencil_run_{fid}({g}, {h}, {w});", out.c));
         fx.indent -= 1;
@@ -5572,7 +5759,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         use Builtin as B;
         if let B::MapF(fid) = b {
             if !fx.stencil_fallback {
-                if let Some(plan) = stencil::prove(&self.t, self.fns, fid, args, ty) {
+                let prepared = fx.first_stencil.as_ref().and_then(|probe| {
+                    (probe.repeat.function == fid && std::ptr::eq(probe.repeat.args, args))
+                        .then(|| probe.repeat.rule.clone())
+                });
+                if let Some(plan) =
+                    prepared.or_else(|| stencil::prove(&self.t, self.fns, fid, args, ty))
+                {
                     return self.emit_stencil(fx, fid, args, ty, line, &plan);
                 }
             }

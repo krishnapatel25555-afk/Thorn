@@ -1,0 +1,6 @@
+limit 2
+last 1 1 1 1
+limit 0
+skipped 1 1 1 1
+limit 3
+snapshot 2 1 1 1 0 1 0
