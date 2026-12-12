@@ -2113,7 +2113,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             TStmt::Compound(place, op, value) => self.compound(fx, place, *op, value),
             TStmt::If(arms, els) => self.if_stmt(fx, arms, els.as_ref(), None),
             TStmt::While(cond, body) => {
-                if !self.rect_view_while(fx, cond, body) {
+                if !self.rect_view_while(fx, cond, body)
+                    && !self.ascii_equal_run_while(fx, cond, body)
+                {
                     self.plain_while(fx, cond, body);
                 }
             }
@@ -2188,6 +2190,99 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         fx.loops.pop();
         fx.indent -= 1;
         fx.line("}");
+    }
+
+    /// Scan a run of equal ASCII bytes only when the checked character accesses and
+    /// checked increment cannot fail. Every rejected case uses ordinary lowering.
+    fn ascii_equal_run_while(
+        &mut self,
+        fx: &mut Fx<'a>,
+        cond: &'a TExpr,
+        body: &'a TBlock,
+    ) -> bool {
+        let [TStmt::Compound(place, BinOp::Add, one)] = &body.stmts[..] else {
+            return false;
+        };
+        let TPlaceKind::Local(cursor) = place.kind else {
+            return false;
+        };
+        if !fx.inout.is_empty()
+            || fx.versioned
+            || body.value.is_some()
+            || self.kind(place.ty) != TyKind::Int
+            || self.kind(one.ty) != TyKind::Int
+            || !matches!(one.kind, TExprKind::Int(1))
+        {
+            return false;
+        }
+        let TExprKind::And(test, chars) = &cond.kind else {
+            return false;
+        };
+        let TExprKind::Binary(BinOp::Lt, j, end) = &test.kind else {
+            return false;
+        };
+        let TExprKind::Builtin(Builtin::Len, args) = &end.kind else {
+            return false;
+        };
+        let [src] = &args[..] else {
+            return false;
+        };
+        let TExprKind::Local(source) = src.kind else {
+            return false;
+        };
+        if !matches!(j.kind, TExprKind::Local(local) if local == cursor)
+            || self.kind(src.ty) != TyKind::Str
+            || fx.char_locals.contains(&source)
+        {
+            return false;
+        }
+        let TExprKind::Binary(BinOp::Eq, a, b) = &chars.kind else {
+            return false;
+        };
+        let (TExprKind::Index(sa, ja), TExprKind::Index(sb, ib)) = (&a.kind, &b.kind) else {
+            return false;
+        };
+        let TExprKind::Local(needle) = ib.kind else {
+            return false;
+        };
+        if needle == cursor
+            || self.kind(ib.ty) != TyKind::Int
+            || self.kind(ja.ty) != TyKind::Int
+            || !matches!(ja.kind, TExprKind::Local(local) if local == cursor)
+            || !matches!(sa.kind, TExprKind::Local(local) if local == source)
+            || !matches!(sb.kind, TExprKind::Local(local) if local == source)
+        {
+            return false;
+        }
+
+        // No part of the matched loop can mutate the source or needle. Known ASCII
+        // makes character offsets byte offsets; don't scan or mutate an unknown cache in
+        // dispatch. Unsigned comparisons reject negative entry offsets before any load.
+        let s = fx.lv(source);
+        let j = fx.lv(cursor);
+        let i = fx.lv(needle);
+        fx.line("/* guarded ASCII equal-byte run */");
+        fx.line(&format!(
+            "if ({s} && {s}->ascii == 1 && {s}->len >= 16 && (uint64_t){s}->len <= PTRDIFF_MAX && (uint64_t){j} < (uint64_t){s}->len && (uint64_t){i} < (uint64_t){s}->len) {{"
+        ));
+        fx.indent += 1;
+        fx.line(&format!("const int64_t run_end = {s}->len;"));
+        fx.line(&format!(
+            "const unsigned char *run_data = (const unsigned char *)str_ptr({s});"
+        ));
+        fx.line(&format!("const unsigned char run_byte = run_data[{i}];"));
+        // The increment starts below run_end <= INT64_MAX. It cannot overflow,
+        // and the next comparison short-circuits before reading run_end itself.
+        fx.line(&format!(
+            "while ({j} < run_end && run_data[{j}] == run_byte) ++{j};"
+        ));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        self.plain_while(fx, cond, body);
+        fx.indent -= 1;
+        fx.line("}");
+        true
     }
 
     /// Keep rectangular backing for a loop that drains its first row and rotates the rest.

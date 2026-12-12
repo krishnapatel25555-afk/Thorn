@@ -357,6 +357,8 @@ Hold the **review checkpoint** before spec v1 is merged.
 
   - **Rectangular row views:** closed row-draining loops keep one rectangular backing and rotate it with signed axes. Ragged inputs keep ordinary lowering; appended values stay owned. Build emitted C with `-DTHORN_NO_RECT_VIEW` for the paired diagnostic control.
 
+  - **Bounded ASCII equal-run scans:** a closed string loop that advances one local index while bytes match a fixed indexed byte can use direct reads when the string is already known ASCII and both starting indexes are valid. Small, unknown, non-ASCII and questionable bounds retain ordinary checked lowering. On two quiet Windows sessions at baseline `6fbf923`, large RLE took 21.0–21.2% less time; only RLE emitted different C among 38 programs in both language modes. Eight focused shapes confirmed no meaningful regression, but the Unicode fallback still trails a separately matched optimized Rust implementation.
+
   - **Closed filtered character mirror checks:** for a private character list used only by equality with its reverse, an ASCII-only runtime guard can compare matching bytes from both ends without constructing the filtered list. Non-ASCII and other uses keep ordinary lowering.
 
   - **Short ASCII sort-and-join keys:** a function whose entire result is a borrowed string parameter’s `chars.sort.join` (empty separator) can sort a fresh byte copy for known ASCII lengths 1–16. Longer, unknown and non-ASCII strings retain ordinary lowering. Use `-DTHORN_NO_ASCII_SORT_JOIN` for the control.
