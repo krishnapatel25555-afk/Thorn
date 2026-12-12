@@ -1,0 +1,9 @@
+parse(&fields,line)=
+ fields=line.split
+ if fields.len!=2:panic("expected pair")
+ first=fields[0]
+ last=fields[1]
+ print(first,last)
+words=["placeholder"]
+parse(&words,"red blue")
+print(words)

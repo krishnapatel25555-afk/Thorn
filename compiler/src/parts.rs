@@ -139,14 +139,16 @@ pub fn split<'a>(body: &'a str) -> Option<Parts> {
         let l = lines[i];
         if let Some(name) = def_start(l) {
             let end = (i + 1..lines.len()).find(|&j| lines[j] == "}")?;
-            if defs.insert(name, (i, end)).is_some() {
+            if one_line.contains_key(name) || defs.insert(name, (i, end)).is_some() {
                 return None;
             }
             i = end + 1;
             continue;
         }
         if let Some(name) = one_line_def(l) {
-            one_line.insert(name, i);
+            if defs.contains_key(name) || one_line.insert(name, i).is_some() {
+                return None;
+            }
         } else if prototype(l).is_none() {
             match mutable_global(l) {
                 Some("") => return None,
@@ -301,6 +303,16 @@ int main(int argc, char **argv) {
     fn a_moved_routine_reaching_a_global_is_not_split() {
         let program = PROGRAM.replace("    return -1;", "    return lit_0 ? 0 : -1;");
         assert!(split(&program).is_none());
+    }
+
+    #[test]
+    fn duplicate_definitions_are_not_split() {
+        let single = "static inline bool has_T3(T3 m, Str k) { return false; }";
+        let multi = "static int64_t find_T3(T3 m, Str k) { return 0; }";
+        for extra in [single, multi] {
+            assert!(split(&format!("{extra}\n{PROGRAM}")).is_none());
+            assert!(split(&format!("{PROGRAM}{extra}\n")).is_none());
+        }
     }
 
     #[test]

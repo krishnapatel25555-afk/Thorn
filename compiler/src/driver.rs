@@ -1,6 +1,10 @@
 //! Turning generated C into an executable: finding a C compiler, caching builds, running them.
 
 #[cfg(unix)]
+mod eviction;
+#[cfg(unix)]
+use eviction::{Kind, Lease};
+#[cfg(unix)]
 use std::collections::hash_map::DefaultHasher;
 #[cfg(unix)]
 use std::hash::{Hash, Hasher};
@@ -113,6 +117,8 @@ fn works(argv: &[&str]) -> bool {
 pub struct BuildArtifact {
     #[cfg(unix)]
     _native: Option<NativeWorkspace>,
+    #[cfg(unix)]
+    _lease: Option<Lease>,
     path: PathBuf,
     #[cfg(windows)]
     _workspace: windows_workspace::Workspace,
@@ -181,7 +187,7 @@ fn cache_dir() -> Result<PathBuf, String> {
 /// cache still finds it. Built under a unique name and then renamed, so that a concurrent build
 /// never sees part of one.
 #[cfg(unix)]
-fn runtime_dir(cc: &CCompiler, opt: &str) -> Result<PathBuf, String> {
+fn runtime_dir(build: &Path, cc: &CCompiler, opt: &str) -> Result<(PathBuf, Lease), String> {
     let runtime = crate::codegen::RUNTIME;
     let mut h = DefaultHasher::new();
     runtime.hash(&mut h);
@@ -189,10 +195,10 @@ fn runtime_dir(cc: &CCompiler, opt: &str) -> Result<PathBuf, String> {
     CC_FLAGS.hash(&mut h);
     cc.argv.hash(&mut h);
     let key = format!("r{:016x}", h.finish());
-    let root = unix_cache::directory(&cache_root()?.join("runtime-v1"))?;
+    let root = unix_cache::directory(&build.with_file_name("runtime-v1"))?;
     let dir = root.join(&key);
-    if unix_cache::valid_runtime(&dir)? {
-        return Ok(dir);
+    if let Some(lease) = eviction::acquire(build, &dir, Kind::Runtime, None)? {
+        return Ok((dir, lease));
     }
     static ATTEMPT: AtomicU64 = AtomicU64::new(0);
     let tmp = root.join(format!(
@@ -240,17 +246,11 @@ fn runtime_dir(cc: &CCompiler, opt: &str) -> Result<PathBuf, String> {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    // Another build may have published the same runtime first; then use that one.
-    if std::fs::rename(&tmp, &dir).is_err() {
-        let _ = std::fs::remove_dir_all(&tmp);
-    }
-    if !unix_cache::valid_runtime(&dir)? {
-        return Err(format!(
-            "cannot publish the compiled runtime in {}",
-            dir.display()
-        ));
-    }
-    Ok(dir)
+    let published = eviction::acquire(build, &dir, Kind::Runtime, Some(&tmp));
+    // The temporary directory remains only on error or if a peer won.
+    let _ = std::fs::remove_dir_all(&tmp);
+    let lease = published?.ok_or("cannot publish the compiled runtime")?;
+    Ok((dir, lease))
 }
 
 /// Build into a private workspace. Cached results are used only where ownership
@@ -272,10 +272,11 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     let key = format!("{:016x}", h.finish());
     let dir = cache_dir()?;
     let exe = dir.join(format!("t{key}"));
-    if unix_cache::valid_executable(&exe)? {
+    if let Some(lease) = eviction::acquire(&dir, &exe, Kind::Executable, None)? {
         return Ok(BuildArtifact {
             path: exe,
             _native: None,
+            _lease: Some(lease),
         });
     }
     // Build under names unique to this attempt; never publish a partial file.
@@ -318,7 +319,7 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     // Preserve generated C on an unsuccessful Unix build, for diagnosis.
     let built = match program {
         Some(_) => (|| {
-            let rt = runtime_dir(cc, opt)?;
+            let (rt, _runtime_lease) = runtime_dir(&dir, cc, opt)?;
             let gc = if cfg!(target_os = "macos") {
                 "-Wl,-dead_strip"
             } else {
@@ -389,16 +390,14 @@ pub fn build_cached(c_source: &str, cc: &CCompiler, opt: &str) -> Result<BuildAr
     if !unix_cache::valid_executable(&partial)? {
         return Err("C compiler did not produce a runnable file".into());
     }
-    let moved = std::fs::rename(&partial, &exe);
-    if moved.is_err() {
-        let _ = std::fs::remove_file(&partial);
-    }
-    if !unix_cache::valid_executable(&exe)? {
-        return Err(format!("cannot move the build into {}", exe.display()));
-    }
+    let published = eviction::acquire(&dir, &exe, Kind::Executable, Some(&partial));
+    // The temporary file remains only on error or if a peer won.
+    let _ = std::fs::remove_file(&partial);
+    let lease = published?.ok_or("cannot publish the compiled executable")?;
     Ok(BuildArtifact {
         path: exe,
         _native: None,
+        _lease: Some(lease),
     })
 }
 
@@ -413,7 +412,7 @@ mod unix_cache {
         fn geteuid() -> u32;
     }
 
-    fn current_uid() -> u32 {
+    pub(super) fn current_uid() -> u32 {
         // POSIX effective UID; the result identifies the owner of new files.
         unsafe { geteuid() }
     }
@@ -874,6 +873,8 @@ pub fn build_native(
         _workspace: workspace,
         #[cfg(unix)]
         _native: Some(workspace),
+        #[cfg(unix)]
+        _lease: None,
     })
 }
 

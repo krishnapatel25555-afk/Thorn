@@ -268,9 +268,10 @@ RT_FN void *rt_big_alloc(size_t n);
 #else
 RT_COLD RT_FN void *rt_carve(size_t c) {
     size_t bytes = c * RT_GRAIN;
-    if ((size_t)(rt_chunk_e - rt_chunk_p) < bytes) {
+    /* The first allocation has no backing chunk yet. */
+    size_t rest = rt_chunk_p ? (size_t)(rt_chunk_e - rt_chunk_p) : 0;
+    if (rest < bytes) {
         /* What is left of the chunk becomes a free block of its own size. */
-        size_t rest = (size_t)(rt_chunk_e - rt_chunk_p);
         if (rest >= RT_GRAIN) {
             ((uint64_t *)rt_chunk_p)[0] = rest / RT_GRAIN;
             rt_push_free((uint64_t *)rt_chunk_p + 1, rest / RT_GRAIN);
@@ -680,7 +681,13 @@ static inline uint64_t hash_float(double x) {
 static inline uint64_t rt_r8(const char *p) {
     uint64_t v;
     memcpy(&v, p, 8);
+    /* Byte scans count trailing zeros and comparisons reverse this word.
+       Both require p[0] in the least-significant byte. */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return __builtin_bswap64(v);
+#else
     return v;
+#endif
 }
 static inline uint64_t rt_r4(const char *p) {
     uint32_t v;
@@ -2282,9 +2289,10 @@ RT_FN double rt_parse_float_as_e(Str s, const char *what, int line, Str *err) {
         n--;
     }
     while (n && rt_isspace((unsigned char)p[n - 1])) n--;
+    /* Both parsers accept the same trimmed input lengths. */
+    if (n == 0 || n >= (int64_t)sizeof buf) goto bad;
     double fast;
     if (rt_float_fast(p, n, &fast)) return fast;
-    if (n == 0 || n >= (int64_t)sizeof buf) goto bad;
     memcpy(buf, p, (size_t)n);
     buf[n] = 0;
     char *end;
