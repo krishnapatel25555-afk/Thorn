@@ -3,8 +3,7 @@
 This is the first usable-project implementation, not a claim that Thorn
 now provides all the APIs of a mature ecosystem. [Try a project](../projects.md)
 and see [the applications](../../examples/compare/README.md). The implementation
-covers the roadmap areas; selection of release demos and native platform
-validation are separate decisions.
+was independently reviewed and merged in [PR #54](https://github.com/skylarryan212-maker/Thorn/pull/54) at `dfc2f97` after Linux, Windows and macOS CI and evaluation preflight passed. A published release is separate.
 
 ## Boundaries
 
@@ -86,6 +85,4 @@ compiler architecture:
 
 The original application timings remain measurements of that earlier
 revision. A repeat of the controls on the revised implementation checks
-outputs only. Linux testing and cross-linking do not replace the required
-native Windows and macOS jobs. This review is not the separate Phase 4
-architecture or optimization review.
+outputs only. The first Windows CI run caught an include directory spelling that Zig did not accept. The fix preserves the private workspace and verifies that the include path resolves to the same directory. All 79 tests passed on native Windows; the final revision then passed [Linux, Windows and macOS CI](https://github.com/skylarryan212-maker/Thorn/actions/runs/48902134964) and [evaluation preflight](https://github.com/skylarryan212-maker/Thorn/actions/runs/48902134965). This review is separate from the Phase 4 architecture and optimization reviews. Phase 6 is ready but not started; the study is tracked in [#12](https://github.com/skylarryan212-maker/Thorn/issues/12).
