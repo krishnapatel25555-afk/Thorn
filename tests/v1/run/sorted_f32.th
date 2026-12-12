@@ -1,0 +1,5 @@
+v=float("nan")??0.0
+a:f32=f32(v)
+xs:[f32]=[3.0,a,1.0,4.0,5.0,6.0,7.0,8.0]
+full=xs.sort{_}
+print(full[:1],xs.sort{_}[:1])

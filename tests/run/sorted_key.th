@@ -1,0 +1,7 @@
+xs=[3.0,float("nan"),1.0,4.0,5.0,6.0,7.0,8.0]
+full=xs.sort{_}
+print(full[:1],xs.sort{_}[:1])
+pair=xs.sort{(0,_)}
+print(pair[:1],xs.sort{(0,_)}[:1])
+nested=xs.sort{[_]}
+print(nested[:1],xs.sort{[_]}[:1])

@@ -1303,6 +1303,19 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
     }
 
+    /// Keeping only the best k indices requires a total order. A NaN can
+    /// compare equal to two different numbers, even inside a tuple or list;
+    /// in that case a shortlist can disagree with sorting and then slicing.
+    fn supports_partial_sort(&self, key: Ty) -> bool {
+        match self.kind(key) {
+            TyKind::Int | TyKind::Bool | TyKind::Str => true,
+            TyKind::Num(n) => n != Num::F32,
+            TyKind::Tuple(ts) => ts.iter().all(|&t| self.supports_partial_sort(t)),
+            TyKind::List(t) => self.supports_partial_sort(t),
+            _ => false,
+        }
+    }
+
     fn ensure_sortperm(&mut self, key: Ty) {
         if self.sortperm_done.insert(key) {
             let (c, k) = (self.cty(key), self.key(key));
@@ -1883,6 +1896,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         else {
             return None;
         };
+        // A handwritten length check can look like an unpack, but the caller
+        // still observes the list assignment through an `&` parameter.
+        if fx.inout.contains(tmp) {
+            return None;
+        }
         let (src, sep) = match &value.kind {
             TExprKind::Builtin(Builtin::Split, a) => (&a[0], None),
             TExprKind::Builtin(Builtin::SplitSep, a) => (&a[0], Some(&a[1])),
@@ -3978,16 +3996,17 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             TExprKind::Slice(base, lo, hi) => {
                 // `xs.sort{key}[:k]`: the sort yields its first k elements itself, in the stable
                 // order, without sorting the others (see `sorttop` in templates.rs).
-                if let (TExprKind::Builtin(Builtin::SortBy(_), args), Some(k)) = (
+                if let (TExprKind::Builtin(Builtin::SortBy(f), args), Some(k)) = (
                     &base.kind,
                     hi.as_deref().and_then(|h| match h.kind {
                         TExprKind::Int(k) if k >= 0 => i64::try_from(k).ok(),
                         _ => None,
                     }),
                 ) {
-                    if lo
-                        .as_deref()
-                        .is_none_or(|l| matches!(l.kind, TExprKind::Int(0)))
+                    if self.supports_partial_sort(self.fns[*f as usize].ret)
+                        && lo
+                            .as_deref()
+                            .is_none_or(|l| matches!(l.kind, TExprKind::Int(0)))
                     {
                         // Evaluating the input can itself lower a sorted slice.
                         let outer = fx.top_k.replace((args.as_ptr() as usize, k));
