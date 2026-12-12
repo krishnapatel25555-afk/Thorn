@@ -1,0 +1,8 @@
+# panic: index -9223372036854775808 out of range (length 130)
+walk(s)=
+ i=0;k=9223372036854775807;j=-9223372036854775807-1;r=false
+ while i<s.len:
+  r=s[j]==s[k]
+  i+=1
+ r
+print(walk("é"*130))

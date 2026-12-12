@@ -1,0 +1,18 @@
+# Exercise a bounded closed read: negative indices, one backward index site per other iteration,
+# owned full-slice alias, same checked continue/break, and normal short-Unicode/ASCII fallback.
+walk(s)=
+ i=0;j=-1;r="";copy=""
+ while i<s.len:
+  if i>=5:break
+  if i==2:
+   i+=1
+   continue
+  copy=s[:]
+  copy+="!"
+  r+="{s[j]}:{s[i]}|"
+  i+=1
+  j=j==-1?0:-1
+ r
+print(walk("aé🙂D"*70))
+print(walk("éa🙂D"))
+print(walk("aBcdaBcd"))

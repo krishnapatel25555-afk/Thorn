@@ -16,6 +16,7 @@ mod split_prefix;
 mod stencil;
 mod tasks;
 mod templates;
+mod unicode_view;
 
 use crate::ast::{BinOp, UnOp};
 use crate::check::block_diverges;
@@ -525,7 +526,15 @@ struct Contraction<'f> {
     source: LocalId,
 }
 
+struct UnicodeWalk<'f> {
+    view: String,
+    plan: unicode_view::Plan<'f>,
+}
+
 struct Fx<'f> {
+    unicode_walk: Option<UnicodeWalk<'f>>,
+    /// Suppress nested versions in both arms; the fallback is the original loop.
+    unicode_version: bool,
     contraction: Option<Contraction<'f>>,
     versioned: bool,
     /// Lists that the guarded version of a loop indexes without checks (see `guarded.rs`).
@@ -1549,6 +1558,8 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let f = &self.fns[fid];
         // the base frame holds temporaries of the function's final value expression
         let mut fx = Fx {
+            unicode_walk: None,
+            unicode_version: false,
             contraction: None,
             versioned: false,
             guarded: vec![],
@@ -2113,7 +2124,7 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             TStmt::Compound(place, op, value) => self.compound(fx, place, *op, value),
             TStmt::If(arms, els) => self.if_stmt(fx, arms, els.as_ref(), None),
             TStmt::While(cond, body) => {
-                if !self.rect_view_while(fx, cond, body) {
+                if !self.rect_view_while(fx, cond, body) && !self.unicode_while(fx, cond, body) {
                     self.plain_while(fx, cond, body);
                 }
             }
@@ -2172,6 +2183,47 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             }
         }
         self.pop_frame(fx);
+    }
+
+    /// Use checked code-point reads over one retained, immutable local string. The same
+    /// statements are lowered in their original order on both arms. No borrowed character or
+    /// slice escapes the view, and the proof excludes exits out of the versioned region.
+    fn unicode_while(&mut self, fx: &mut Fx<'a>, cond: &'a TExpr, body: &'a TBlock) -> bool {
+        if fx.unicode_version || fx.versioned {
+            return false;
+        }
+        let Some(plan) = unicode_view::prove(&self.t, fx.f, cond, body) else {
+            return false;
+        };
+        if fx.char_locals.contains(&plan.root) || fx.split_vars.contains_key(&plan.root) {
+            return false;
+        }
+        if self.lazy_done.insert("unicode_view".into()) {
+            self.helpers += include_str!("unicode_view.h");
+        }
+        let s = fx.lv(plan.root);
+        // A successful gate initializes the entire view. Do not zero it on ordinary rows.
+        let v = format!("uview{}", fx.ntmp);
+        fx.ntmp += 1;
+        fx.line(&format!("RtUnicodeView {v};"));
+        fx.line(&format!("if (rt_unicode_view(&{v}, {s})) {{"));
+        fx.indent += 1;
+        fx.unicode_version = true;
+        fx.unicode_walk = Some(UnicodeWalk {
+            view: v.clone(),
+            plan,
+        });
+        self.plain_while(fx, cond, body);
+        fx.unicode_walk = None;
+        fx.line(&format!("release_str({v}.row);"));
+        fx.indent -= 1;
+        fx.line("} else {");
+        fx.indent += 1;
+        self.plain_while(fx, cond, body);
+        fx.unicode_version = false;
+        fx.indent -= 1;
+        fx.line("}");
+        true
     }
 
     fn plain_while(&mut self, fx: &mut Fx<'a>, cond: &'a TExpr, body: &'a TBlock) {
@@ -4030,8 +4082,16 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         return Val::b(format!("({})->data[{i}]", fx.lv(id)));
                     }
                 }
+                let cursor = fx.unicode_slot(base, idx);
                 let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
                 let i = self.expr(fx, idx);
+                if let Some((view, site)) = cursor {
+                    return self.new_owned(
+                        fx,
+                        Ty::STR,
+                        &format!("rt_unicode_at(&{view}, {site}, {}, {line})", i.c),
+                    );
+                }
                 match self.kind(base.ty) {
                     TyKind::List(_) => Val::b(format!(
                         "get_{}({}, {}, {line})",
@@ -4071,6 +4131,10 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                         return v;
                     }
                 }
+                let cursor = fx.unicode_source(base).and_then(|c| {
+                    let slot = |x: Option<&TExpr>| x.map_or(Some(0), |e| c.plan.slot(e));
+                    Some((c.view.clone(), slot(lo.as_deref())?, slot(hi.as_deref())?))
+                });
                 let b =
                     self.operand_before(fx, base, lo.as_deref().into_iter().chain(hi.as_deref()));
                 let l = lo
@@ -4079,6 +4143,13 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 let h = hi.as_deref().map(|x| self.expr(fx, x).c);
                 let (hl, hh) = (l.is_some(), h.is_some());
                 let (l, h) = (l.as_deref().unwrap_or("0"), h.as_deref().unwrap_or("0"));
+                if let Some((view, ls, hs)) = cursor {
+                    return self.new_owned(
+                        fx,
+                        e.ty,
+                        &format!("rt_unicode_slice(&{view}, {ls}, {hs}, {hl}, {l}, {hh}, {h})"),
+                    );
+                }
                 let f = if self.kind(base.ty) == TyKind::Str {
                     "str_slice".to_string()
                 } else {
@@ -4596,7 +4667,12 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let b = self.operand_before(fx, base, std::iter::once(idx.as_ref()));
         let i = self.expr(fx, idx);
         let t = fx.tmp_plain("RtCh".into());
-        fx.line(&format!("{t} = rt_ch_at({}, {}, {line});", b.c, i.c));
+        let read = if let Some((view, site)) = fx.unicode_slot(base, idx) {
+            format!("rt_unicode_ch(&{view}, {site}, {}, {line})", i.c)
+        } else {
+            format!("rt_ch_at({}, {}, {line})", b.c, i.c)
+        };
+        fx.line(&format!("{t} = {read};"));
         Some(t)
     }
 
@@ -5580,6 +5656,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         if let Some(v) = self.char_builtin(fx, b, args, line) {
             return v;
         }
+        if let (B::Len, [s]) = (b, args) {
+            if let Some(c) = fx.unicode_source(s) {
+                return Val::b(format!("{}.chars", c.view));
+            }
+        }
         // `len(l)` and `l.sum` of a list that was folded instead of built (see `folds.rs`).
         if let (
             B::Len | B::Sum,
@@ -6373,6 +6454,16 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 }
 
 impl Fx<'_> {
+    fn unicode_source(&self, e: &TExpr) -> Option<&UnicodeWalk<'_>> {
+        let c = self.unicode_walk.as_ref()?;
+        matches!(e.kind, TExprKind::Local(l) if l == c.plan.root).then_some(c)
+    }
+
+    fn unicode_slot(&self, base: &TExpr, idx: &TExpr) -> Option<(String, usize)> {
+        let c = self.unicode_source(base)?;
+        Some((c.view.clone(), c.plan.slot(idx)?))
+    }
+
     fn filtered_equality(&self, e: &TExpr) -> Option<Val> {
         self.filtered_equality
             .iter()

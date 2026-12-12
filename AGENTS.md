@@ -357,6 +357,8 @@ Hold the **review checkpoint** before spec v1 is merged.
 
   - **Rectangular row views:** closed row-draining loops keep one rectangular backing and rotate it with signed axes. Ragged inputs keep ordinary lowering; appended values stay owned. Build emitted C with `-DTHORN_NO_RECT_VIEW` for the paired diagnostic control.
 
+  - **Bounded Unicode loop cursors:** a bounded typed proof permits long, known-valid non-ASCII string loops over a retained immutable local source to use checked cursor reads and slices; unproved, short, ASCII and malformed inputs preserve ordinary lowering. On two quiet Windows fresh-input sessions at baseline `6fbf923`, the 4,096-scalar RLE case took about 55% less time and the expression tokenizer about 68% less time than stock Thorn. These are fresh-input gains; the original frozen ASCII suite showed no repeatable meaningful regression. The compiler proof aborts after 192 visited nodes or on the first unsupported node.
+
   - **Closed filtered character mirror checks:** for a private character list used only by equality with its reverse, an ASCII-only runtime guard can compare matching bytes from both ends without constructing the filtered list. Non-ASCII and other uses keep ordinary lowering.
 
   - **Short ASCII sort-and-join keys:** a function whose entire result is a borrowed string parameter’s `chars.sort.join` (empty separator) can sort a fresh byte copy for known ASCII lengths 1–16. Longer, unknown and non-ASCII strings retain ordinary lowering. Use `-DTHORN_NO_ASCII_SORT_JOIN` for the control.
