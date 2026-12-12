@@ -1,0 +1,7 @@
+scores={}
+for i in range(5):
+ v=i%3
+ name=i%2==0?"p":"q"
+ scores[name].push(v)
+for k,m in scores.items.map{entry->(entry[0],entry[1].sum/entry[1].len)}.sort{(-_[1],_[0])}:
+ print("{k} {m:.2f}")

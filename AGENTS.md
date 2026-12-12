@@ -361,6 +361,8 @@ Hold the **review checkpoint** before spec v1 is merged.
 
   - **Short ASCII sort-and-join keys:** a function whose entire result is a borrowed string parameter’s `chars.sort.join` (empty separator) can sort a fresh byte copy for known ASCII lengths 1–16. Longer, unknown and non-ASCII strings retain ordinary lowering. Use `-DTHORN_NO_ASCII_SORT_JOIN` for the control.
 
+  - **Closed append-only integer group summaries:** a private, standalone string-key map populated only by appending integers can retain each group's length and first checked-sum failure when a single eager items projection reads only length and sum. The entries stay in ordinary insertion order; the overflow is still reported at the original sum. Maps that escape or have any other observation keep the ordinary list representation.
+
   Phase 1 suspects: character-by-character string work (05, 09), word splitting and maps (13, 15), and the heap of tuples in Dijkstra (20).
 - [ ] **Report** speed, memory and compile time against the Phase 1 numbers, on one idle machine. Speed and memory against main, C++ and Rust on one machine: [phase4-cpp-parity.md](bench/report/phase4-cpp-parity.md); against Rust on 28 tasks, with build times: [phase4-rust-parity.md](bench/report/phase4-rust-parity.md); build times on 38 tasks: [phase4-build-time.md](bench/report/phase4-build-time.md); run time on 38 tasks, after the fourth pass: [phase4-run-time.md](bench/report/phase4-run-time.md). The Phase 1 timings came from another machine, so they are not compared.
 

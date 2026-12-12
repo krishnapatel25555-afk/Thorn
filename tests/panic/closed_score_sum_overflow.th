@@ -1,0 +1,8 @@
+# panic: integer overflow in +
+scores={}
+scores["p"].push(9223372036854775807)
+scores["p"].push(1)
+v=-1
+scores["p"].push(v)
+for k,m in scores.items.map{entry->(entry[0],entry[1].sum/entry[1].len)}:
+ print(k,m)

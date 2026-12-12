@@ -493,7 +493,7 @@ static $M alloc_$K(int64_t cap) {
     uint64_t isz = 8;
     while (isz < (uint64_t)cap * 2) isz <<= 1;
     m->mask = isz - 1;
-    m->e = ($M_e *)rt_alloc(sizeof($M_e) * (size_t)cap);
+    m->e = ($M_e *)rt_alloc($ENTRY_BYTES);
     m->idx = (int32_t *)rt_calloc((size_t)isz, sizeof(int32_t));$CTINIT
     return m;
 }
@@ -528,7 +528,7 @@ static void rebuild_$K($M m, int64_t cap) {
     for (int64_t i = 0; i < m->n; i++)
         if (m->e[i].live) m->e[k++] = m->e[i];
     m->n = k;
-    if (cap != m->cap) { m->e = ($M_e *)rt_realloc(m->e, sizeof($M_e) * (size_t)cap); m->cap = cap; }
+    if (cap != m->cap) { m->e = ($M_e *)rt_realloc(m->e, $ENTRY_BYTES); m->cap = cap; }
     uint64_t isz = 8;
     while (isz < (uint64_t)cap * 2) isz <<= 1;
     rt_free(m->idx);

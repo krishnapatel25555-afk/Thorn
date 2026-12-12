@@ -12,6 +12,7 @@ mod folds;
 mod guarded;
 mod narrow;
 mod packed_heap;
+mod score_fold;
 mod split_prefix;
 mod stencil;
 mod tasks;
@@ -70,6 +71,7 @@ pub fn generate(p: TProgram, src: &Source) -> String {
         stencil_done: HashSet::new(),
         fnvals: String::new(),
         tasks: false,
+        score_types: None,
         stream: streamed_stdin(&p.fns, p.main),
         stdin_once: stdin_once(&p.fns, p.main),
         consts,
@@ -302,6 +304,7 @@ struct Gen<'a> {
     /// instances' prototypes.
     fnvals: String,
     tasks: bool,
+    score_types: Option<ScoreTypes>,
     /// The `stdin.lines` or `stdin.split` loop that streams its input (see `streamed_stdin`).
     stream: Option<&'a TExpr>,
     /// The program reads `stdin` once (see `stdin_once`).
@@ -525,7 +528,15 @@ struct Contraction<'f> {
     source: LocalId,
 }
 
+#[derive(Clone, Copy)]
+struct ScoreTypes {
+    map: Ty,
+    items: Ty,
+}
+
 struct Fx<'f> {
+    score_map: Option<score_fold::Plan<'f>>,
+    score_param: Option<LocalId>,
     contraction: Option<Contraction<'f>>,
     versioned: bool,
     /// Lists that the guarded version of a loop indexes without checks (see `guarded.rs`).
@@ -1287,6 +1298,12 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 ""
             },
         ));
+        let entry_bytes = if self.score_types.is_some_and(|p| p.map == t) {
+            format!("rt_array_bytes(0, (uint64_t)cap, sizeof({c}_e))")
+        } else {
+            format!("sizeof({c}_e) * (size_t)cap")
+        };
+        pairs.push(("$ENTRY_BYTES", &entry_bytes));
         self.bodies += &fill(templates::MAP_STRUCT, &pairs);
         self.protos += &fill(templates::MAP_PROTOS, &pairs);
         self.helpers += &fill(templates::MAP_BODY, &pairs);
@@ -1401,8 +1418,24 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         for (i, (name, t)) in self.globals.iter().enumerate() {
             writeln!(globals, "static {} g{i}; /* {name} */", self.cty(*t)).unwrap();
         }
+        // Standalone module loads add files but don't populate project import
+        // metadata. Both provenance checks must exclude module-based sources.
+        let score = if self.src.project.is_none()
+            && self.src.files().len() == 1
+            && self.src.imports.is_empty()
+        {
+            score_fold::prove(&self.t, &self.fns[main as usize], self.fns)
+        } else {
+            None
+        };
+        if let Some(p) = score {
+            self.prepare_score_types(self.fns[main as usize].span);
+            let code = self.function(p.callback as usize, false, None, Some(p.param));
+            self.code += &code;
+        }
         for i in 0..self.fns.len() {
-            let code = self.function(i, i as FnId == main);
+            let is_main = i as FnId == main;
+            let code = self.function(i, is_main, score.filter(|_| is_main), None);
             self.code += &code;
         }
         let mut lits = format!(
@@ -1545,10 +1578,94 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
 
     // ============================================================ functions
 
-    fn function(&mut self, fid: usize, is_main: bool) -> String {
+    fn prepare_score_types(&mut self, span: crate::diag::Span) {
+        let id = self.t.records.len() as u32;
+        self.t.records.push(crate::types::RecordDef {
+            name: "__deferred_int_score".into(),
+            fields: vec![
+                ("len".into(), Ty::INT),
+                ("partial".into(), Ty::INT),
+                ("first_bad".into(), Ty::INT),
+                ("overflow".into(), Ty::BOOL),
+            ],
+            span,
+        });
+        let row = self.t.mk(TyKind::Record(id));
+        let map = self.t.map(Ty::STR, row);
+        // The internal list type supplies a distinct key to the ordinary cleanup
+        // stack, not a source-level list representation or a type exposed to TIR.
+        let item = self.t.tuple(vec![Ty::STR, row]);
+        let items = self.t.list(item);
+        self.score_types = Some(ScoreTypes { map, items });
+        self.ensure(map);
+        let record = self.cty(row);
+        self.bodies += &score_fold::ITEMS.replace("$ROW", &record);
+        self.helpers += &score_fold::HELPERS
+            .replace("$ROW", &record)
+            .replace("$IK", &self.key(items));
+    }
+
+    fn emit_score_projection(
+        &mut self,
+        fx: &mut Fx<'a>,
+        p: score_fold::Plan<'a>,
+        callback: &'a TExpr,
+        ty: Ty,
+    ) -> Val {
+        let types = self.score_types.expect("private score map");
+        let map = fx.lv(p.local);
+        let k = self.key(types.map);
+        let map_c = self.cty(types.map);
+        let items = fx.tmp_plain("ScoreItems *".into());
+        // Keep exactly the ordinary items list's frame lifetime, including sorting
+        // and later uses of the mapped list in this statement.
+        fx.frames
+            .last_mut()
+            .unwrap()
+            .push((items.clone(), types.items));
+        fx.line(&format!(
+            "{items} = len_{k}({map}) ? score_items_alloc(len_{k}({map})) : NULL;"
+        ));
+        fx.line(&format!(
+            "for (int64_t mi = 0; {map} && mi < {map}->n; mi++) {{ {map_c}_e *e = &{map}->e[mi]; if (e->live) {items}->data[{items}->len++] = ((ScoreItem){{retain_str(e->k), &e->v}}); }}"
+        ));
+        let v = self.expr(fx, callback);
+        let clo = self.addressable(fx, v, callback.ty);
+        let n = fx.tmp_plain("int64_t".into());
+        fx.line(&format!("{n} = score_items_len({items});"));
+        let rk = self.key(ty);
+        let out = self.new_owned(fx, ty, &format!("{n} ? alloc_{rk}({n}) : NULL"));
+        let j = fx.tmp_plain("int64_t".into());
+        fx.line(&format!(
+            "for ({j} = 0; {j} < score_items_len({items}); {j}++) {{"
+        ));
+        fx.indent += 1;
+        let name = &self.fns[p.callback as usize].name;
+        let el = self.elem(ty);
+        let v = self.call_result(
+            fx,
+            el,
+            format!("score_project_{name}(&{}, {items}->data[{j}])", clo.c),
+        );
+        let v = self.take(fx, v, el);
+        fx.line(&format!("{}->data[{}->len++] = {v};", out.c, out.c));
+        fx.indent -= 1;
+        fx.line("}");
+        out
+    }
+
+    fn function(
+        &mut self,
+        fid: usize,
+        is_main: bool,
+        score_map: Option<score_fold::Plan<'a>>,
+        score_param: Option<LocalId>,
+    ) -> String {
         let f = &self.fns[fid];
         // the base frame holds temporaries of the function's final value expression
         let mut fx = Fx {
+            score_map,
+            score_param,
             contraction: None,
             versioned: false,
             guarded: vec![],
@@ -1590,7 +1707,9 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
             let i = i as LocalId;
             let param = f.params.iter().position(|&p| p == i);
             if param.is_none() {
-                let cty = if fx.packed_heaps.contains(&i) {
+                let cty = if fx.score_map.is_some_and(|p| p.local == i) {
+                    self.cty(self.score_types.expect("private score map").map)
+                } else if fx.packed_heaps.contains(&i) {
                     self.emit_packed_heap(*ty);
                     format!("Hp_{}", self.key(*ty))
                 } else if fx.narrow.contains(&i) {
@@ -1644,6 +1763,14 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         }
         let sig = if is_main {
             "static void thorn_main(void)".to_string()
+        } else if let Some(param) = score_param {
+            let env = self.cty(f.env.expect("proved projection lambda"));
+            let ret = self.cty(f.ret);
+            let n = local_name(f, param);
+            format!(
+                "static {ret} score_project_{}({env} *env, ScoreItem {n})",
+                f.name
+            )
         } else {
             self.signature(f)
         };
@@ -1747,6 +1874,11 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         let owned = fx.owned_locals.clone();
         for l in owned {
             let ty = fx.f.locals[l as usize].1;
+            if fx.score_map.is_some_and(|p| p.local == l) {
+                let k = self.key(self.score_types.expect("private score map").map);
+                fx.line(&format!("release_{k}({});", fx.lv(l)));
+                continue;
+            }
             if fx.packed_heaps.contains(&l) {
                 fx.line(&format!(
                     "hp_free_{}(&{});",
@@ -2087,6 +2219,15 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
                 fx.discard(v);
             }
             TStmt::Assign(place, value) => match (&place.kind, &value.kind) {
+                (TPlaceKind::Local(l), TExprKind::Map(entries))
+                    if fx.score_map.is_some_and(|p| p.local == *l) =>
+                {
+                    debug_assert!(entries.is_empty());
+                    fx.line(&format!(
+                        "{} = NULL; /* closed deferred integer score map */",
+                        fx.lv(*l)
+                    ));
+                }
                 (TPlaceKind::Local(l), TExprKind::Builtin(_, args))
                     if fx.folds.contains_key(l) && folds::foldable(value) =>
                 {
@@ -5570,6 +5711,28 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let Some(p) = fx.score_map {
+            if let (B::MapF(fid), [items, callback]) = (b, args) {
+                if fid == p.callback
+                    && matches!(&items.kind, TExprKind::Builtin(Builtin::Items, a)
+                        if matches!(a.as_slice(),[source] if std::ptr::eq(source,p.source)))
+                {
+                    return self.emit_score_projection(fx, p, callback, ty);
+                }
+            }
+        }
+        if let (Some(param), B::Len | B::Sum, [x]) = (fx.score_param, b, args) {
+            if score_fold::item_field(x, param, 1) {
+                let row = format!("{}.f1", fx.lv(param));
+                if b == B::Len {
+                    return Val::b(format!("{row}->f0"));
+                }
+                // The stock sum evaluates now, at this span, before another throwing operand.
+                let n = fx.tmp_plain("int64_t".into());
+                fx.line(&format!("{n} = score_sum({row}, {line});"));
+                return Val::b(n);
+            }
+        }
         if let B::MapF(fid) = b {
             if !fx.stencil_fallback {
                 if let Some(plan) = stencil::prove(&self.t, self.fns, fid, args, ty) {
@@ -6304,6 +6467,17 @@ static inline void str_{k}(Str *sb, {c} x) {{ repr_{k}(sb, x); }}"
         line: usize,
     ) -> Val {
         use Builtin as B;
+        if let (Some(p), B::Push) = (fx.score_map, b) {
+            if let Some((_, key, value)) = score_fold::append(&self.t, place, args, p.local) {
+                let map = fx.lv(p.local);
+                let k = self.key(self.score_types.expect("private score map").map);
+                // Both operands are leaf reads. The normal slot retains the key after lookup.
+                let key = self.expr(fx, key).c;
+                let v = self.expr(fx, value).c;
+                fx.line(&format!("score_append(slot_{k}(&{map}, {key}), {v});"));
+                return Val::b("");
+            }
+        }
         if let TPlaceKind::Local(l) = place.kind {
             if fx.packed_heaps.contains(&l) {
                 let k = self.key(place.ty);
