@@ -1,0 +1,12 @@
+# The inner filter and outer filter are independently lowered in the same observer.
+nested(s,t)=
+ outer=s.lower.chars.filter{_.isalnum}
+ if true:
+  inner=t.upper.chars.filter{_.isalpha}
+  print(outer==outer.rev?"yes":"no",inner.rev==inner)
+ 0
+nested("ab","cd")
+nested("AéB","C中D")
+nested("AÉa","bc")
+nested("a0b","z中Z")
+nested("A0a","xéX")
