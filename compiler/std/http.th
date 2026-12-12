@@ -1,4 +1,4 @@
-# Synchronous UTF-8 HTTP. One connection per request, no implicit retries.
+# UTF-8 HTTP. One connection per request, no implicit retries.
 use std._host as h
 use std.unicode as u
 use std.strings as s
@@ -20,14 +20,15 @@ _decode(wire:str):Request!str=
  first,headers,body=_message(wire)?
  parts=first.split(" ")
  if parts.len!=3:return Err("bad HTTP request")
- verb,target,version=parts
+ verb=parts[0]
+ target=parts[1]
+ version=parts[2]
  if !_token(verb)||!_path(target)||!(version in ["HTTP/1.0","HTTP/1.1"]):return Err("bad HTTP request")
  Request(verb,target,headers,body)
-_send(r:Response,head_only:bool):()!str=
+_wire(r:Response,head_only:bool):str!str=
  n=u.bytes(r.body)
  t=r.content_type
  if r.status<200||r.status>599||n>1048576||t.len>1024||!t||t.chars.any{ord(_)<32||ord(_)>126}:
-  h.respond("HTTP/1.0 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
   return Err("invalid HTTP response")
  names={200:"OK",201:"Created",204:"No Content",400:"Bad Request",404:"Not Found",405:"Method Not Allowed",500:"Internal Server Error"}
  status=names.get(r.status,"Response")
@@ -37,7 +38,21 @@ _send(r:Response,head_only:bool):()!str=
  body=no_length||r.status==205?"":r.body
  length=no_length?"":"Content-Length: {r.status==205?0:n}\r\n"
  head="HTTP/1.0 {r.status} {status}\r\nContent-Type: {t}\r\n{length}Connection: close\r\n\r\n"
- if h.respond(head+body)!=0:return Err("HTTP write failed")
+ head+body
+_send(r:Response,head_only:bool):()!str=
+ match _wire(r,head_only):
+  Err(e):
+   h.respond("HTTP/1.0 500 Internal Server Error\r\nContent-Length: 0\r\n\r\n")
+   return Err(e)
+  Ok(wire):
+   if h.respond(wire)!=0:return Err("HTTP write failed")
+_dispatch(raw:str,handler):str!str=
+ match _decode(raw):
+  Err(_):_wire(Response(400,"text/plain","bad request"),false)?
+  Ok(req):_wire(handler(req),req.method=="HEAD")?
+# Starts an explicit worker scope; always closes an idle listener before returning.
+serve(limit:int,workers:int,queue:int,timeout_ms:int,handler):str!str=
+ _serve(limit,workers,queue,timeout_ms,{raw->_dispatch(raw,handler)})
 listen(port:int):int!str=
  p=h.listen(port)
  if p<0:return Err("cannot listen on loopback port {port}")

@@ -57,8 +57,16 @@
 
 /* ------------------------------------------------------------------ output buffer and panics */
 
-RT_GLOBAL(char rt_out[1 << 16], );
-RT_GLOBAL(size_t rt_out_len, );
+/* Only a binary containing worker scopes uses this configuration. No
+   allocator free lists, debug counters or buffered output cross threads. */
+#ifdef THORN_TASKS
+#define RT_LOCAL _Thread_local
+#define THORN_PLAIN_MALLOC 1
+#else
+#define RT_LOCAL
+#endif
+RT_GLOBAL(RT_LOCAL char rt_out[1 << 16], );
+RT_GLOBAL(RT_LOCAL size_t rt_out_len, );
 RT_GLOBAL(const char *rt_file, = "program");
 /* A program of several files (v1 modules): line numbers count through the files in order, and
    `rt_where` turns one back into a file and a line. */
@@ -114,6 +122,17 @@ static inline void rt_putc(char c) {
     rt_out[rt_out_len++] = c;
 }
 
+/* A worker trap remains process-fatal. Concurrent exit() calls and
+   process cleanup handlers are not a safe worker unwind mechanism. */
+static inline RT_NORETURN void rt_fatal(int code) {
+#ifdef THORN_TASKS
+    if (th_task_worker()) {
+        fflush(stderr);
+        _Exit(code);
+    }
+#endif
+    exit(code);
+}
 #ifdef THORN_RT_DECL
 RT_NORETURN RT_COLD RT_FN void rt_panic(int line, const char *fmt, ...);
 RT_NORETURN RT_COLD RT_FN void rt_oom(void);
@@ -128,13 +147,13 @@ RT_NORETURN RT_COLD RT_FN void rt_panic(int line, const char *fmt, ...) {
     vfprintf(stderr, fmt, ap);
     va_end(ap);
     fputc('\n', stderr);
-    exit(101);
+    rt_fatal(101);
 }
 
 RT_NORETURN RT_COLD RT_FN void rt_oom(void) {
     rt_flush();
     fputs("runtime error: out of memory\n", stderr);
-    exit(101);
+    rt_fatal(101);
 }
 
 RT_NORETURN RT_FN void rt_exit(int64_t code) {
@@ -164,15 +183,15 @@ static inline int64_t rt_len_add(int64_t n, int64_t extra) {
 #ifdef THORN_DEBUG_ALLOC
 #define RT_DEAD INT64_C(0x5EADBEEF5EADBEEF)
 typedef struct { size_t size; int64_t state; } RtHdr; /* 16 bytes, keeps the block aligned */
-RT_GLOBAL(int64_t rt_live, );
-RT_GLOBAL(int64_t rt_forever, );
+RT_GLOBAL(RT_LOCAL int64_t rt_live, );
+RT_GLOBAL(RT_LOCAL int64_t rt_forever, );
 #ifdef THORN_RT_DECL
 RT_NORETURN RT_COLD RT_FN void rt_debug_fail(const char *what);
 #else
 RT_NORETURN RT_COLD RT_FN void rt_debug_fail(const char *what) {
     rt_flush();
     fprintf(stderr, "thorn debug: %s\n", what);
-    exit(102);
+    rt_fatal(102);
 }
 #endif
 #define RT_CHECK_LIVE(rc) do { if (RT_UNLIKELY((rc) == RT_DEAD)) rt_debug_fail("use of a freed object"); } while (0)
@@ -823,6 +842,17 @@ RT_FN Str str_new(const char *p, int64_t n) {
 
 RT_FN Str str_immortal(const char *p, int64_t n) {
     Str s = str_new(p, n);
+#ifdef THORN_TASKS
+    /* The only shared runtime values are immortal. Finish their normally
+       lazy caches before any thread starts, so even these are read-only. */
+    if (s) {
+        s->hash = rt_hash_bytes(s->data, n) | 1;
+        s->ascii = 1;
+        for (int64_t i = 0; i < n; ++i) {
+            if ((unsigned char)p[i] >= 128) { s->ascii = 0; break; }
+        }
+    }
+#endif
     if (s) s->rc = -1;
 #ifdef THORN_DEBUG_ALLOC
     if (s) rt_forever++;

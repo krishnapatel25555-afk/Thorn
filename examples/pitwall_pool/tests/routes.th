@@ -1,0 +1,12 @@
+use app
+use std.http
+post(path,body)=app.route(http.Request("POST",path,{},body))
+if app.route(http.Request("GET","/health",{},"")).status!=200:panic("health")
+if app.route(http.Request("GET","/laps",{},"")).status!=404:panic("wrong method")
+if post("/laps","{}").status!=400:panic("bad data")
+if post("/laps","{\"car\":\"Vega\",\"ms\":71003}").status!=201:panic("lap")
+r=post("/stints","{\"car\":\"Ola🏁\",\"laps_ms\":[71002,71003,71000]}")
+if r.status!=200||r.body!="{\"car\":\"Ola🏁\",\"count\":3,\"best_ms\":71000,\"mean_ms\":71001,\"p90_ms\":71003}":panic(r.body)
+for bad in ["[]","[0]","[-1]","[1.5]","[true]","[999999999999999999999]"]:
+ if post("/stints","{\"car\":\"X\",\"laps_ms\":"+bad+"}").status!=400:panic("invalid lap")
+if post("/stints"," "*65537).status!=413:panic("body limit")

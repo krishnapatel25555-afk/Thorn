@@ -1,0 +1,8 @@
+# A scope waits for all workers before returning. No references cross tasks.
+use std._host as h
+map(inputs:[str],workers:int,queue:int,timeout_ms:int,work):[str]!str=_map(inputs,workers,queue,timeout_ms,work)
+cancelled():bool=_cancelled()
+cancel():bool=_cancel()
+drain():bool=_drain()
+worker():int=_worker()
+wait(ms:int):bool=_wait(ms)

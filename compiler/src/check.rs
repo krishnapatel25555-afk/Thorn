@@ -3615,6 +3615,25 @@ impl<'p> Checker<'p> {
                 ),
             ));
         }
+        // Only bundled project modules can name these intrinsics. A plain
+        // --v1 file with a coincidentally named local module is not a project.
+        if self.bindings.iter().any(|b| b.host)
+            && matches!(
+                name,
+                "std.tasks._map"
+                    | "std.http._serve"
+                    | "std.tasks._cancelled"
+                    | "std.tasks._cancel"
+                    | "std.tasks._drain"
+                    | "std.tasks._worker"
+                    | "std.tasks._wait"
+            )
+        {
+            let typed = self.args(cx, args)?;
+            return self
+                .builtin_typed(cx, name, typed, span)?
+                .ok_or_else(|| Diag::new(span, "unknown task primitive"));
+        }
         // inside a module, `geo.len` is the module's own `len` or else the builtin `len`
         let full = name;
         let name = short_name(name);
@@ -4400,6 +4419,7 @@ impl<'p> Checker<'p> {
             .collect();
         if self.v1 {
             check_global_refs(&fns, &globals)?;
+            crate::task_check::check(&self.t, &fns)?;
         }
         Ok(TProgram {
             types: self.t,

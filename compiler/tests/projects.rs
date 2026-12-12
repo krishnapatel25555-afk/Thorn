@@ -7,6 +7,8 @@ use std::{
     sync::atomic::{AtomicUsize, Ordering},
 };
 
+mod tasks;
+
 pub struct Scratch(pub PathBuf);
 impl Scratch {
     fn new() -> Self {

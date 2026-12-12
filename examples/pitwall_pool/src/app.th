@@ -1,0 +1,41 @@
+use std.http
+use std.json
+use std.tasks
+
+_car(fields:{str:json.Value}):str!str=
+ car=json.text(fields["car"]?)?
+ if !car||car.len>128:return Err("invalid car name")
+ car
+_ms(v:json.Value):int!str=
+ ms=int(v.raw)?
+ if ms<=0||ms>86400000:return Err("invalid lap time")
+ ms
+_lap(text:str):str!str=
+ data=json.fields(json.parse(text)?)?
+ car=_car(data)?
+ ms=_ms(data["ms"]?)?
+ "{\"car\":"+json.quote(car)+",\"ms\":{ms}}"
+_stint(text:str):str!str=
+ data=json.fields(json.parse(text)?)?
+ car=_car(data)?
+ laps=json.elements(data["laps_ms"]?)?
+ if !laps||laps.len>4096:return Err("expected 1 to 4096 laps")
+ times:[int]=[]
+ for lap in laps:
+  if tasks.cancelled():return Err("deadline")
+  times.push(_ms(lap)?)
+ sorted=times.sort
+ n=times.len
+ # The nearest-rank 90th percentile; ties keep their input order.
+ p90=sorted[(n*9+9)//10-1]
+ "{\"car\":"+json.quote(car)+",\"count\":{n},\"best_ms\":{sorted[0]},\"mean_ms\":{times.sum//n},\"p90_ms\":{p90}}"
+
+route(r:http.Request):http.Response=
+ if r.method=="GET"&&r.target=="/health":return http.Response(200,"text/plain","ready")
+ if r.method=="POST"&&(r.target=="/laps"||r.target=="/stints"):
+  if r.body.len>65536:return http.Response(413,"text/plain","too large")
+  lap=r.target=="/laps"
+  match (lap?_lap(r.body):_stint(r.body)):
+   Ok(body):return http.Response(lap?201:200,"application/json",body)
+   Err(_):return http.Response(400,"text/plain","invalid telemetry")
+ http.Response(404,"text/plain","not found")

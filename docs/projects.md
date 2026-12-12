@@ -23,7 +23,7 @@ subdirectory, `thorn run -- path` still resolves the argument in the project roo
 `thorn run file.th` remains a standalone file command; it does *not* load a
 project. File commands default to v0 unless passed `--v1`. `emit-c` is a file command.
 
-## Three runnable examples
+## Runnable examples
 
 Run these from the checkout after installing the tool:
 
@@ -31,6 +31,7 @@ Run these from the checkout after installing the tool:
 |---|---|---|
 | [laps](../examples/laps) | `thorn test`, `thorn run -- fixtures/laps.csv` | Validated synthetic records, stable JSON summaries, recoverable errors |
 | [pitwall](../examples/pitwall) | `thorn test`, `thorn run -- 0 2` | The actual port printed first, then two HTTP requests on loopback |
+| [pitwall_pool](../examples/pitwall_pool) | `thorn test`, `thorn run -- 0 3 4 32 2000` | Concurrent requests, lap summaries, overload and drain counters |
 | [bridge](../examples/bridge) | `thorn deps`, `thorn test`, `thorn run -- Vega` | Vendored source library and app-owned C bridge |
 
 See [the comparison](../examples/compare/README.md) for reproducible tests
@@ -138,7 +139,8 @@ remain available. Errors use v1 `T!str`, `?`, `??` or `match`.
 | `std.process` | `status(program,argv)?` returns the exit code; `check(program,argv)?` also fails on nonzero status. Synchronous, no shell, inherits stdio/environment. At most 1,023 arguments, no NUL; OS size and encoding limits apply. |
 | `std.time` | `unix_ms()?` for wall time, `monotonic_ms()?` for intervals, `sleep_ms(ms)?` for 0 to 86,400,000 ms. |
 | `std.math` | `clamp`, `lerp`, `degrees`, `radians`, `hypot`, `gcd` and `mean` (rejects empty input). Ordinary checked integer overflow rules apply. |
-| `std.http` | `get(host,port,target)?`, `post(host,port,target,kind,body)?`, `listen(port)?`, `serve_one(handler)?`, `stop()`. [Protocol scope and example](../examples/pitwall/README.md). |
+| `std.http` | `get(host,port,target)?`, `post(host,port,target,kind,body)?`, `listen(port)?`, `serve_one(handler)?`, `stop()`. [Synchronous example](../examples/pitwall/README.md). For concurrent dispatch use [`serve(limit,workers,queue,timeout_ms,handler)?`](tasks.md#serving-requests). |
+| `std.tasks` | [`map(inputs,workers,queue,timeout_ms,work)?`](tasks.md) on UTF-8 messages; `worker`, `cancelled`, `wait`, `cancel`, `drain`. |
 
 ## Native C bridge
 

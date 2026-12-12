@@ -47,6 +47,8 @@ jobs:
         run: cargo +1.92.0 run --locked -- run examples/squares.th
       - name: Run compiler and golden tests
         run: cargo +1.92.0 test --locked --workspace
+      - name: Check concurrent service lifecycle on loopback
+        run: python examples/pitwall_pool/tools/verify.py --thorn target/debug/thorn
       - name: Install benchmark dependencies
         if: runner.os == 'Linux'
         run: python -m pip install -r bench/requirements.txt

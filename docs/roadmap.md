@@ -12,6 +12,8 @@ The sequence below is proposed, not a release schedule. Later milestones can mov
 
 **Unlock:** Write safe multicore and networked services in Thorn, not just synchronous loopback demos.
 
+**Implementation:** [Worker scopes](tasks.md) and [concurrent Pitwall](../examples/pitwall_pool) with a same-host nginx deployment. [Scope, measurements and review status](decisions/phase-7.md). This work is independent of the Phase 6 study.
+
 - Define task ownership, data sharing, cancellation, shutdown, and bounded queues. Start with explicit concurrency; keep sequential programs predictable.
 - Develop a supported service deployment path. Use an established external TLS terminator or library rather than inventing a cryptographic stack.
 - **Flagship and done when:** Run a concurrent Pitwall-style service end to end. Demonstrate multiple clients, backpressure, cancellation and graceful shutdown, and useful diagnostics for failure cases. Publish throughput, tail latency and peak memory under a stated load. Document the deployment limits rather than making a blanket production-readiness claim.

@@ -491,6 +491,7 @@ fn insert_std(files: &mut ProjectSources) {
         ("unicode", include_str!("../std/unicode.th")),
         ("math", include_str!("../std/math.th")),
         ("time", include_str!("../std/time.th")),
+        ("tasks", include_str!("../std/tasks.th")),
         ("http", include_str!("../std/http.th")),
         ("process", include_str!("../std/process.th")),
         ("files", include_str!("../std/files.th")),

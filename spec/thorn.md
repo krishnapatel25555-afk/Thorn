@@ -184,6 +184,16 @@ checking rules apply. A project can opt into `use native` to call typed
 [bridge functions](../docs/projects.md#native-c-bridge). These are project
 resolutions, not new keywords, and do not alter standalone v0 or v1 files.
 
+**Project workers.** [`std.tasks`](../docs/tasks.md) runs
+`tasks.map(texts,workers,queue,timeout_ms,work)?` in a bounded scope. Each
+worker receives and returns copied text (`str` or `str!str` result); the owner
+joins and gets an ordered list or an error. Concurrent
+`http.serve(limit,workers,queue,timeout_ms,handler)?` dispatches independent
+requests. Use exact functions or unmanaged captures only. The checker
+rejects global state, process I/O, native calls, dynamic dispatch, explicit
+exit/panic, implicit list unpacking checks and nested scopes in worker call
+graphs. Cancellation is cooperative; checked runtime traps remain fatal.
+
 ## Built-in functions
 
 All are called as functions or methods. `xs` list, `s` string, `m` map, `st` set, `f` lambda.

@@ -1,0 +1,10 @@
+# A result-valued handler whose final match returns on every path.
+parse(s:str):str!str=
+ if s=="":return Err("empty")
+ s.upper
+route(s:str):str!str=
+ match parse(s):
+  Err(e):return Err(e)
+  Ok(text):return Ok("got "+text)
+print(route("hello")?)
+print(route("")??"recovered")

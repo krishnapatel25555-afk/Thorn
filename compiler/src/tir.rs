@@ -212,10 +212,23 @@ pub enum TExprKind {
     Ref(Box<TPlace>),
 }
 
+/// Project-only structured worker primitives. No handles escape these scopes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TaskOp {
+    Map(FnId),
+    Serve(FnId),
+    Cancelled,
+    Cancel,
+    Drain,
+    Worker,
+    Wait,
+}
+
 /// Builtin operations. Variants carrying a `FnId` call that lambda instance per element.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Builtin {
     Native(u32),
+    Task(TaskOp),
     Print,
     Len,
     // mutating
@@ -319,6 +332,7 @@ impl Builtin {
     pub fn lambda(self) -> Option<FnId> {
         use Builtin::*;
         match self {
+            Task(TaskOp::Map(f) | TaskOp::Serve(f)) => Some(f),
             SumBy(f) | MinBy(f) | MaxBy(f) | SortBy(f) | MapF(f) | Filter(f) | Fold(f) | Any(f)
             | All(f) | CountBy(f) | FindBy(f) | GroupBy(f) => Some(f),
             _ => None,

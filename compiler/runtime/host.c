@@ -235,12 +235,24 @@ static ThornResult problem(const char *msg) {
     return (ThornResult){false,msg,strlen(msg),NULL};
 }
 static void dispose_text(const char *data){free((void*)data);}
+#ifdef THORN_TASKS
+static bool task_io_ready(Socket, bool);
+static bool transient(void);
+#endif
 static bool send_all(Socket s, ThornView data) {
     if (data.len > HEADER_LIMIT+BODY_LIMIT) return false;
     int64_t t=th_host_steady_ms();
     while(data.len){
+#ifdef THORN_TASKS
+        if (th_task_worker()) {
+            if (!task_io_ready(s, true)) return false;
+        } else
+#endif
         if(th_host_steady_ms()-t>10000) return false;
         int n=(int)send(s,data.data,(int)data.len,TH_MSG);
+#ifdef THORN_TASKS
+        if (n<0 && th_task_worker() && transient()) continue;
+#endif
         if(n<=0)return false;
         data.data+=n; data.len-=(size_t)n;
     }
@@ -303,6 +315,11 @@ static ThornResult receive_http(Socket s,bool request){
     if(!data)return problem("HTTP allocation failed");
     int64_t start=th_host_steady_ms();
     for(;;){
+#ifdef THORN_TASKS
+        if (th_task_worker()) {
+            if (!task_io_ready(s, false)) break;
+        } else
+#endif
         if(th_host_steady_ms()-start>10000)break;
         if(len==cap){
             size_t max=HEADER_LIMIT+BODY_LIMIT+1;
@@ -313,6 +330,9 @@ static ThornResult receive_http(Socket s,bool request){
             data=more;
         }
         int n=(int)recv(s,data+len,(int)(cap-len),0);
+#ifdef THORN_TASKS
+        if (n<0 && th_task_worker() && transient()) continue;
+#endif
         if(n<=0){
             if(!n&&head&&!request&&needed==SIZE_MAX)
                 return (ThornResult){true,data,len,dispose_text};

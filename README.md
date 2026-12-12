@@ -55,6 +55,7 @@ to start your own. Projects use v1; passing a file path keeps the standalone
 behavior described above.
 
 [Project guide](docs/projects.md) · [Local HTTP example](examples/pitwall) ·
+[Bounded workers](docs/tasks.md) · [Concurrent Pitwall](examples/pitwall_pool) ·
 [Native bridge and dependencies](examples/bridge) ·
 [Measured comparisons](examples/compare) · [Design and limits](docs/decisions/phase-5.md)
 

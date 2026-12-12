@@ -822,7 +822,12 @@ pub fn build_native(
     let h = dir.join("thorn.h");
     let exe = dir.join("program.exe");
     std::fs::write(&c, c_source).map_err(|e| e.to_string())?;
-    std::fs::write(&h, header).map_err(|e| e.to_string())?;
+    let tasks = c_source.starts_with(crate::codegen::TASK_MARKER);
+    let mut declarations = header.to_owned();
+    if tasks {
+        declarations.push_str(include_str!("../runtime/task_abi.h"));
+    }
+    std::fs::write(&h, declarations).map_err(|e| e.to_string())?;
     #[cfg(windows)]
     let include_dir = windows_workspace::include_dir(dir)?;
     #[cfg(unix)]
@@ -843,7 +848,14 @@ pub fn build_native(
     }
     if let Some(source) = host {
         let file = dir.join("host.c");
-        std::fs::write(&file, source).map_err(|e| e.to_string())?;
+        let mut host_source = source.to_owned();
+        if tasks {
+            host_source.push_str(include_str!("../runtime/tasks.c"));
+            if !cfg!(windows) {
+                command.arg("-pthread");
+            }
+        }
+        std::fs::write(&file, host_source).map_err(|e| e.to_string())?;
         command.arg(file);
         if cfg!(windows) {
             command.arg("-lws2_32");

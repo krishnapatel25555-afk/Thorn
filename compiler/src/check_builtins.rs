@@ -413,7 +413,56 @@ impl<'p> Checker<'p> {
             None => None,
         };
         let n = a.len();
+        use crate::tir::TaskOp;
         match name {
+            "std.tasks._map" | "std.http._serve" => {
+                self.arity(name, &a, 5, 5, span)?;
+                let map = name == "std.tasks._map";
+                let output = if map { self.t.list(Ty::STR) } else { Ty::STR };
+                want!(0, if map { output } else { Ty::INT });
+                for i in 1..4 {
+                    want!(i, Ty::INT);
+                }
+                let (f, ret) = lam!(4, &[Ty::STR]);
+                let expected = if matches!(self.t.kind(self.t.shallow(ret)), TyKind::Result(..)) {
+                    self.t.result(Ty::STR, Ty::STR)
+                } else {
+                    Ty::STR
+                };
+                self.unify_at(expected, ret, a[4].span, "a worker returns str or str!str")?;
+                let op = if map {
+                    TaskOp::Map(f)
+                } else {
+                    TaskOp::Serve(f)
+                };
+                done!(B::Task(op), self.t.result(output, Ty::STR))
+            }
+            "std.tasks._cancelled"
+            | "std.tasks._cancel"
+            | "std.tasks._drain"
+            | "std.tasks._worker"
+            | "std.tasks._wait" => {
+                let op = match name {
+                    "std.tasks._cancelled" => TaskOp::Cancelled,
+                    "std.tasks._cancel" => TaskOp::Cancel,
+                    "std.tasks._drain" => TaskOp::Drain,
+                    "std.tasks._worker" => TaskOp::Worker,
+                    _ => TaskOp::Wait,
+                };
+                let count = usize::from(op == TaskOp::Wait);
+                self.arity(name, &a, count, count, span)?;
+                if count == 1 {
+                    want!(0, Ty::INT);
+                }
+                done!(
+                    B::Task(op),
+                    if op == TaskOp::Worker {
+                        Ty::INT
+                    } else {
+                        Ty::BOOL
+                    }
+                )
+            }
             "print" => {
                 for x in &a {
                     if !self.printable(x.ty) {
