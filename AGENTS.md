@@ -375,26 +375,25 @@ See [projects](docs/projects.md), [decisions](docs/decisions/phase-5.md), and th
 
 ### Phase 6: AI learnability at scale
 
-**Status:** Ready, not started. Scope and coordinate the first pilot in [#12](https://github.com/skylarryan212-maker/Thorn/issues/12).
+**Status:** Ready, not started. See [tracker #56](https://github.com/skylarryan212-maker/Thorn/issues/56) and coordinate the first pilot in [#12](https://github.com/skylarryan212-maker/Thorn/issues/12). [Compiler queries #57](https://github.com/skylarryan212-maker/Thorn/issues/57) and [semantic rename #58](https://github.com/skylarryan212-maker/Thorn/issues/58) are optional experiments; do not delay or change the baseline study to include them.
 
 - [ ] [Run matched long, tool-using project sessions](https://github.com/skylarryan212-maker/Thorn/issues/12): build, debug, extend, and refactor. Measure cumulative native tokens per accepted milestone, including tool reads and output, tests, failures, and retries. Start with a pilot when approved; save the broad comparison for mature tooling.
 - [ ] Add more models, and account for prompt caching and long sessions.
 - [ ] Find ways for models to learn Thorn more cheaply than reading the spec every session, such as fine-tuning open models on Thorn code.
 - [ ] Hold the **review checkpoint** on the final learnability results: the claim the project rests on.
 
-### Phase 7 and later: domains and self-hosting
+### Phase 7 and later: capability milestones
 
-Each domain gets one flagship program and one measurement, roughly in this order:
-1. concurrent servers
-2. WebAssembly and web frontends
-3. desktop apps, through C interop with GUI toolkits
-4. game and audio engines: real time, no hidden allocation, SIMD
-5. physics simulation
-6. GPU kernels
-7. embedded systems, with no allocator and no OS
-8. operating-system work: freestanding code, unsafe code, inline assembly
+See the [future roadmap](docs/roadmap.md) for the proposed sequence and the [62-idea placement index](docs/idea-catalogue.md) for issue ownership. Each phase unlocks something people can build, shows it in a flagship, and states how to verify it. The later order is revisable; no phase below has started.
 
-**Self-hosting** comes when the language can carry it. Write a Thorn compiler in Thorn, compile it with the Rust compiler, let it compile itself, and check that both builds behave identically.
+| Phase | Capability |
+| --- | --- |
+| 7. Concurrent services | Run safe multicore services with a documented deployment path. |
+| 8. Applications and distribution | Build and share desktop and browser apps with pinned dependencies. |
+| 9. Real-time and numerical software | Build simulation and audio software with verifiable hot-path contracts. |
+| 10. Accelerated compute | Run an explicit GPU workload with a checked CPU fallback. |
+| 11. Self-hosting | Build Thorn with a Thorn-built compiler and verify parity. |
+| 12. Constrained and freestanding targets | Build and run without assuming a desktop OS or a heap. |
 
 ## Ideas to test, not decisions
 
